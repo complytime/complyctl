@@ -465,7 +465,8 @@ MUST NOT contain progress documents, banners, usage, or debug text.
 
 Schema version 1 MUST include `schema_version`, `mode`, `workspace`,
 `captured_time`, `cutoff`, `totals`, `groups`, `exclusions`,
-`removed_paths`, and `error`, as defined in design decision 5a.
+`removed_paths`, `error`, and `path_bytes`, as defined in design
+decisions 5a and 5b. `path_bytes` is an additive version 1 field.
 Mode MUST be `preview` or `execution`, or null if intent is unreadable.
 Workspace MUST be the resolved absolute path when known. Times MUST
 be exact captured UTC RFC 3339 values when known. Unknown fields and
@@ -493,6 +494,61 @@ existing exit decisions.
 - **AND** partial failures retain exact removed paths and group errors
 - **AND** incomplete members do not count as fully deleted or kept
 
+#### Scenario: Lossless filesystem path bytes
+- **GIVEN** a known filesystem path contains invalid UTF-8 bytes
+- **WHEN** the service constructs its structured output
+- **THEN** `path_bytes` MUST map every such path occurrence's exact
+  RFC 6901 JSON Pointer to its standard RFC 4648 base64-encoded bytes
+- **AND** the original bytes MUST be authoritative if and only if an
+  entry exists for that occurrence
+- **AND** otherwise the existing JSON string MUST remain authoritative
+- **AND** valid UTF-8 path strings MUST remain unchanged, without
+  metadata entries, including strings containing literal U+FFFD
+
+`path_bytes` MUST always be a known object, `{}` when empty, never
+null or absent, including early errors and unknown inventories. It
+MUST cover all path-valued occurrences: `workspace`, path-derived
+group `id`, member and exclusion `path`, every reason/error `paths`
+element, and top-level/group/member `removed_paths` elements. Error
+coverage MUST include top-level, group, and member errors and every
+recursive `causes` level. Ordinary messages, recovery text, status
+codes, and identifiers that are not paths MUST NOT be encoded.
+
+Pointers MUST address existing string values in the final document;
+they MUST NOT point to nulls, containers, or `path_bytes` itself.
+RFC 6901 token escaping MUST use `~0` for `~` and `~1` for `/`;
+array indexes MUST be zero-based decimal indexes. Filename bytes
+MUST remain values, not pointer tokens. Metadata MUST be owned by
+the service, use unmodified bytes before JSON string conversion,
+and encode deterministically as specified in design decision 5b.
+This addition MUST NOT reject previously eligible filenames or
+change grouping, eligibility, deletion order, coordination, or exit
+decisions.
+
+#### Scenario: Distinct byte paths and exact partial progress
+- **GIVEN** eligible files named `proof\xfe` and `proof\xff` contain
+  distinct raw filename bytes, not literal backslash escape text
+- **AND** both are removed before an injected later removal failure
+- **WHEN** one JSON result is decoded with `path_bytes`
+- **THEN** both original byte paths MUST round-trip distinctly
+- **AND** their exact successful removal order MUST remain available
+  at top-level, group, and member progress locations
+- **AND** failed or unattempted removals MUST NOT appear as removed
+- **AND** metadata MUST cover repeated and nested path occurrences
+  without requiring consumers to parse display strings or messages
+
+#### Scenario: Empty metadata and pointer escaping
+- **GIVEN** all known path values are valid UTF-8, or no paths are known
+- **WHEN** JSON is rendered, including validation failures
+- **THEN** `path_bytes` MUST be `{}` and existing nulls/arrays MUST
+  retain their unknown-versus-known-empty meanings
+- **AND** existing valid UTF-8 path values MUST remain unchanged
+- **AND** independent nested wire tests MUST verify exact pointer
+  targets, zero-based indexes, base64 bytes, and RFC 6901 escaping
+  of pointer tokens containing `~` or `/`
+- **AND** paths containing `~` or `/` separators MUST NOT
+  be mistaken for object keys or used to construct pointer tokens
+
 ### Requirement: FR-018 Early errors and output failures
 
 Readable JSON intent MUST cover validation and flag-parse failures,
@@ -518,6 +574,9 @@ failure MUST preserve nonzero and any underlying service error.
 
 Early JSON errors MUST preserve known request data, set unknown
 workspace/times/totals/inventory null, and include a structured error.
+They MUST include `path_bytes: {}` unless known invalid UTF-8 path
+occurrences require entries; metadata MUST NOT trigger discovery or
+invent missing context. Known error paths MUST follow decision 5b.
 Known no-removal progress MUST be empty, not unknown. Output write
 failure MUST return nonzero and preserve any underlying service error
 alongside the write error. Available recovery and partial-progress

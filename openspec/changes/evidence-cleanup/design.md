@@ -369,6 +369,8 @@ and failure, with UTC timestamps serialized as RFC 3339 strings:
   in removal order, including contained paths removed before failure.
 - `error`: null or an object with `code`, `message`, `paths`,
   `recovery_steps`, and `causes` for combined underlying errors.
+- `path_bytes`: always an object, `{}` when empty, carrying lossless
+  path metadata under decision 5b; this is additive in version 1.
 
 Members MUST have `path`, `kind` (`report` or `evaluation`), `status`,
 `reasons`, `removed_paths`, and `error`. Group/member errors MUST use
@@ -422,6 +424,85 @@ JSON document or turn partial cleanup into apparent success. Emit
 available recovery instructions and exact partial progress to stderr,
 even without verbose, when stderr remains writable. Output failure
 MUST NOT trigger rollback, retries of deletion, or new exit semantics.
+
+### 5b. Preserve Unix path bytes without changing eligibility
+
+The user approved an additive `path_bytes` field in schema version 1
+after a Linux partial-removal probe confirmed that distinct filenames
+`proof\xfe` and `proof\xff` become the same display string when JSON
+replaces invalid UTF-8. These denote raw bytes, not backslash text.
+Rejecting those otherwise eligible files would change selection and
+is not an accepted alternative. Changing all path strings to objects
+or base64 would break existing consumers. Keep the existing strings
+and add one lossless metadata object (Composability and separation of
+concerns).
+
+The service MUST own `path_bytes` as a map from RFC 6901 JSON Pointer
+strings to standard RFC 4648 base64 strings. Encode the exact original
+path bytes, including separators and absolute/relative spelling already
+owned by the outcome, with the standard `+/` alphabet, required `=`
+padding, and no line breaks. Do not use URL-safe or unpadded base64.
+An entry MUST exist if and only if that known path occurrence contains
+invalid UTF-8. An entry's decoded bytes MUST be authoritative for its
+referenced occurrence; without an entry, the existing JSON string is
+authoritative. Valid UTF-8 strings, including literal U+FFFD, MUST
+remain unchanged and MUST NOT receive entries. Invalid UTF-8 display
+strings retain the existing JSON replacement behavior and MUST NOT
+be used as filesystem identity when metadata is present.
+
+The complete path-field coverage is:
+
+- `/workspace`, when known.
+- `/groups/<g>/id`, because the current group ID is a member path.
+- `/groups/<g>/members/<m>/path` and `/exclusions/<e>/path`.
+- Each reason's `/paths/<p>` element beneath group, member, and
+  exclusion `/reasons/<r>` arrays.
+- Each error's `/paths/<p>` element beneath `/error`,
+  `/groups/<g>/error`, and `/groups/<g>/members/<m>/error`, including
+  every descendant reached through repeated `/causes/<c>` segments.
+- Each `/removed_paths/<p>` element at the top level, within every
+  group, and within every member, in actual successful unlink order.
+
+Angle-bracket symbols above stand for zero-based decimal array indexes,
+not literal pointer text. Record every occurrence independently, even
+when several fields contain the same bytes. For example,
+`/groups/0/members/1/removed_paths/0` identifies the first removal of
+the second member in the first group. Do not encode ordinary messages,
+recovery instructions, reason/status codes, or non-path identifiers.
+Never extract paths from those strings or infer paths from key names.
+
+Pointers MUST use RFC 6901 string form, not URI fragments. Encode each
+object-member token by replacing `~` with `~0`, then `/` with `~1`;
+join tokens with `/`. Use zero-based decimal array indexes without
+leading zeroes or `-`. Filename bytes belong only in values, never in
+pointer tokens. Every entry MUST resolve to an existing path string
+in the final document, not a null, container, missing field, or entry
+inside `path_bytes`. Tests MUST cover nested pointers, recursive
+causes, and token escaping with synthetic object keys containing
+`~` and `/`; current fixed path-field keys need no escapes. Filename
+characters MUST NOT alter the pointer structure.
+
+The service MUST construct metadata from its raw path values after
+finalizing outcome membership and array order, before lossy JSON string
+conversion. Refresh metadata for the final envelope, including known
+error paths on early failures. Renderers MUST serialize service-owned
+metadata without path classification, message parsing, filesystem I/O,
+or new discovery. Unknown context stays null; known-empty inventory
+and removal arrays stay empty. `path_bytes` MUST always be a known
+object, never null or omitted, including validation failures. Unknown
+or entirely valid UTF-8 paths therefore yield `{}`. Serialize entries
+in lexical pointer-key order for deterministic metadata encoding.
+The service MUST NOT reorder outcome or removal arrays for this map.
+
+Independent wire tests MUST lock this additive field, `{}` versus null
+or absence, exact pointer targets, standard base64, repeated/nested
+paths, unchanged valid UTF-8 strings, early-error nulls, and distinct
+invalid UTF-8 paths removed before an injected later failure. Metadata
+MUST preserve original bytes and exact partial-removal order without
+claiming failed removals succeeded. No eligibility, grouping, safety,
+deletion, coordination, exit, or native-verification gate changes are
+authorized. This specification MUST be published before implementation;
+source work still requires the parent's next authorization.
 
 ### 6. Confine removal and revalidate candidate identity
 
