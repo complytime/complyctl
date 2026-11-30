@@ -4,27 +4,50 @@ package evidencecleanup
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// ParseDays accepts only canonical [1-9][0-9]*d thresholds and returns their
-// duration in exact 24-hour days. Invalid input and counts exceeding the duration
-// representation return zero and an error, without arithmetic overflow.
+// ParseDays accepts canonical [1-9][0-9]*[dhm] thresholds (the historical name
+// is retained for callers). Days are exact 24-hour durations. Invalid input and
+// counts exceeding the duration representation return zero and an error, without overflow.
 func ParseDays(value string) (time.Duration, error) {
-	count, found := strings.CutSuffix(value, daySuffix)
-	if !found || count == "" || count[0] == '0' || strings.Trim(count, decimalDigits) != "" {
-		return 0, fmt.Errorf("invalid age threshold %q: expected a positive whole number followed by d", value)
+	if len(value) < 2 {
+		return 0, invalidAge(value)
 	}
-	days, err := strconv.ParseInt(count, 10, 64)
+	count, suffix := value[:len(value)-1], value[len(value)-1:]
+	unit := ageUnit(suffix)
+	if unit == 0 || count[0] == '0' || strings.Trim(count, decimalDigits) != "" {
+		return 0, invalidAge(value)
+	}
+	number, err := strconv.ParseInt(count, 10, 64)
 	if err != nil {
 		return 0, fmt.Errorf("parse age threshold %q: %w", value, err)
 	}
-	if days > maxAgeDays {
-		return 0, fmt.Errorf("age threshold %q exceeds maximum of %dd", value, maxAgeDays)
+	maximum := math.MaxInt64 / int64(unit)
+	if number > maximum {
+		return 0, fmt.Errorf("age threshold %q exceeds maximum of %d%s", value, maximum, suffix)
 	}
-	return time.Duration(days) * dayDuration, nil
+	return time.Duration(number) * unit, nil
+}
+
+func invalidAge(value string) error {
+	return fmt.Errorf("invalid age threshold %q: expected a positive whole number followed by d, h, or m", value)
+}
+
+func ageUnit(suffix string) time.Duration {
+	switch suffix {
+	case daySuffix:
+		return dayDuration
+	case "h":
+		return time.Hour
+	case "m":
+		return time.Minute
+	default:
+		return 0
+	}
 }
 
 // Clock supplies the invocation time independently of the system clock.

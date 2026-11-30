@@ -37,7 +37,21 @@ func TestParseDays_CanonicalThresholds(t *testing.T) {
 		{"1.0d", 0, "expected a positive whole number"},
 		{"01d", 0, "expected a positive whole number"},
 		{"00d", 0, "expected a positive whole number"},
-		{"30h", 0, "expected a positive whole number"},
+		{"30h", 30 * time.Hour, ""},
+		{"1h", time.Hour, ""},
+		{"1m", time.Minute, ""},
+		{"2562047h", 2562047 * time.Hour, ""},
+		{"153722867m", 153722867 * time.Minute, ""},
+		{"2562048h", 0, "exceeds maximum of 2562047h"},
+		{"153722868m", 0, "exceeds maximum of 153722867m"},
+		{"01h", 0, "expected a positive whole number"},
+		{"+1m", 0, "expected a positive whole number"},
+		{"0m", 0, "expected a positive whole number"},
+		{"1h30m", 0, "expected a positive whole number"},
+		{"1s", 0, "expected a positive whole number"},
+		{"1H", 0, "expected a positive whole number"},
+		{"9223372036854775808h", 0, "value out of range"},
+		{"9223372036854775808m", 0, "value out of range"},
 		{"1D", 0, "expected a positive whole number"},
 		{"1w", 0, "expected a positive whole number"},
 		{"1", 0, "expected a positive whole number"},
@@ -116,7 +130,7 @@ func TestNewAgeWindow_FixedUTCInvocation(t *testing.T) {
 }
 
 func TestNewAgeWindow_InvalidOptions(t *testing.T) {
-	for _, threshold := range []string{"", "0d", "01d", "1.5d", "30h", "106752d"} {
+	for _, threshold := range []string{"", "0d", "01d", "1.5d", "30s", "106752d"} {
 		t.Run(threshold, func(t *testing.T) {
 			clock := &countingClock{}
 			window, err := evidencecleanup.NewAgeWindow(evidencecleanup.AgeOptions{
@@ -130,6 +144,35 @@ func TestNewAgeWindow_InvalidOptions(t *testing.T) {
 	window, err := evidencecleanup.NewAgeWindow(evidencecleanup.AgeOptions{OlderThan: "1d"})
 	require.ErrorContains(t, err, "clock is required")
 	assert.Nil(t, window)
+}
+
+func TestNewAgeWindow_EquivalentUnitsAcrossDST(t *testing.T) {
+	location, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	for _, now := range []time.Time{
+		time.Date(2026, 3, 8, 12, 0, 0, 0, location),
+		time.Date(2026, 11, 1, 12, 0, 0, 0, location),
+	} {
+		for _, thresholds := range [][]string{{"1d", "24h", "1440m"}, {"1h", "60m"}} {
+			var expected time.Time
+			for _, threshold := range thresholds {
+				clock := &countingClock{now: now}
+				window, err := evidencecleanup.NewAgeWindow(evidencecleanup.AgeOptions{
+					OlderThan: threshold, Clock: clock,
+				})
+				require.NoError(t, err)
+				if expected.IsZero() {
+					expected = window.Cutoff()
+				}
+				assert.Equal(t, expected, window.Cutoff())
+				assert.Equal(t, now.UTC(), window.CapturedAt())
+				assert.Equal(t, 1, clock.calls)
+				assert.True(t, window.IsOlder(expected.Add(-time.Nanosecond)))
+				assert.False(t, window.IsOlder(expected))
+				assert.False(t, window.IsOlder(expected.Add(time.Nanosecond)))
+			}
+		}
+	}
 }
 
 func TestAgeWindow_IsOlderStrictBoundaries(t *testing.T) {
