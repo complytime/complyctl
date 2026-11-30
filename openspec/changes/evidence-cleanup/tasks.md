@@ -244,3 +244,38 @@ semantics. Presentation MUST preserve underlying service failures.
   comments through this specification workflow.
 - Archive the change after implementation and required review. Archival
   is not part of the tracked implementation tasks.
+
+## 9. Lossless JSON path bytes: approved specification follow-up
+
+The user approved the additive version 1 `path_bytes` contract in
+FR-017, FR-018, and design decision 5b. Publish only these specification
+changes before implementation; do not publish local implementation
+commits with them. Source work requires the parent's next authorization.
+Preserve all prior task states. Task 5.4 remains uncertified, task 8.6
+remains open, and item 1 (mount tests, Testing Farm, and gates) stays
+HELD. This phase MUST NOT change source, tests, reference docs, native
+matrices, workflows, or quality gates.
+
+- [x] 9.1 Record the approved lossless path-byte contract, exhaustive
+  path-field coverage, deterministic RFC 6901 pointer and standard
+  base64 rules, service ownership, early-error context, and unchanged
+  eligibility in the specification and design (FR-017, FR-018).
+- [ ] 9.2 After publication and renewed implementation authorization,
+  implement service-owned `path_bytes` metadata for the final envelope.
+  Include `{}` on every empty/early-error result, index every invalid
+  UTF-8 path occurrence, and preserve existing valid strings, nulls,
+  array order, selection, safety, deletion, and exit behavior (FR-017,
+  FR-018).
+- [ ] 9.3 Add independent nested wire and byte-round-trip tests for all
+  path fields, path-derived group IDs, recursive error causes, repeated
+  occurrences, RFC 6901 token escaping, standard padded base64, and
+  `{}` versus null/absence. Verify two distinct invalid UTF-8 filenames
+  retain exact successful removal order before an injected later
+  failure; failed/unattempted removals MUST NOT be reported as removed.
+  Verify valid UTF-8 paths, including literal U+FFFD, remain unchanged,
+  and early errors perform no discovery (FR-017, FR-018).
+- [ ] 9.4 During the authorized implementation phase, update the output
+  contract guidance and changelog; assess README/AGENTS impact. Run
+  applicable CI-parity checks, strict OpenSpec validation, and required
+  review, recording missing verification without changing task 5.4,
+  task 8.6, held item 1, native matrices, workflows, or quality gates.
