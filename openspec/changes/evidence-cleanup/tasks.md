@@ -298,13 +298,13 @@ matrices, workflows, or quality gates.
   path-field coverage, deterministic RFC 6901 pointer and standard
   base64 rules, service ownership, early-error context, and unchanged
   eligibility in the specification and design (FR-017, FR-018).
-- [ ] 9.2 After publication and renewed implementation authorization,
+- [x] 9.2 After publication and renewed implementation authorization,
   implement service-owned `path_bytes` metadata for the final envelope.
   Include `{}` on every empty/early-error result, index every invalid
   UTF-8 path occurrence, and preserve existing valid strings, nulls,
   array order, selection, safety, deletion, and exit behavior (FR-017,
   FR-018).
-- [ ] 9.3 Add independent nested wire and byte-round-trip tests for all
+- [x] 9.3 Add independent nested wire and byte-round-trip tests for all
   path fields, path-derived group IDs, recursive error causes, repeated
   occurrences, RFC 6901 token escaping, standard padded base64, and
   `{}` versus null/absence. Verify two distinct invalid UTF-8 filenames

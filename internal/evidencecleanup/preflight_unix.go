@@ -30,7 +30,8 @@ func checkPreflightAccess(file *os.File) error {
 	// Conservative even for privileged callers: do not use root's permission
 	// bypass to present known inaccessible fixtures as safe cleanup candidates.
 	if info.Mode().Perm()&required != required {
-		return fmt.Errorf("owner access permissions prohibit complete preflight/removal")
+		return fmt.Errorf("owner access permissions prohibit complete preflight/removal: %w",
+			os.ErrPermission)
 	}
 	fd, err := discoveryFD(file)
 	if err != nil {

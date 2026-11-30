@@ -28,6 +28,11 @@
   Default output summarizes report/evaluation counts; `--verbose` adds
   paths and progress. `--format json` supplies a version 1 envelope on
   success and readable-format errors, including exact partial removals.
+  Its additive `path_bytes` map preserves non-UTF-8 paths as base64 keyed
+  by JSON Pointer, so distinct filename bytes remain distinguishable even
+  after partial deletion. Empty metadata is always `{}`; eligibility is
+  unchanged. Retained-group details avoid quadratic blocker duplication,
+  and detected owner-permission restrictions use `access_failure` codes.
   Linux allows local ext4, XFS, Btrfs, and tmpfs; macOS allows APFS.
   Unresolved activity and unprovable report relationships fail closed;
   current managed SARIF reports block cleanup because provenance is

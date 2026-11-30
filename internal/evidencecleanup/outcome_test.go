@@ -7,6 +7,7 @@ package evidencecleanup
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -267,4 +268,130 @@ func TestOutcome_EquivalentDurationPlans(t *testing.T) {
 		assert.Equal(t, 1, *outcome.Totals.Evaluations.WouldDelete)
 		assert.Equal(t, 2, *outcome.Totals.Evaluations.Kept)
 	}
+}
+
+func TestOutcome_MemberScopedBlockers(t *testing.T) {
+	// One shared evaluation and many reports model the retained-inventory case
+	// that previously copied every report's blocker onto every group member.
+	const reportCount = 10000
+	planned, executed := sharedBlockerFixture(reportCount)
+	for _, test := range []struct {
+		name  string
+		build func() OutcomeGroup
+	}{
+		{"preview", func() OutcomeGroup { return plannedOutcome(planned) }},
+		{"execution", func() OutcomeGroup { return executionOutcomeGroup(executed) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			group := test.build()
+			require.Len(t, group.Members, reportCount+1)
+			require.Len(t, group.Reasons, reportCount+1)
+			assert.Equal(t, OutcomeBlocked, group.Status)
+			assert.Equal(t, []Reason{}, group.Members[0].Reasons)
+			assert.Nil(t, group.Members[0].Error, "shared retention is not a member failure")
+			reasonCount := 0
+			for index, member := range group.Members[1:] {
+				expected := 1
+				if index == 0 {
+					expected++
+				}
+				require.Len(t, member.Reasons, expected)
+				for _, reason := range member.Reasons {
+					assert.Equal(t, []string{member.Path}, reason.Paths)
+				}
+				reasonCount += len(member.Reasons)
+				require.NotNil(t, member.Error)
+				assert.Equal(t, CodeDiscovery, member.Error.Code)
+				assert.Equal(t, []string{member.Path}, member.Error.Paths)
+				assert.Equal(t, OutcomeBlocked, member.Status)
+			}
+			assert.Equal(t, reportCount+1, reasonCount)
+			assert.Equal(t, CodeAgeInvalid, group.Members[1].Reasons[1].Code)
+			require.NotNil(t, group.Error)
+			require.Len(t, group.Error.Causes, reportCount)
+			require.Len(t, group.Error.Paths, reportCount)
+			for _, cause := range group.Error.Causes {
+				assert.Empty(t, cause.Causes, "combined errors must not repeat preceding paths")
+			}
+			data, err := json.Marshal(group)
+			require.NoError(t, err)
+			// Each report contributes one group reason, one member reason, and
+			// bounded error detail; no member/blocker product reaches the wire.
+			assert.Less(t, len(data), reportCount*2000)
+			t.Logf("%d reports: %d member reasons, %d JSON bytes", reportCount, reasonCount, len(data))
+		})
+	}
+}
+
+func sharedBlockerFixture(reportCount int) (PlannedGroup, GroupExecution) {
+	planned := PlannedGroup{Members: []PlannedMember{{Path: "evaluation", Kind: MemberEvaluation}}}
+	executed := GroupExecution{Members: []MemberResult{{Path: "evaluation", Kind: MemberEvaluation}}}
+	for index := range reportCount {
+		path := fmt.Sprintf("report-%05d", index)
+		planned.Members = append(planned.Members, PlannedMember{Path: path, Kind: MemberReport})
+		executed.Members = append(executed.Members, MemberResult{Path: path, Kind: MemberReport})
+		planned.Blockers = append(planned.Blockers, GroupBlocker{
+			Path: path, Reason: "missing contained evidence", Code: CodeDiscovery})
+	}
+	// Multiple blockers on one path must retain their order and classification.
+	planned.Blockers = append(planned.Blockers, GroupBlocker{
+		Path: "report-00000", Reason: "age unavailable", Code: CodeAgeInvalid, AgeExclusion: true})
+	executed.Blockers = planned.Blockers
+	return planned, executed
+}
+
+func BenchmarkOutcome_SharedBlockers(b *testing.B) {
+	for _, reportCount := range []int{100, 1000, 10000} {
+		planned, executed := sharedBlockerFixture(reportCount)
+		for _, test := range []struct {
+			name  string
+			build func() OutcomeGroup
+		}{
+			{"preview", func() OutcomeGroup { return plannedOutcome(planned) }},
+			{"execution", func() OutcomeGroup { return executionOutcomeGroup(executed) }},
+		} {
+			b.Run(fmt.Sprintf("%s/%d", test.name, reportCount), func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					test.build()
+				}
+			})
+		}
+	}
+}
+
+func TestOutcome_OwnerModeAccessFailure(t *testing.T) {
+	workspace := t.TempDir()
+	requirePreviewSupport(t, workspace)
+	unit := addGroupEvaluation(t, workspace, "ampel", "restricted", groupOldStart)
+	report := addGroupReport(t, workspace, "restricted", filepath.Join(unit, "first.json"))
+	nested := filepath.Join(workspace, unit, "nested")
+	require.NoError(t, os.Chmod(nested, 0o500))
+	t.Cleanup(func() { require.NoError(t, os.Chmod(nested, 0o700)) })
+	before := groupSnapshot(t, workspace)
+	preview, err := Preview(previewOptions(t, workspace))
+	require.ErrorIs(t, err, ErrPreflightBlocked)
+	previewOutcome := PreviewOutcome(preview, err)
+	result, err := Run(executionOptions(t, workspace))
+	require.ErrorIs(t, err, ErrPreflightBlocked)
+	for _, outcome := range []Outcome{previewOutcome, ExecutionOutcome(result, err)} {
+		require.Len(t, outcome.Groups, 1)
+		group := outcome.Groups[0]
+		assert.Equal(t, OutcomeBlocked, group.Status)
+		require.Len(t, group.Reasons, 1)
+		assert.Equal(t, CodeAccess, group.Reasons[0].Code)
+		assert.Equal(t, []string{unit}, group.Reasons[0].Paths)
+		require.NotNil(t, group.Error)
+		assert.Equal(t, CodeAccess, group.Error.Code)
+		require.Len(t, group.Members, 2)
+		assert.Equal(t, unit, group.Members[0].Path)
+		assert.Equal(t, group.Reasons, group.Members[0].Reasons)
+		require.NotNil(t, group.Members[0].Error)
+		assert.Equal(t, CodeAccess, group.Members[0].Error.Code)
+		assert.Equal(t, report, group.Members[1].Path)
+		assert.Equal(t, []Reason{}, group.Members[1].Reasons)
+		assert.Nil(t, group.Members[1].Error)
+		assert.Equal(t, []string{}, outcome.RemovedPaths)
+	}
+	assert.Equal(t, before, groupSnapshot(t, workspace))
 }

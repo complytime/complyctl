@@ -117,6 +117,9 @@ func (o *cleanOptions) writeEarly(out io.Writer, err error, code evidencecleanup
 }
 
 func (o *cleanOptions) writeOutcome(out io.Writer, outcome evidencecleanup.Outcome, serviceErr error) error {
+	// Workspace fallback and early-error context can be added after the initial
+	// service result. Refresh through the service, never by walking paths here.
+	outcome = evidencecleanup.FinalizeOutcome(outcome)
 	text := cleanOutcomeText(outcome, o.verbose)
 	if o.format == complytime.OutputFormatJSON || cleanErrorJSON(o.rawArgs, serviceErr) {
 		data, err := json.Marshal(outcome)

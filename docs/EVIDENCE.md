@@ -642,11 +642,34 @@ JSON. Debug and other diagnostics stay on stderr without file logging.
 
 Schema version 1 always includes `schema_version`, `mode` (`preview` or
 `execution`), `workspace`, `captured_time`, `cutoff`, `totals`, `groups`,
-`exclusions`, `removed_paths`, and `error`. Times are exact UTC RFC 3339
+`exclusions`, `removed_paths`, `error`, and `path_bytes`.
+Times are exact UTC RFC 3339
 values. Unknown context and inventory are `null`; known-empty arrays are
 `[]`. Incomplete discovery preserves observed entries with unknown totals,
 never a deletion-authorizing partial plan. Known no-removal progress is
 always `[]`, including on validation errors.
+
+For byte-exact filesystem paths, check the additive `path_bytes` object.
+It is always present, `{}` when empty, including on early errors. Each key
+is an RFC 6901 JSON Pointer to a path string in the final document; each
+value is the original path bytes in standard padded RFC 4648 base64
+(`+/` alphabet, no line breaks). If an entry exists, decode it and use
+those bytes as the authoritative path. Otherwise use the existing string.
+Valid UTF-8 paths, including literal U+FFFD, remain unchanged and have no
+entries. Invalid UTF-8 display strings may contain replacement characters;
+distinct filenames can therefore have identical display strings.
+
+Metadata covers `workspace`, path-derived group `id`, member/exclusion
+`path`, all reason/error `paths` (including recursive error `causes`), and
+top-level/group/member `removed_paths`. Every occurrence is indexed
+separately. For example, `/groups/0/members/1/removed_paths/0` addresses the
+first successful removal of the second member in the first group. Pointer
+tokens escape `~` as `~0` and `/` as `~1`; array indexes are zero-based.
+Filename characters are values, not pointer tokens. Metadata keys are
+encoded in lexical order; removal arrays retain actual unlink order,
+including partial progress before failure. Messages, recovery text, and
+non-path identifiers are not encoded. This representation does not change
+filename eligibility or authorize additional deletion roots.
 
 `totals.reports` and `totals.evaluations` each contain `deleted`, `kept`,
 `would_delete`, `partial`, and `failed` counts. Groups have `id`, `status`,

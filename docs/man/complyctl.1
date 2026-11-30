@@ -338,7 +338,8 @@ JSON emits exactly one stdout document and newline.
 Schema version \f[B]1\f[R] contains \f[B]schema_version\f[R],
 \f[B]mode\f[R], \f[B]workspace\f[R], \f[B]captured_time\f[R],
 \f[B]cutoff\f[R], \f[B]totals\f[R], \f[B]groups\f[R],
-\f[B]exclusions\f[R], \f[B]removed_paths\f[R], and \f[B]error\f[R].
+\f[B]exclusions\f[R], \f[B]removed_paths\f[R], \f[B]error\f[R], and
+\f[B]path_bytes\f[R].
 Unknown context/inventory/totals are \f[B]null\f[R], known-empty arrays
 \f[B][]\f[R].
 Times use UTC RFC 3339.
@@ -362,6 +363,30 @@ Removed paths include contained removals before failure, in actual
 order.
 Incomplete discovery retains known entries but cannot authorize
 deletion.
+.PP
+The additive \f[B]path_bytes\f[R] object is always present,
+\f[B]{}\f[R] when empty, including early errors.
+Its RFC 6901 JSON Pointer keys identify exact path string occurrences;
+values are original bytes in standard padded RFC 4648 base64
+(\f[B]+/\f[R] alphabet, no line breaks).
+When an entry exists, its decoded bytes are authoritative; otherwise
+use the existing string.
+Valid UTF-8 paths remain unchanged, including literal U+FFFD.
+Invalid UTF-8 display strings can collide even when original filenames differ.
+.PP
+Coverage includes \f[B]workspace\f[R], path-derived group \f[B]id\f[R],
+member and exclusion \f[B]path\f[R], all reason/error \f[B]paths\f[R]
+including recursive \f[B]causes\f[R], and top-level/group/member
+\f[B]removed_paths\f[R].
+Each occurrence has its own pointer, such as
+\f[B]/groups/0/members/1/removed_paths/0\f[R].
+Pointer tokens escape \f[B]~\f[R] as \f[B]~0\f[R] and \f[B]/\f[R]
+as \f[B]~1\f[R]; array indexes are zero-based.
+Filename bytes are values, not pointer tokens.
+Metadata keys use lexical order; removal arrays keep actual successful
+unlink order.
+Messages and non-path identifiers are not encoded.
+Eligibility and deletion behavior are unchanged.
 .PP
 Early validation/flag errors use JSON when intent is readable.
 For error rendering only, the last explicit \f[B]\[en]format=json\f[R]

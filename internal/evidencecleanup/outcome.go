@@ -142,11 +142,13 @@ type Outcome struct {
 	Exclusions    []OutcomeExclusion `json:"exclusions"`
 	RemovedPaths  []string           `json:"removed_paths"`
 	Error         *OutcomeError      `json:"error"`
+	PathBytes     map[string]string  `json:"path_bytes"`
 }
 
 // NewOutcome represents a request before inventory without reading workspace state.
 func NewOutcome(mode *string) Outcome {
-	return Outcome{SchemaVersion: SchemaVersion, Mode: mode, RemovedPaths: []string{}}
+	return Outcome{SchemaVersion: SchemaVersion, Mode: mode, RemovedPaths: []string{},
+		PathBytes: map[string]string{}}
 }
 
 // DescribeError classifies typed errors at a known operation boundary, preserving
@@ -244,10 +246,12 @@ func plannedOutcome(group PlannedGroup) OutcomeGroup {
 				DescribeError(ErrPreflightBlocked, blockerCode(blocker), blocker.Path))
 		}
 	}
+	byMember := indexBlockers(group.Blockers)
 	for _, member := range group.Members {
+		blockers := byMember[member.Path]
 		result.Members = append(result.Members, OutcomeMember{Path: member.Path, Kind: member.Kind,
-			Status: result.Status, Reasons: nonnil(result.Reasons), RemovedPaths: []string{},
-			Error: memberBlockerError(member.Path, group.Blockers)})
+			Status: result.Status, Reasons: blockerReasons(blockers), RemovedPaths: []string{},
+			Error: memberBlockerError(member.Path, blockers)})
 	}
 	if len(result.Members) > 0 {
 		result.ID = result.Members[0].Path
@@ -260,7 +264,7 @@ func PreviewOutcome(result *PreviewResult, err error) Outcome {
 	mode := ModePreview
 	outcome := observedOutcome(err, &mode)
 	if result == nil {
-		return outcome
+		return FinalizeOutcome(outcome)
 	}
 	setOutcomeContext(&outcome, result.Workspace, result.Age)
 	outcome.Groups = []OutcomeGroup{}
@@ -269,7 +273,7 @@ func PreviewOutcome(result *PreviewResult, err error) Outcome {
 	}
 	outcome.Exclusions = outcomeExclusions(result.Exclusions)
 	outcome.Totals = outcomeTotals(outcome.Groups)
-	return outcome
+	return FinalizeOutcome(outcome)
 }
 
 // ExecutionOutcome exposes exact observed progress, not attempted or planned unlinks.
@@ -277,7 +281,7 @@ func ExecutionOutcome(result *Result, err error) Outcome {
 	mode := ModeExecution
 	outcome := observedOutcome(err, &mode)
 	if result == nil {
-		return outcome
+		return FinalizeOutcome(outcome)
 	}
 	setOutcomeContext(&outcome, result.Workspace, result.Age)
 	outcome.Groups = []OutcomeGroup{}
@@ -288,7 +292,7 @@ func ExecutionOutcome(result *Result, err error) Outcome {
 	}
 	outcome.Exclusions = outcomeExclusions(result.Exclusions)
 	outcome.Totals = outcomeTotals(outcome.Groups)
-	return outcome
+	return FinalizeOutcome(outcome)
 }
 
 func executionOutcomeGroup(group GroupExecution) OutcomeGroup {
@@ -314,16 +318,18 @@ func executionOutcomeGroup(group GroupExecution) OutcomeGroup {
 			Message: "group stopped after failure; remaining members retained; no rollback",
 			Paths:   []string{}})
 	}
+	byMember := indexBlockers(group.Blockers)
 	for _, member := range group.Members {
-		item := executionOutcomeMember(member, result.Reasons)
+		blockers := byMember[member.Path]
+		item := executionOutcomeMember(member, blockerReasons(blockers))
 		if result.Status == OutcomeBlocked {
 			item.Status = OutcomeBlocked
 			if item.Error != nil {
 				code := preflightCode(member.cause)
 				item.Error.Code = code
-				item.Reasons[len(item.Reasons)-1].Code = code
+				item.Reasons = blockerReasons(blockers)
 			} else {
-				item.Error = memberBlockerError(member.Path, group.Blockers)
+				item.Error = memberBlockerError(member.Path, blockers)
 			}
 		}
 		result.Members = append(result.Members, item)
@@ -509,9 +515,27 @@ func appendOutcomeError(existing, next *OutcomeError) *OutcomeError {
 	if existing == nil {
 		return next
 	}
+	// This accumulator owns its combined node. A flat cause list avoids copying
+	// every preceding path into a recursive tree (Simplicity & Isolation).
+	if existing.Code == CodeCombined {
+		existing.Paths = append(existing.Paths, next.Paths...)
+		existing.Causes = append(existing.Causes, next)
+		return existing
+	}
 	return &OutcomeError{Code: CodeCombined, Message: "multiple cleanup failures",
 		Paths: append(nonnil(existing.Paths), next.Paths...), RecoverySteps: []string{},
 		Causes: []*OutcomeError{existing, next}}
+}
+
+// Index once rather than scanning all group blockers for every member. Group
+// reasons describe shared retention; member reasons identify only that member's
+// own blockers, keeping presentation space linear in the inventory size.
+func indexBlockers(blockers []GroupBlocker) map[string][]GroupBlocker {
+	byMember := make(map[string][]GroupBlocker)
+	for _, blocker := range blockers {
+		byMember[blocker.Path] = append(byMember[blocker.Path], blocker)
+	}
+	return byMember
 }
 
 func memberBlockerError(path string, blockers []GroupBlocker) *OutcomeError {

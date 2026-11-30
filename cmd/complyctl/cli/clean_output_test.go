@@ -50,8 +50,134 @@ func decodeCleanOutcome(t *testing.T, stdout string) evidencecleanup.Outcome {
 	var fields map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal([]byte(stdout), &fields))
 	assert.ElementsMatch(t, []string{"schema_version", "mode", "workspace", "captured_time",
-		"cutoff", "totals", "groups", "exclusions", "removed_paths", "error"}, mapCleanKeys(fields))
+		"cutoff", "totals", "groups", "exclusions", "removed_paths", "error", "path_bytes"}, mapCleanKeys(fields))
+	var metadata map[string]string
+	require.NoError(t, json.Unmarshal(fields["path_bytes"], &metadata))
+	require.NotNil(t, metadata, "path_bytes must be an object, not null")
+	assertCleanNestedWire(t, fields)
 	return result
+}
+
+// Keep the wire oracle independent of production JSON tags: decoding back into
+// Outcome alone lets an encoder and decoder drift together unnoticed.
+func assertCleanNestedWire(t *testing.T, fields map[string]json.RawMessage) {
+	t.Helper()
+	if string(fields["totals"]) != "null" {
+		totals := cleanWireObject(t, fields["totals"], "reports", "evaluations")
+		for _, kind := range []string{"reports", "evaluations"} {
+			cleanWireObject(t, totals[kind], "deleted", "kept", "would_delete", "partial", "failed")
+		}
+	}
+	for _, raw := range cleanWireArray(t, fields["groups"], true) {
+		group := cleanWireObject(t, raw, "id", "status", "reasons", "members", "removed_paths", "error")
+		assertCleanWireReasons(t, group["reasons"])
+		cleanWireArray(t, group["removed_paths"], false)
+		assertCleanWireError(t, group["error"])
+		for _, rawMember := range cleanWireArray(t, group["members"], false) {
+			member := cleanWireObject(t, rawMember, "path", "kind", "status", "reasons", "removed_paths", "error")
+			assertCleanWireReasons(t, member["reasons"])
+			cleanWireArray(t, member["removed_paths"], false)
+			assertCleanWireError(t, member["error"])
+		}
+	}
+	for _, raw := range cleanWireArray(t, fields["exclusions"], true) {
+		exclusion := cleanWireObject(t, raw, "path", "status", "reasons")
+		assertCleanWireReasons(t, exclusion["reasons"])
+	}
+	cleanWireArray(t, fields["removed_paths"], false)
+	assertCleanWireError(t, fields["error"])
+}
+
+func cleanWireObject(t *testing.T, raw json.RawMessage, keys ...string) map[string]json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(raw, &fields))
+	require.NotNil(t, fields)
+	assert.ElementsMatch(t, keys, mapCleanKeys(fields), string(raw))
+	return fields
+}
+
+func cleanWireArray(t *testing.T, raw json.RawMessage, nullable bool) []json.RawMessage {
+	t.Helper()
+	var values []json.RawMessage
+	require.NoError(t, json.Unmarshal(raw, &values))
+	if !nullable {
+		require.NotNil(t, values, "known arrays must not be null: %s", raw)
+	}
+	return values
+}
+
+func assertCleanWireReasons(t *testing.T, raw json.RawMessage) {
+	t.Helper()
+	for _, value := range cleanWireArray(t, raw, false) {
+		reason := cleanWireObject(t, value, "code", "message", "paths")
+		cleanWireArray(t, reason["paths"], false)
+	}
+}
+
+func assertCleanWireError(t *testing.T, raw json.RawMessage) {
+	t.Helper()
+	if string(raw) == "null" {
+		return
+	}
+	detail := cleanWireObject(t, raw, "code", "message", "paths", "recovery_steps", "causes")
+	cleanWireArray(t, detail["paths"], false)
+	cleanWireArray(t, detail["recovery_steps"], false)
+	for _, cause := range cleanWireArray(t, detail["causes"], false) {
+		assertCleanWireError(t, cause)
+	}
+}
+
+func TestCleanOutput_IndependentNestedWireValues(t *testing.T) {
+	zero, one := 0, 1
+	reason := evidencecleanup.Reason{Code: evidencecleanup.CodeRemoval,
+		Message: "unlink failed", Paths: []string{"evaluation/remaining"}}
+	detail := &evidencecleanup.OutcomeError{Code: evidencecleanup.CodeRemoval,
+		Message: "unlink failed", Paths: reason.Paths, RecoverySteps: []string{"inspect remaining"},
+		Causes: []*evidencecleanup.OutcomeError{{Code: evidencecleanup.CodeAccess,
+			Message: "denied", Paths: []string{}, RecoverySteps: []string{},
+			Causes: []*evidencecleanup.OutcomeError{}}}}
+	outcome := evidencecleanup.NewOutcome(nil)
+	outcome.Totals = &evidencecleanup.OutcomeTotals{
+		Reports: evidencecleanup.MemberTotals{Deleted: &zero, Kept: &one,
+			WouldDelete: &zero, Partial: &zero, Failed: &zero},
+		Evaluations: evidencecleanup.MemberTotals{Deleted: &zero, Kept: &zero,
+			WouldDelete: &zero, Partial: &one, Failed: &one}}
+	outcome.Groups = []evidencecleanup.OutcomeGroup{{ID: "evaluation", Status: evidencecleanup.OutcomePartial,
+		Reasons: []evidencecleanup.Reason{reason}, RemovedPaths: []string{"evaluation/removed"}, Error: detail,
+		Members: []evidencecleanup.OutcomeMember{
+			{Path: "evaluation", Kind: evidencecleanup.MemberEvaluation, Status: evidencecleanup.OutcomePartial,
+				Reasons: []evidencecleanup.Reason{reason}, RemovedPaths: []string{"evaluation/removed"}, Error: detail},
+			{Path: "report", Kind: evidencecleanup.MemberReport, Status: evidencecleanup.OutcomeKept,
+				Reasons: []evidencecleanup.Reason{}, RemovedPaths: []string{}},
+		}}}
+	outcome.Exclusions = []evidencecleanup.OutcomeExclusion{{Path: "legacy", Status: evidencecleanup.OutcomeExcluded,
+		Reasons: []evidencecleanup.Reason{{Code: evidencecleanup.CodeExcluded, Message: "unmanaged", Paths: []string{"legacy"}}}}}
+	outcome.RemovedPaths, outcome.Error = []string{"evaluation/removed"}, detail
+	var stdout bytes.Buffer
+	options := &cleanOptions{format: complytime.OutputFormatJSON}
+	require.NoError(t, options.writeOutcome(&stdout, outcome, nil))
+	// Literal JSON is the consumer contract, not a round-trip through service types.
+	const reasonJSON = `{"code":"removal_failure","message":"unlink failed","paths":["evaluation/remaining"]}`
+	const errorJSON = `{"code":"removal_failure","message":"unlink failed","paths":["evaluation/remaining"],
+		"recovery_steps":["inspect remaining"],"causes":[{"code":"access_failure","message":"denied",
+		"paths":[],"recovery_steps":[],"causes":[]}]}`
+	expected := `{"schema_version":1,"mode":null,"workspace":null,"captured_time":null,"cutoff":null,
+		"totals":{"reports":{"deleted":0,"kept":1,"would_delete":0,"partial":0,"failed":0},
+		"evaluations":{"deleted":0,"kept":0,"would_delete":0,"partial":1,"failed":1}},
+		"groups":[{"id":"evaluation","status":"partial","reasons":[` + reasonJSON + `],
+		"members":[{"path":"evaluation","kind":"evaluation","status":"partial","reasons":[` + reasonJSON + `],
+		"removed_paths":["evaluation/removed"],"error":` + errorJSON + `},
+		{"path":"report","kind":"report","status":"kept","reasons":[],"removed_paths":[],"error":null}],
+		"removed_paths":["evaluation/removed"],"error":` + errorJSON + `}],
+		"exclusions":[{"path":"legacy","status":"excluded","reasons":[{"code":"outside_managed_scope",
+		"message":"unmanaged","paths":["legacy"]}]}],"removed_paths":["evaluation/removed"],"error":` + errorJSON + `,"path_bytes":{}}`
+	assert.JSONEq(t, expected, stdout.String())
+	decodeCleanOutcome(t, stdout.String())
+	unknownCounts, err := json.Marshal(evidencecleanup.MemberTotals{})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"deleted":null,"kept":null,"would_delete":null,"partial":null,"failed":null}`,
+		string(unknownCounts))
 }
 
 func mapCleanKeys(fields map[string]json.RawMessage) []string {
@@ -103,6 +229,7 @@ func TestCleanOutput_EarlyValidationJSON(t *testing.T) {
 					assert.Nil(t, result.Groups)
 					assert.Nil(t, result.Exclusions)
 					assert.Equal(t, []string{}, result.RemovedPaths)
+					assert.Equal(t, map[string]string{}, result.PathBytes)
 					require.NotNil(t, result.Error)
 					assert.Equal(t, evidencecleanup.CodeValidation, result.Error.Code)
 					if strings.Contains(strings.Join(args, " "), "--dry-run=invalid") {
@@ -188,6 +315,7 @@ func TestCleanOutput_JSONPreviewAndExecution(t *testing.T) {
 				assert.Equal(t, workspace, *preview.Workspace)
 				assert.Equal(t, time.Hour, preview.CapturedTime.Sub(*preview.Cutoff))
 				assert.Equal(t, []string{}, preview.RemovedPaths)
+				assert.Equal(t, map[string]string{}, preview.PathBytes)
 				assert.Equal(t, 1, *preview.Totals.Reports.WouldDelete)
 				assert.Equal(t, 1, *preview.Totals.Evaluations.WouldDelete)
 				assert.Zero(t, *preview.Totals.Evaluations.Deleted)
@@ -204,6 +332,7 @@ func TestCleanOutput_JSONPreviewAndExecution(t *testing.T) {
 				out, _, err = executeCleanStreams(t, args...)
 				require.NoError(t, err)
 				execution := decodeCleanOutcome(t, out)
+				assert.Equal(t, map[string]string{}, execution.PathBytes)
 				assert.Equal(t, "execution", *execution.Mode)
 				assert.Equal(t, 1, *execution.Totals.Reports.Deleted)
 				assert.Equal(t, 1, *execution.Totals.Evaluations.Deleted)

@@ -292,9 +292,9 @@ for the full procedure.
 
 JSON emits exactly one stdout document and newline. Schema version **1**
 contains **schema_version**, **mode**, **workspace**, **captured_time**,
-**cutoff**, **totals**, **groups**, **exclusions**, **removed_paths**, and
-**error**. Unknown context/inventory/totals are **null**, known-empty
-arrays **[]**. Times use UTC RFC 3339. Report and evaluation totals each
+**cutoff**, **totals**, **groups**, **exclusions**, **removed_paths**,
+**error**, and **path_bytes**. Unknown context/inventory/totals are **null**,
+known-empty arrays **[]**. Times use UTC RFC 3339. Report and evaluation totals each
 contain **deleted**, **kept**, **would_delete**, **partial**, and **failed**.
 Partial members never count as wholly deleted or kept.
 
@@ -307,6 +307,24 @@ Reasons have stable **code**, **message**, and **paths**. Errors contain
 **code**, **message**, **paths**, **recovery_steps**, and nested **causes**.
 Removed paths include contained removals before failure, in actual order.
 Incomplete discovery retains known entries but cannot authorize deletion.
+
+The additive **path_bytes** object is always present, **{}** when empty,
+including early errors. Its RFC 6901 JSON Pointer keys identify exact path
+string occurrences; values are original bytes in standard padded RFC 4648
+base64 (**+/** alphabet, no line breaks). When an entry exists, its decoded
+bytes are authoritative; otherwise use the existing string. Valid UTF-8
+paths remain unchanged, including literal U+FFFD. Invalid UTF-8 display
+strings can collide even when original filenames differ.
+
+Coverage includes **workspace**, path-derived group **id**, member and
+exclusion **path**, all reason/error **paths** including recursive
+**causes**, and top-level/group/member **removed_paths**. Each occurrence
+has its own pointer, such as **/groups/0/members/1/removed_paths/0**.
+Pointer tokens escape **~** as **~0** and **/** as **~1**; array indexes
+are zero-based. Filename bytes are values, not pointer tokens. Metadata
+keys use lexical order; removal arrays keep actual successful unlink
+order. Messages and non-path identifiers are not encoded. Eligibility
+and deletion behavior are unchanged.
 
 Early validation/flag errors use JSON when intent is readable. For error
 rendering only, the last explicit **--format=json** or **--format json**
