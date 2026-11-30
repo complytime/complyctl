@@ -1,0 +1,418 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build linux || darwin
+
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/complytime/complyctl/internal/complytime"
+	"github.com/complytime/complyctl/internal/evidencecleanup"
+	"github.com/complytime/complyctl/internal/workspacecoord"
+	"github.com/complytime/complyctl/pkg/log"
+)
+
+func executeCleanStreams(t *testing.T, args ...string) (string, string, error) {
+	t.Helper()
+	saveLogger(t)
+	t.Setenv("HOME", t.TempDir())
+	var stdout, stderr bytes.Buffer
+	cmd := New()
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs(append([]string{"clean"}, args...))
+	err := cmd.Execute()
+	return stdout.String(), stderr.String(), err
+}
+
+func decodeCleanOutcome(t *testing.T, stdout string) evidencecleanup.Outcome {
+	t.Helper()
+	decoder := json.NewDecoder(strings.NewReader(stdout))
+	var result evidencecleanup.Outcome
+	require.NoError(t, decoder.Decode(&result), stdout)
+	var extra any
+	require.ErrorIs(t, decoder.Decode(&extra), io.EOF, "stdout must contain one document")
+	assert.True(t, strings.HasSuffix(stdout, "\n"))
+	assert.Equal(t, 1, result.SchemaVersion)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(stdout), &fields))
+	assert.ElementsMatch(t, []string{"schema_version", "mode", "workspace", "captured_time",
+		"cutoff", "totals", "groups", "exclusions", "removed_paths", "error"}, mapCleanKeys(fields))
+	return result
+}
+
+func mapCleanKeys(fields map[string]json.RawMessage) []string {
+	keys := make([]string, 0, len(fields))
+	for key := range fields {
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+func TestCleanOutput_EarlyValidationJSON(t *testing.T) {
+	cases := [][]string{
+		nil, {"extra"}, {"--older-than", "0d"}, {"--older-than", "1.5h"},
+		{"--unknown"}, {"--dry-run=invalid"}, {"--verbose=invalid"},
+		{"--older-than"}, {"--workspace"}, {"-z"},
+	}
+	for _, args := range cases {
+		for _, format := range [][]string{{"--format=json"}, {"--format", "json"}} {
+			for _, first := range []bool{false, true} {
+				tokens := append(append([]string{}, args...), format...)
+				if first {
+					tokens = append(append([]string{}, format...), args...)
+				}
+				t.Run(strings.Join(tokens, "_"), func(t *testing.T) {
+					saveLogger(t)
+					workspace := t.TempDir()
+					before := snapshotCleanWorkspace(t, workspace)
+					common := &Common{Workspace: workspace}
+					calls, hooks := 0, 0
+					o := &cleanOptions{Common: common, runCleanup: func(evidencecleanup.Options) (*evidencecleanup.Result, error) {
+						calls++
+						return nil, errors.New("must not enter service")
+					}}
+					cmd := cleanCmdWithOptions(o)
+					cmd.SilenceErrors, cmd.SilenceUsage = true, true
+					cmd.PersistentPreRun = func(_ *cobra.Command, _ []string) { hooks++ }
+					var out, diagnostics bytes.Buffer
+					cmd.SetOut(&out)
+					cmd.SetErr(&diagnostics)
+					cmd.SetArgs(tokens)
+					lw = &lazyLogWriter{baseDir: workspace}
+					logger = log.NewLogger(lw)
+					require.Error(t, cmd.Execute())
+					result := decodeCleanOutcome(t, out.String())
+					assert.Nil(t, result.Workspace)
+					assert.Nil(t, result.CapturedTime)
+					assert.Nil(t, result.Cutoff)
+					assert.Nil(t, result.Totals)
+					assert.Nil(t, result.Groups)
+					assert.Nil(t, result.Exclusions)
+					assert.Equal(t, []string{}, result.RemovedPaths)
+					require.NotNil(t, result.Error)
+					assert.Equal(t, evidencecleanup.CodeValidation, result.Error.Code)
+					if strings.Contains(strings.Join(args, " "), "--dry-run=invalid") {
+						assert.Nil(t, result.Mode)
+					} else {
+						require.NotNil(t, result.Mode)
+						assert.Equal(t, evidencecleanup.ModeExecution, *result.Mode)
+					}
+					assert.Zero(t, calls)
+					assert.Zero(t, hooks)
+					assert.Nil(t, lw.file)
+					assert.NotContains(t, diagnostics.String(), "Debug log:")
+					assertCleanWorkspaceUnchanged(t, workspace, before)
+				})
+			}
+		}
+	}
+}
+
+func TestCleanOutput_ErrorIntentBoundaries(t *testing.T) {
+	for _, test := range []struct {
+		args []string
+		json bool
+		mode string
+	}{
+		{[]string{"--format=json", "--format=text"}, false, ""},
+		{[]string{"--format=text", "--format=json", "--dry-run"}, true, "preview"},
+		{[]string{"--unknown", "--format", "json"}, true, "execution"},
+		{[]string{"extra", "--format=json"}, true, "execution"},
+		{[]string{"--format=json", "--format"}, false, ""},
+		{[]string{"--format=json", "--format="}, false, ""},
+		{[]string{"--format=json", "--format", "--verbose"}, false, ""},
+		{[]string{"--format=json", "--format=yaml"}, false, ""},
+		{[]string{"--", "--format=json"}, false, ""},
+		{[]string{"--format=json", "--", "--format=text"}, true, "execution"},
+		{[]string{"--dry-run=invalid", "--format=json"}, true, ""},
+		{[]string{"--dry-run", "--dry-run=false", "--format=json"}, true, "execution"},
+		{[]string{"--format", "json", "--format", "text"}, false, ""},
+		{[]string{"--format=json", "--format", "--format=json"}, true, "execution"},
+		{[]string{"--dry-run=invalid", "--format=json", "--", "--dry-run"}, true, ""},
+		{[]string{"--dry-run=invalid", "--dry-run=true", "--format=json"}, true, ""},
+	} {
+		t.Run(strings.Join(test.args, "_"), func(t *testing.T) {
+			out, _, err := executeCleanStreams(t, test.args...)
+			require.Error(t, err)
+			if !test.json {
+				assert.Empty(t, out)
+				return
+			}
+			result := decodeCleanOutcome(t, out)
+			if test.mode == "" {
+				assert.Nil(t, result.Mode)
+			} else {
+				require.NotNil(t, result.Mode)
+				assert.Equal(t, test.mode, *result.Mode)
+			}
+		})
+	}
+}
+
+func TestCleanOutput_JSONPreviewAndExecution(t *testing.T) {
+	for _, verbose := range []bool{false, true} {
+		for _, debug := range []bool{false, true} {
+			t.Run(fmtCleanHookCase(debug, verbose), func(t *testing.T) {
+				workspace := t.TempDir()
+				requireCleanSupport(t, workspace)
+				unit := addCleanEvaluation(t, workspace, "old", cleanTestStart)
+				report := addCleanReport(t, workspace, unit)
+				legacy := filepath.Join(".complytime", "ampel", "results", "legacy.json")
+				require.NoError(t, os.WriteFile(filepath.Join(workspace, legacy), []byte("excluded"), 0o600))
+				args := []string{"--workspace", workspace, "--older-than", "60m", "--format=json"}
+				if verbose {
+					args = append(args, "--verbose")
+				}
+				if debug {
+					args = append(args, "--debug")
+				}
+				before := snapshotCleanWorkspace(t, workspace)
+				out, diagnostics, err := executeCleanStreams(t, append(args, "--dry-run")...)
+				require.NoError(t, err)
+				preview := decodeCleanOutcome(t, out)
+				assert.Equal(t, "preview", *preview.Mode)
+				assert.Equal(t, workspace, *preview.Workspace)
+				assert.Equal(t, time.Hour, preview.CapturedTime.Sub(*preview.Cutoff))
+				assert.Equal(t, []string{}, preview.RemovedPaths)
+				assert.Equal(t, 1, *preview.Totals.Reports.WouldDelete)
+				assert.Equal(t, 1, *preview.Totals.Evaluations.WouldDelete)
+				assert.Zero(t, *preview.Totals.Evaluations.Deleted)
+				require.Len(t, preview.Groups, 1)
+				assert.Equal(t, evidencecleanup.OutcomeWouldDelete, preview.Groups[0].Status)
+				assert.Equal(t, []string{unit, report}, []string{preview.Groups[0].Members[0].Path, preview.Groups[0].Members[1].Path})
+				require.Len(t, preview.Exclusions, 1)
+				assert.Equal(t, legacy, preview.Exclusions[0].Path)
+				assert.Equal(t, evidencecleanup.OutcomeExcluded, preview.Exclusions[0].Status)
+				assert.Equal(t, evidencecleanup.CodeExcluded, preview.Exclusions[0].Reasons[0].Code)
+				assert.Nil(t, preview.Error)
+				assert.NotContains(t, diagnostics, "Debug log:")
+				assertCleanWorkspaceUnchanged(t, workspace, before)
+				out, _, err = executeCleanStreams(t, args...)
+				require.NoError(t, err)
+				execution := decodeCleanOutcome(t, out)
+				assert.Equal(t, "execution", *execution.Mode)
+				assert.Equal(t, 1, *execution.Totals.Reports.Deleted)
+				assert.Equal(t, 1, *execution.Totals.Evaluations.Deleted)
+				assert.Equal(t, []string{filepath.Join(unit, "proof.json"), unit, report}, execution.RemovedPaths)
+				assert.Equal(t, execution.RemovedPaths, execution.Groups[0].RemovedPaths)
+				assert.NoDirExists(t, filepath.Join(workspace, unit))
+				assert.NoFileExists(t, filepath.Join(workspace, report))
+			})
+		}
+	}
+}
+
+func TestCleanOutput_DefaultAgeAndVerboseReadOnly(t *testing.T) {
+	for _, extra := range [][]string{nil, {"--verbose"}, {"--debug"}, {"--verbose", "--debug"}} {
+		t.Run(strings.Join(extra, "_"), func(t *testing.T) {
+			workspace := t.TempDir()
+			requireCleanSupport(t, workspace)
+			unit := addCleanEvaluation(t, workspace, "newer", time.Now().UTC().Format("20060102T150405Z"))
+			report := addCleanReport(t, workspace, unit)
+			before := snapshotCleanWorkspace(t, workspace)
+			args := append([]string{"--workspace", workspace, "--older-than", "30d", "--dry-run"}, extra...)
+			out, _, err := executeCleanStreams(t, args...)
+			require.NoError(t, err)
+			assert.Contains(t, out, "Kept: 1 reports and 1 evaluations.")
+			assert.Contains(t, out, "newer than the 30-day cutoff")
+			assert.NotContains(t, out, "Blocker")
+			assert.NotContains(t, out, "irreversibly")
+			if strings.Contains(strings.Join(extra, " "), "--verbose") {
+				assert.Contains(t, out, unit)
+				assert.Contains(t, out, report)
+				assert.Contains(t, out, "Cutoff (UTC, exclusive):")
+			} else {
+				assert.NotContains(t, out, unit)
+				assert.NotContains(t, out, report)
+				assert.NotContains(t, out, "Cutoff (UTC, exclusive):")
+			}
+			assertCleanWorkspaceUnchanged(t, workspace, before)
+		})
+	}
+}
+
+type cleanShortWriter struct{ calls int }
+
+func (w *cleanShortWriter) Write(data []byte) (int, error) { w.calls++; return len(data) / 2, nil }
+
+func TestCleanOutput_WriteFailurePreservesCausesAndProgress(t *testing.T) {
+	for _, format := range []string{complytime.OutputFormatText, complytime.OutputFormatJSON} {
+		for _, serviceFails := range []bool{false, true} {
+			t.Run(format+map[bool]string{true: "-partial", false: "-success"}[serviceFails], func(t *testing.T) {
+				workspace := t.TempDir()
+				serviceErr := &os.PathError{Op: "unlink", Path: "evaluation/remaining", Err: os.ErrPermission}
+				calls := 0
+				var diagnostics bytes.Buffer
+				o := &cleanOptions{Common: &Common{Workspace: workspace}, olderThan: "1m", format: format,
+					errOut: &diagnostics, runCleanup: func(evidencecleanup.Options) (*evidencecleanup.Result, error) {
+						calls++
+						result := &evidencecleanup.Result{Workspace: workspace, Groups: []evidencecleanup.GroupExecution{{
+							Deleted: !serviceFails, PartialLoss: serviceFails, RemovedPaths: []string{"evaluation/removed"},
+							Members: []evidencecleanup.MemberResult{{Path: "evaluation", Kind: evidencecleanup.MemberEvaluation,
+								Status: evidencecleanup.ExecutionDeleted, RemovedPaths: []string{"evaluation/removed"}}},
+						}}}
+						if serviceFails {
+							result.Groups[0].Failure = serviceErr.Error()
+							result.Groups[0].Members[0].Status = evidencecleanup.ExecutionPartial
+							result.Groups[0].Members[0].Failure = serviceErr.Error()
+							return result, serviceErr
+						}
+						return result, nil
+					}}
+				writer := &cleanShortWriter{}
+				err := o.run(writer)
+				require.ErrorIs(t, err, io.ErrShortWrite)
+				assert.Equal(t, 1, writer.calls, "do not attempt a replacement JSON document")
+				assert.Equal(t, 1, calls, "never retry deletion")
+				assert.Contains(t, diagnostics.String(), `Actually removed: "evaluation/removed"`)
+				if serviceFails {
+					assert.ErrorIs(t, err, os.ErrPermission)
+					var pathError *os.PathError
+					require.ErrorAs(t, err, &pathError)
+					assert.Same(t, serviceErr, pathError)
+					assert.Contains(t, diagnostics.String(), "Partial deletion")
+					assert.Contains(t, diagnostics.String(), "no rollback")
+				}
+			})
+		}
+	}
+}
+
+func TestCleanOutput_FailureEnvelopes(t *testing.T) {
+	for _, preview := range []bool{false, true} {
+		for _, failure := range []string{"discovery", "safety", "coordination"} {
+			t.Run(fmtCleanHookCase(preview, false)+failure, func(t *testing.T) {
+				workspace := t.TempDir()
+				requireCleanSupport(t, workspace)
+				unit := addCleanEvaluation(t, workspace, "newer", time.Now().UTC().Format("20060102T150405Z"))
+				report := addCleanReport(t, workspace, unit)
+				code := evidencecleanup.CodeSafety
+				switch failure {
+				case "discovery":
+					require.NoError(t, os.WriteFile(filepath.Join(workspace, report), []byte("{"), 0o600))
+					code = evidencecleanup.CodeDiscovery
+				case "safety":
+					require.NoError(t, os.Symlink("proof.json", filepath.Join(workspace, unit, "unsafe")))
+				case "coordination":
+					operations := filepath.Join(workspace, ".complytime", "coordination", "operations")
+					require.NoError(t, os.MkdirAll(operations, 0o700))
+					require.NoError(t, os.WriteFile(filepath.Join(operations, "interrupted.json"), []byte("{"), 0o600))
+					code = evidencecleanup.CodeCoordination
+				}
+				before := snapshotCleanWorkspace(t, workspace)
+				args := []string{"--workspace", workspace, "--older-than", "30d", "--format=json", "--debug"}
+				if preview {
+					args = append(args, "--dry-run")
+				}
+				out, diagnostics, err := executeCleanStreams(t, args...)
+				require.Error(t, err)
+				outcome := decodeCleanOutcome(t, out)
+				require.NotNil(t, outcome.Error)
+				assert.Equal(t, code, outcome.Error.Code)
+				assert.Equal(t, []string{}, outcome.RemovedPaths)
+				assert.NotContains(t, diagnostics, "Debug log:")
+				if failure == "safety" {
+					require.NotNil(t, outcome.Totals)
+					assert.Equal(t, 1, *outcome.Totals.Reports.Kept)
+					text := cleanOutcomeText(outcome, false)
+					assert.Contains(t, text, "newer than the 30-day cutoff")
+					assert.Contains(t, text, unit)
+					assert.Contains(t, text, evidencecleanup.CodeSafety)
+					assert.NotContains(t, text, "Nothing to clean")
+				} else {
+					assert.Nil(t, outcome.Totals)
+				}
+				if failure == "discovery" {
+					require.NotEmpty(t, outcome.Groups)
+					assert.Equal(t, []string{report}, outcome.Error.Paths)
+				}
+				if failure == "coordination" {
+					assert.Nil(t, outcome.Groups)
+					assert.NotEmpty(t, outcome.Error.RecoverySteps)
+				}
+				assertCleanWorkspaceUnchanged(t, workspace, before)
+			})
+		}
+	}
+}
+
+type cleanFailureWriter struct {
+	err   error
+	calls int
+}
+
+func (w *cleanFailureWriter) Write([]byte) (int, error) { w.calls++; return 0, w.err }
+
+func TestCleanOutput_WriteFailureBeforeRemovalRetainsRecovery(t *testing.T) {
+	for _, format := range []string{complytime.OutputFormatText, complytime.OutputFormatJSON} {
+		for _, serviceFails := range []bool{false, true} {
+			t.Run(format+fmtCleanHookCase(serviceFails, false), func(t *testing.T) {
+				outputErr := errors.New("stdout unavailable")
+				writer := &cleanFailureWriter{err: outputErr}
+				var diagnostics bytes.Buffer
+				options := &cleanOptions{format: format, errOut: &diagnostics}
+				var serviceErr error
+				if serviceFails {
+					serviceErr = &workspacecoord.ActivityError{Paths: []string{"exact/record.json"}}
+				}
+				outcome := evidencecleanup.ExecutionOutcome(nil, serviceErr)
+				if !serviceFails {
+					outcome = evidencecleanup.ExecutionOutcome(&evidencecleanup.Result{}, nil)
+				}
+				err := options.writeOutcome(writer, outcome, serviceErr)
+				require.ErrorIs(t, err, outputErr)
+				assert.Equal(t, 1, writer.calls)
+				assert.NotContains(t, diagnostics.String(), "Actually removed:")
+				if serviceFails {
+					assert.ErrorIs(t, err, serviceErr)
+					assert.Contains(t, diagnostics.String(), "exact/record.json")
+					assert.Contains(t, diagnostics.String(), "Stop all writers")
+					assert.Contains(t, diagnostics.String(), "Rerun preview")
+				}
+			})
+		}
+	}
+}
+
+func TestCleanOutput_PartialJSONAndSummary(t *testing.T) {
+	serviceErr := errors.New("injected removal failure")
+	result := &evidencecleanup.Result{Groups: []evidencecleanup.GroupExecution{{
+		PartialLoss: true, Failure: serviceErr.Error(), RemovedPaths: []string{"evaluation/removed"},
+		Members: []evidencecleanup.MemberResult{
+			{Path: "evaluation", Kind: evidencecleanup.MemberEvaluation, Status: evidencecleanup.ExecutionPartial,
+				Failure: serviceErr.Error(), RemovedPaths: []string{"evaluation/removed"}},
+			{Path: "report", Kind: evidencecleanup.MemberReport, Status: evidencecleanup.ExecutionRetained},
+		},
+	}}}
+	outcome := evidencecleanup.ExecutionOutcome(result, serviceErr)
+	for _, verbose := range []bool{false, true} {
+		var stdout bytes.Buffer
+		options := &cleanOptions{format: complytime.OutputFormatJSON, verbose: verbose}
+		require.ErrorIs(t, options.writeOutcome(&stdout, outcome, serviceErr), serviceErr)
+		decoded := decodeCleanOutcome(t, stdout.String())
+		assert.Equal(t, outcome, decoded)
+		assert.Equal(t, 1, *decoded.Totals.Evaluations.Partial)
+		assert.Equal(t, 1, *decoded.Totals.Evaluations.Failed)
+		assert.Zero(t, *decoded.Totals.Evaluations.Kept)
+		assert.Zero(t, *decoded.Totals.Evaluations.Deleted)
+		assert.Equal(t, 1, *decoded.Totals.Reports.Kept)
+		text := cleanOutcomeText(decoded, verbose)
+		assert.Contains(t, text, "Partial: 0 reports and 1 evaluations; failed: 0 reports and 1 evaluations.")
+		assert.Contains(t, text, `removed "evaluation/removed"`)
+		assert.NotContains(t, text, "Nothing to clean")
+	}
+}

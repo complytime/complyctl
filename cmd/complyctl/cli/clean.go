@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -37,6 +36,10 @@ type cleanOptions struct {
 	*Common
 	olderThan string
 	dryRun    bool
+	verbose   bool
+	format    string
+	errOut    io.Writer
+	rawArgs   []string
 	clock     evidencecleanup.Clock
 	// Keep fault injection at the service boundary (dependency inversion), not in
 	// public deletion options. Inventory, grouping and removal remain library-owned.
@@ -54,7 +57,7 @@ func cleanCmd(common *Common) *cobra.Command {
 func cleanCmdWithOptions(o *cleanOptions) *cobra.Command {
 	common := o.Common
 	cmd := &cobra.Command{
-		Use:   "clean --older-than <days>d [--dry-run]",
+		Use:   "clean --older-than <duration> [--dry-run] [--verbose] [--format text|json]",
 		Short: "Expire workspace reports and their supporting evidence",
 		Long: "Expire managed report/evaluation groups beneath .complytime in the selected workspace.\n" +
 			"Age uses evaluation collection-start time, strictly before the cutoff.\n" +
@@ -65,10 +68,10 @@ func cleanCmdWithOptions(o *cleanOptions) *cobra.Command {
 		ValidArgsFunction: cobra.NoFileCompletions,
 		// Cobra checks arguments before pre-run hooks. Select stream logging here
 		// so the executable's Error call cannot mutate logs on validation failures.
-		Args: func(cmd *cobra.Command, args []string) error {
-			configureCleanDiagnostics(cmd, common.Debug)
-			return cleanError(cobra.NoArgs(cmd, args))
-		},
+		// Keep raw tokens available for error-format intent after a parse failure.
+		// Only clean defers parsing; Cobra/pflag still validate the unchanged input.
+		DisableFlagParsing: true,
+		Args:               func(cmd *cobra.Command, args []string) error { return o.validate(cmd, args) },
 		// FR-007 forbids preview writes; FR-012 also preserves logs during deletion.
 		// Override both root hooks rather than initializing or closing its file logger.
 		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
@@ -76,17 +79,20 @@ func cleanCmdWithOptions(o *cleanOptions) *cobra.Command {
 		},
 		PersistentPostRun: func(_ *cobra.Command, _ []string) {},
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			o.errOut = cmd.ErrOrStderr()
 			return cleanError(o.run(cmd.OutOrStdout()))
 		},
 	}
 	// Flag parsing precedes even Args, so its errors need the same routing.
 	cmd.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		configureCleanDiagnostics(cmd, common.Debug)
-		return cleanError(err)
+		return cleanError(o.earlyError(cmd, err))
 	})
 	cmd.Flags().StringVar(&o.olderThan, cleanAgeFlag, "",
-		"Required positive whole days, e.g. 30d (24 hours/day; no leading zeroes)")
+		"Required positive integer with d, h, or m, e.g. 30d, 24h, 60m (24 hours/day; no leading zeroes)")
 	cmd.Flags().BoolVar(&o.dryRun, "dry-run", false, "Preview complete groups without deleting them")
+	cmd.Flags().BoolVar(&o.verbose, "verbose", false, "Include paths, reasons, exclusions, and removal progress")
+	cmd.Flags().StringVar(&o.format, "format", complytime.OutputFormatText, "Output format: text or json")
 	if err := cmd.MarkFlagRequired(cleanAgeFlag); err != nil {
 		logger.Error("Failed to mark cleanup age flag required", "error", err)
 	}
@@ -102,115 +108,46 @@ func configureCleanDiagnostics(cmd *cobra.Command, debug bool) {
 
 func (o *cleanOptions) run(out io.Writer) error {
 	if _, err := evidencecleanup.ParseDays(o.olderThan); err != nil {
-		return fmt.Errorf("validate --%s: %w", cleanAgeFlag, err)
+		return o.writeEarly(out, fmt.Errorf("validate --%s: %w", cleanAgeFlag, err), evidencecleanup.CodeValidation)
 	}
 	workspace, err := o.ResolveWorkspace()
 	if err != nil {
-		return fmt.Errorf("resolve cleanup workspace: %w", err)
+		return o.writeEarly(out, fmt.Errorf("resolve cleanup workspace: %w", err), evidencecleanup.CodeWorkspace)
 	}
 	if o.dryRun {
 		result, err := evidencecleanup.Preview(evidencecleanup.PreviewOptions{
 			Workspace: workspace, OlderThan: o.olderThan, Clock: o.clock,
 		})
-		return errors.Join(err, writeCleanText(out, cleanPreviewText(result)))
+		outcome := evidencecleanup.PreviewOutcome(result, err)
+		if outcome.Workspace == nil {
+			outcome.Workspace = &workspace
+		}
+		return o.writeOutcome(out, outcome, err)
 	}
 	result, err := o.runCleanup(evidencecleanup.Options{
 		Workspace: workspace, OlderThan: o.olderThan, Clock: o.clock,
 	})
 	// A failed execution can still carry exact progress. Print it before returning
 	// the original service error so the caller keeps its nonzero exit behavior.
-	return errors.Join(err, writeCleanText(out, cleanExecutionText(result)))
+	outcome := evidencecleanup.ExecutionOutcome(result, err)
+	if outcome.Workspace == nil {
+		outcome.Workspace = &workspace
+	}
+	return o.writeOutcome(out, outcome, err)
 }
 
 func writeCleanText(out io.Writer, text string) error {
 	if text == "" {
 		return nil
 	}
-	if _, err := io.WriteString(out, text); err != nil {
+	n, err := io.WriteString(out, text)
+	if err == nil && n != len(text) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
 		return fmt.Errorf("write cleanup results: %w", err)
 	}
 	return nil
-}
-
-func cleanHeader(workspace string, age evidencecleanup.AgeWindow) *strings.Builder {
-	var text strings.Builder
-	fmt.Fprintf(&text, "Workspace: %q\nCutoff (UTC, exclusive): %s\n%s",
-		workspace, age.Cutoff().Format(time.RFC3339Nano), cleanConsequences)
-	return &text
-}
-
-func cleanPreviewText(result *evidencecleanup.PreviewResult) string {
-	if result == nil {
-		return ""
-	}
-	text := cleanHeader(result.Workspace, result.Age)
-	fmt.Fprintln(text, "Preview only; a later cleanup independently repeats discovery and preflight.")
-	for index, group := range result.Groups {
-		fmt.Fprintf(text, "Group %d:\n", index+1)
-		cleanBlockerText(text, group.Blockers)
-		for _, member := range group.Members {
-			fmt.Fprintf(text, "  %s %s %q: %s\n", member.Status, member.Kind,
-				member.Path, cleanDiagnosticText(strings.Join(member.Reasons, "; ")))
-		}
-	}
-	cleanExclusionText(text, result.Exclusions)
-	totals := result.Totals
-	fmt.Fprintf(text, "Totals: groups would-delete=%d retained=%d; "+
-		"members would-delete=%d retained=%d; excluded=%d\n",
-		totals.WouldDeleteGroups, totals.RetainedGroups, totals.WouldDeleteMembers,
-		totals.RetainedMembers, totals.ExcludedEntries)
-	return text.String()
-}
-
-func cleanExecutionText(result *evidencecleanup.Result) string {
-	if result == nil {
-		return ""
-	}
-	text := cleanHeader(result.Workspace, result.Age)
-	for index, group := range result.Groups {
-		fmt.Fprintf(text, "Group %d:\n", index+1)
-		cleanBlockerText(text, group.Blockers)
-		if group.PartialLoss {
-			fmt.Fprintln(text, "  Partial deletion; remaining members retained; no rollback.")
-		}
-		if group.Failure != "" {
-			fmt.Fprintf(text, "  Group failure: %s\n", cleanDiagnosticText(group.Failure))
-		}
-		for _, member := range group.Members {
-			cleanMemberText(text, member)
-		}
-	}
-	cleanExclusionText(text, result.Exclusions)
-	totals := result.Totals
-	fmt.Fprintf(text, "Totals: groups deleted=%d retained=%d failed=%d; "+
-		"members deleted=%d retained=%d partially-deleted=%d; excluded=%d\n",
-		totals.DeletedGroups, totals.RetainedGroups, totals.FailedGroups,
-		totals.DeletedMembers, totals.RetainedMembers, totals.PartialMembers, totals.ExcludedEntries)
-	return text.String()
-}
-
-func cleanMemberText(text *strings.Builder, member evidencecleanup.MemberResult) {
-	fmt.Fprintf(text, "  %s %s %q: %s\n", member.Status, member.Kind,
-		member.Path, cleanDiagnosticText(strings.Join(member.Reasons, "; ")))
-	for _, path := range member.RemovedPaths {
-		fmt.Fprintf(text, "    removed %q\n", path)
-	}
-	if member.Failure != "" {
-		fmt.Fprintf(text, "    Failure: %s\n", cleanDiagnosticText(member.Failure))
-	}
-}
-
-func cleanBlockerText(text *strings.Builder, blockers []evidencecleanup.GroupBlocker) {
-	for _, blocker := range blockers {
-		fmt.Fprintf(text, "  Blocker %q: %s; entire group retained\n",
-			blocker.Path, cleanDiagnosticText(blocker.Reason))
-	}
-}
-
-func cleanExclusionText(text *strings.Builder, exclusions []evidencecleanup.DiscoveryExclusion) {
-	for _, excluded := range exclusions {
-		fmt.Fprintf(text, "Excluded %q: %s\n", excluded.Path, cleanDiagnosticText(excluded.Reason))
-	}
 }
 
 func cleanDiagnosticText(value string) string {

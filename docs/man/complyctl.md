@@ -170,17 +170,29 @@ complyctl clean --older-than 30d --dry-run
 complyctl clean --older-than 30d
 ```
 
-**--older-than** *days*d
-: Required positive whole days, each exactly 24 hours; no default.
-  Accepts **1d** through **106751d**, without leading zeroes. Rejects
-  zero, negative, fractional, whitespace-padded, unsupported-unit, and
-  overflowing values.
+**--older-than** *duration*
+: Required positive integer followed by lowercase **d**, **h**, or **m**;
+  no default. Days are exactly 24 hours, hours 60 minutes, minutes 60
+  seconds. Maximum counts are **106751d**, **2562047h**, **153722867m**.
+  Rejects zero, leading zeroes, signs, fractions, compounds, whitespace,
+  unsupported units, and overflow before multiplication.
 
 **--dry-run**
 : Preview complete groups without changing workspace files (default:
   **false**). Does not create configuration, lock files, activity records,
   reports, evidence, or debug logs. Preview releases access when done;
   later cleanup independently repeats discovery and preflight.
+
+**--verbose**
+: Include exact UTC capture time/cutoff, group/member paths and reasons,
+  exclusions, and actual removal progress (default: **false**).
+
+**--format** *text|json*
+: Output format (default: **text**). Text summarizes unique reports and
+  evaluations deleted/kept, or would-delete/kept for preview. Ordinary age
+  reasons do not use a **Blocker** label. Actionable safety/access and
+  partial failures remain visible without verbose. JSON always retains
+  full detail, regardless of **--verbose**.
 
 No positional arguments are accepted. Workspace precedence is
 **--workspace** (or **-w**), then **COMPLYTIME_WORKSPACE**, then the
@@ -278,10 +290,33 @@ bypasses a live host lock. See the evidence guide's
 [Interrupted-Scan Recovery](https://github.com/complytime/complyctl/blob/main/docs/EVIDENCE.md#interrupted-scan-recovery)
 for the full procedure.
 
-Output includes workspace, UTC cutoff, consequences, stable group
-membership, blockers, reasons, exclusions, and totals. Preview uses
-**would-delete** or **retained**; execution uses **deleted**,
-**partially-deleted**, or **retained** and prints successful removals.
+JSON emits exactly one stdout document and newline. Schema version **1**
+contains **schema_version**, **mode**, **workspace**, **captured_time**,
+**cutoff**, **totals**, **groups**, **exclusions**, **removed_paths**, and
+**error**. Unknown context/inventory/totals are **null**, known-empty
+arrays **[]**. Times use UTC RFC 3339. Report and evaluation totals each
+contain **deleted**, **kept**, **would_delete**, **partial**, and **failed**.
+Partial members never count as wholly deleted or kept.
+
+Groups retain **id**, **status**, **reasons**, **members**,
+**removed_paths**, and **error**. Members retain **path**, **kind**,
+**status**, **reasons**, **removed_paths**, and **error**. Statuses are
+**would_delete**, **deleted**, **kept**, **blocked**, **partial**, or
+**failed**; exclusions use **excluded** with **path** and **reasons**.
+Reasons have stable **code**, **message**, and **paths**. Errors contain
+**code**, **message**, **paths**, **recovery_steps**, and nested **causes**.
+Removed paths include contained removals before failure, in actual order.
+Incomplete discovery retains known entries but cannot authorize deletion.
+
+Early validation/flag errors use JSON when intent is readable. For error
+rendering only, the last explicit **--format=json** or **--format json**
+before literal **--** wins, including after bad arguments/flags. Invalid
+or unreadable final values use stderr text errors; a value starting with
+**--** is unreadable. Invalid **--dry-run** Boolean intent gives null mode.
+Early errors start no workspace hooks or service. If stdout fails, writable
+stderr receives exact available progress and recovery details; errors stay
+nonzero, without retrying deletion or emitting replacement JSON.
+
 No matches, normal age exclusions, and repeated successful cleanup exit
 zero. Invalid arguments, missing workspaces, coordination/inventory
 refusal, safety/access failures, removal errors, and output errors exit
@@ -586,6 +621,7 @@ For **clean**, normal age exclusions, no matches, and repeated successful
 cleanup return **0**. Validation, coordination, discovery, preflight,
 removal, or output errors return **1**. Returned cleanup results are
 printed even on failure; workspace-wide refusal can provide no plan.
+JSON still includes the versioned envelope with unknown fields null.
 
 To gate a pipeline on compliance results, parse the scan output
 (SARIF, OSCAL) with your policy engine rather than relying on the exit

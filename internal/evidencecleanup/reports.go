@@ -73,6 +73,8 @@ func InventoryReports(opts DiscoveryOptions) (result *ReportInventory, err error
 		}
 	}()
 	result = &ReportInventory{Evaluations: discovered.Evaluations, Exclusions: discovered.Exclusions}
+	observed := result
+	defer func() { err = observeInventory(err, observed) }()
 	if err := inventoryReportDirectory(workspace, canonical, result); err != nil {
 		return nil, fmt.Errorf("inventory managed reports: %w", err)
 	}
@@ -117,7 +119,7 @@ func inventoryReportDirectory(workspace *os.File, canonical string, result *Repo
 }
 
 func inventoryReportEntry(workspace, dir *os.File, canonical, name string,
-	remaining *int64, evaluations map[string]*Evaluation, result *ReportInventory) error {
+	remaining *int64, evaluations map[string]*Evaluation, result *ReportInventory) (err error) {
 	format, reportLike := classifyReportName(name)
 	if !reportLike {
 		result.Exclusions = append(result.Exclusions, DiscoveryExclusion{
@@ -125,6 +127,15 @@ func inventoryReportEntry(workspace, dir *os.File, canonical, name string,
 		})
 		return nil
 	}
+	// Failed entries are observations only: InventoryReports still returns nil
+	// on error, so incomplete membership can never authorize deletion (SRP).
+	defer func() {
+		if err != nil {
+			path := filepath.Join(reportDirectory, name)
+			result.Reports = append(result.Reports, ManagedReport{Path: path, Format: format})
+			err = &failureContext{cause: err, code: CodeDiscovery, paths: []string{path}}
+		}
+	}()
 	if format == "" {
 		return fmt.Errorf("report-like entry has an unsupported managed format")
 	}

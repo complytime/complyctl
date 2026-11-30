@@ -107,6 +107,7 @@ func executeGroup(workspace *os.File, group Group, outcome *GroupExecution,
 		if err != nil {
 			outcome.Deleted = false
 			outcome.Failure = err.Error()
+			outcome.cause = err
 			for _, member := range outcome.Members {
 				outcome.PartialLoss = outcome.PartialLoss || len(member.RemovedPaths) > 0
 			}
@@ -132,11 +133,13 @@ func prepareGroup(workspace *os.File, group Group, outcome *GroupExecution,
 		member, err := prepare(workspace, path, identity)
 		if err != nil {
 			reason := fmt.Sprintf("prepare removal: %v", err)
-			outcome.Blockers = append(outcome.Blockers, GroupBlocker{Path: path, Reason: reason})
+			outcome.Blockers = append(outcome.Blockers, GroupBlocker{
+				Path: path, Reason: reason, Code: preflightCode(err)})
 			for i := range outcome.Members {
 				outcome.Members[i].Reasons = []string{"entire group retained; see blocking members"}
 				if outcome.Members[i].Path == path {
 					outcome.Members[i].Failure = reason
+					outcome.Members[i].cause = err
 					outcome.Members[i].Reasons = []string{reason}
 				}
 			}
@@ -169,12 +172,16 @@ func removeGroupMember(member *removal, group *GroupExecution, validate func() e
 		err = member.remove()
 	}
 	outcome.RemovedPaths = slices.Clone(member.removed)
+	// Preserve evidence-first unlink order rather than reconstructing it from the
+	// path-sorted member list. The primitive records contained unlinks on failure.
+	group.RemovedPaths = append(group.RemovedPaths, member.removed...)
 	if err == nil {
 		outcome.Status = ExecutionDeleted
 		outcome.Reasons = nil
 		return nil
 	}
 	outcome.Failure = err.Error()
+	outcome.cause = err
 	outcome.Reasons = []string{"group stopped after removal failure; remaining entries retained; no rollback"}
 	if len(member.removed) > 0 {
 		outcome.Status = ExecutionPartial

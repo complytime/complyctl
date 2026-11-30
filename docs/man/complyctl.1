@@ -187,11 +187,14 @@ complyctl clean --older-than 30d
 \f[R]
 .fi
 .TP
-\f[B]\[en]older-than\f[R] \f[I]days\f[R]d
-Required positive whole days, each exactly 24 hours; no default.
-Accepts \f[B]1d\f[R] through \f[B]106751d\f[R], without leading zeroes.
-Rejects zero, negative, fractional, whitespace-padded, unsupported-unit,
-and overflowing values.
+\f[B]\[en]older-than\f[R] \f[I]duration\f[R]
+Required positive integer followed by lowercase \f[B]d\f[R],
+\f[B]h\f[R], or \f[B]m\f[R]; no default.
+Days are exactly 24 hours, hours 60 minutes, minutes 60 seconds.
+Maximum counts are \f[B]106751d\f[R], \f[B]2562047h\f[R],
+\f[B]153722867m\f[R].
+Rejects zero, leading zeroes, signs, fractions, compounds, whitespace,
+unsupported units, and overflow before multiplication.
 .TP
 \f[B]\[en]dry-run\f[R]
 Preview complete groups without changing workspace files (default:
@@ -200,6 +203,19 @@ Does not create configuration, lock files, activity records, reports,
 evidence, or debug logs.
 Preview releases access when done; later cleanup independently repeats
 discovery and preflight.
+.TP
+\f[B]\[en]verbose\f[R]
+Include exact UTC capture time/cutoff, group/member paths and reasons,
+exclusions, and actual removal progress (default: \f[B]false\f[R]).
+.TP
+\f[B]\[en]format\f[R] \f[I]text|json\f[R]
+Output format (default: \f[B]text\f[R]).
+Text summarizes unique reports and evaluations deleted/kept, or
+would-delete/kept for preview.
+Ordinary age reasons do not use a \f[B]Blocker\f[R] label.
+Actionable safety/access and partial failures remain visible without
+verbose.
+JSON always retains full detail, regardless of \f[B]\[en]verbose\f[R].
 .PP
 No positional arguments are accepted.
 Workspace precedence is \f[B]\[en]workspace\f[R] (or \f[B]-w\f[R]), then
@@ -318,11 +334,47 @@ See the evidence guide\[cq]s Interrupted-Scan
 Recovery (https://github.com/complytime/complyctl/blob/main/docs/EVIDENCE.md#interrupted-scan-recovery)
 for the full procedure.
 .PP
-Output includes workspace, UTC cutoff, consequences, stable group
-membership, blockers, reasons, exclusions, and totals.
-Preview uses \f[B]would-delete\f[R] or \f[B]retained\f[R]; execution
-uses \f[B]deleted\f[R], \f[B]partially-deleted\f[R], or
-\f[B]retained\f[R] and prints successful removals.
+JSON emits exactly one stdout document and newline.
+Schema version \f[B]1\f[R] contains \f[B]schema_version\f[R],
+\f[B]mode\f[R], \f[B]workspace\f[R], \f[B]captured_time\f[R],
+\f[B]cutoff\f[R], \f[B]totals\f[R], \f[B]groups\f[R],
+\f[B]exclusions\f[R], \f[B]removed_paths\f[R], and \f[B]error\f[R].
+Unknown context/inventory/totals are \f[B]null\f[R], known-empty arrays
+\f[B][]\f[R].
+Times use UTC RFC 3339.
+Report and evaluation totals each contain \f[B]deleted\f[R],
+\f[B]kept\f[R], \f[B]would_delete\f[R], \f[B]partial\f[R], and
+\f[B]failed\f[R].
+Partial members never count as wholly deleted or kept.
+.PP
+Groups retain \f[B]id\f[R], \f[B]status\f[R], \f[B]reasons\f[R],
+\f[B]members\f[R], \f[B]removed_paths\f[R], and \f[B]error\f[R].
+Members retain \f[B]path\f[R], \f[B]kind\f[R], \f[B]status\f[R],
+\f[B]reasons\f[R], \f[B]removed_paths\f[R], and \f[B]error\f[R].
+Statuses are \f[B]would_delete\f[R], \f[B]deleted\f[R], \f[B]kept\f[R],
+\f[B]blocked\f[R], \f[B]partial\f[R], or \f[B]failed\f[R]; exclusions
+use \f[B]excluded\f[R] with \f[B]path\f[R] and \f[B]reasons\f[R].
+Reasons have stable \f[B]code\f[R], \f[B]message\f[R], and
+\f[B]paths\f[R].
+Errors contain \f[B]code\f[R], \f[B]message\f[R], \f[B]paths\f[R],
+\f[B]recovery_steps\f[R], and nested \f[B]causes\f[R].
+Removed paths include contained removals before failure, in actual
+order.
+Incomplete discovery retains known entries but cannot authorize
+deletion.
+.PP
+Early validation/flag errors use JSON when intent is readable.
+For error rendering only, the last explicit \f[B]\[en]format=json\f[R]
+or \f[B]\[en]format json\f[R] before literal \f[B]\[en]\f[R] wins,
+including after bad arguments/flags.
+Invalid or unreadable final values use stderr text errors; a value
+starting with \f[B]\[en]\f[R] is unreadable.
+Invalid \f[B]\[en]dry-run\f[R] Boolean intent gives null mode.
+Early errors start no workspace hooks or service.
+If stdout fails, writable stderr receives exact available progress and
+recovery details; errors stay nonzero, without retrying deletion or
+emitting replacement JSON.
+.PP
 No matches, normal age exclusions, and repeated successful cleanup exit
 zero.
 Invalid arguments, missing workspaces, coordination/inventory refusal,
@@ -662,6 +714,7 @@ Validation, coordination, discovery, preflight, removal, or output
 errors return \f[B]1\f[R].
 Returned cleanup results are printed even on failure; workspace-wide
 refusal can provide no plan.
+JSON still includes the versioned envelope with unknown fields null.
 .PP
 To gate a pipeline on compliance results, parse the scan output (SARIF,
 OSCAL) with your policy engine rather than relying on the exit code.

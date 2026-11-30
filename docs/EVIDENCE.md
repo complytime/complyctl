@@ -363,7 +363,7 @@ evaluations in one workspace. Preview first, then omit `--dry-run`
 only after reviewing the groups and saving anything needed for audit:
 
 ```bash
-complyctl clean --older-than 30d --dry-run
+complyctl clean --older-than 30d --dry-run --verbose
 complyctl clean --older-than 30d
 ```
 
@@ -439,11 +439,14 @@ walkthrough above are not recognized retained-layout evaluations.
 
 Age means elapsed time since the evaluation directory's encoded
 collection start, not since report publication or the last filesystem
-write. `--older-than` accepts canonical positive whole-day thresholds
-such as `1d` and `30d`, with each day exactly 24 hours. It rejects
-missing values, `0d`, `-1d`, `1.5d`, `01d`, whitespace padding,
-unsupported units such as `30h`, and overflow. The maximum supported
-threshold is `106751d`.
+write. `--older-than` accepts one positive integer followed by lowercase
+`d`, `h`, or `m`, such as `30d`, `24h`, or `60m`. A day is exactly 24
+hours, an hour 60 minutes, and a minute 60 seconds. `1d`, `24h`, and
+`1440m` give identical cutoffs, including across daylight-saving changes.
+Missing values, zero, leading zeroes, signs, fractions, compounds
+(`1h30m`), whitespace, other units, and integer overflow are invalid.
+The inclusive maxima are `106751d`, `2562047h`, and `153722867m`;
+larger counts fail before multiplication.
 
 One captured UTC invocation time supplies the cutoff for every group.
 With the fixed-clock fixture time `2026-11-18T12:00:00Z` and `30d`,
@@ -536,15 +539,21 @@ then closes them without unlinking anything. Insufficient file
 descriptors or unavailable confinement facilities retain the group
 rather than reporting `would-delete`.
 
-The CLI prints the snapshot's canonical workspace and UTC cutoff,
-expiry consequences, and a preview-only warning. It lists every group
-member with a workspace-relative path,
-kind (`evaluation` or `report`), status (`would-delete` or `retained`),
-and reasons. Members and blockers have stable path ordering; groups
-sort by their first member path. Totals count groups and indivisible
-members, not every file inside an evaluation. Exclusions have their
-own paths and reasons; their count is not a census of all unrelated
-workspace files.
+Default text prints the resolved workspace and concise report/evaluation
+totals: deleted and kept for execution, would-delete and kept for preview.
+Preview explicitly says no deletion occurred. Ordinary age retention has
+a plain reason distinguishing newer, exact-cutoff, future, and invalid
+timestamps, without a `Blocker` label. Safety, access, discovery, and
+partial-removal failures still identify affected groups and paths,
+including when age retention also applies.
+
+Use `--verbose` for exact UTC capture time and exclusive cutoff, stable
+group/member paths and reasons, exclusions, and exact removal progress.
+Groups sort by their first member path; members sort by path. Counts
+represent unique report files and evaluation units, not contained files
+or group counts. Partial members never count as fully deleted or kept.
+Exclusions are discovered out-of-scope entries, not a census of unrelated
+workspace files. Successful runs do not repeat the safety reference text.
 
 In the preview fixture with the fixed clock above:
 
@@ -601,19 +610,16 @@ reports. An unexpected removal error stops that group immediately:
   Earlier reports may also be gone; the failing and unattempted
   reports remain. The group is not reported as fully deleted.
 
-Inspect cleanup's text output even when it exits nonzero. The CLI
-prints the library's returned `Result` even when `Run` returns an error. It
-identifies the workspace, cutoff, stable group membership, reasons,
-blockers, failures, and totals. Each member has an actual status:
-`deleted` means the entire member including its root was removed;
-`partially-deleted` means some contained entries were removed but the
-member remains; `retained` means this invocation removed nothing from
-that member, even if removal failed before its first successful unlink.
-`RemovedPaths` records exact successful removals, including directories,
-in execution order per member. An unattempted member has no `Failure`.
-Group `PartialLoss` records successful removals in a failed group;
-totals distinguish complete deletions from partial members. These
-results describe this invocation, not later external changes.
+Inspect cleanup output even when it exits nonzero. Default text identifies
+actionable failures and partial loss; verbose text and JSON retain full
+membership and progress. `deleted` means the complete member was removed;
+`partial` means some contained entries were removed but the member remains.
+`failed` identifies an attempted member with an error and no successful
+unlink. Unattempted members remain `kept`; failed preflight groups remain
+`blocked`. Counts distinguish these outcomes; partial and failed counts
+may overlap. Exact removed paths include directories and contained paths
+removed before failure, in actual removal order. These observations describe
+this invocation, not subsequent external changes.
 
 Independent safe groups continue after a bounded preflight or removal
 failure, but the invocation still returns an error. Workspace-wide
@@ -623,9 +629,51 @@ revalidation failure stops further groups without undoing progress.
 No matches, normal age exclusions, and repeated successful cleanup
 return no error and exit zero. Invalid arguments, missing workspaces,
 coordination or inventory refusal, safety/access failures, removal
-errors, and result-output failures exit nonzero. Execution prints
-per-member successful removals and failures, partial-deletion warnings,
-and totals for deleted, retained, failed, and partially deleted work.
+errors, and result-output failures exit nonzero. If stdout fails, cleanup
+preserves the write error and service error, and sends available exact
+progress and recovery guidance to writable stderr. It does not retry
+deletion, roll back, or emit a replacement JSON document.
+
+### Structured Cleanup Output
+
+Use `complyctl clean --older-than 24h --dry-run --format json` to consume
+one JSON stdout document followed by a newline. `--verbose` does not filter
+JSON. Debug and other diagnostics stay on stderr without file logging.
+
+Schema version 1 always includes `schema_version`, `mode` (`preview` or
+`execution`), `workspace`, `captured_time`, `cutoff`, `totals`, `groups`,
+`exclusions`, `removed_paths`, and `error`. Times are exact UTC RFC 3339
+values. Unknown context and inventory are `null`; known-empty arrays are
+`[]`. Incomplete discovery preserves observed entries with unknown totals,
+never a deletion-authorizing partial plan. Known no-removal progress is
+always `[]`, including on validation errors.
+
+`totals.reports` and `totals.evaluations` each contain `deleted`, `kept`,
+`would_delete`, `partial`, and `failed` counts. Groups have `id`, `status`,
+`reasons`, `members`, `removed_paths`, and `error`. Members have `path`,
+`kind` (`report` or `evaluation`), `status`, `reasons`, `removed_paths`, and
+`error`. Group/member statuses are `would_delete`, `deleted`, `kept`,
+`blocked`, `partial`, or `failed`. Exclusions have `path`, status `excluded`,
+and `reasons`. Removed paths are workspace-relative and ordered by actual
+removal, not display order.
+
+Each reason has a stable `code`, human `message`, and affected `paths`.
+Codes distinguish `age_newer`, `age_at_cutoff`, `age_future`, `age_invalid`,
+`safety_failure`, `access_failure`, `discovery_failure`,
+`coordination_failure`, and `removal_failure`; exclusions use
+`outside_managed_scope`. Errors have `code`, `message`, `paths`,
+`recovery_steps`, and nested `causes`. Match codes rather than English
+messages. Validation and workspace resolution use `validation_failure`
+and `workspace_failure`; combined errors can use `combined_failure`.
+
+Missing age, bad arguments, invalid values, and flag-parse failures also
+produce this envelope when JSON intent is readable. For error rendering
+only, clean inspects tokens before the first literal `--`, even after a
+bad argument/flag. The last explicit `--format=json` or `--format json`
+occurrence wins. An invalid final format, missing value, or value beginning
+with `--` falls back to stderr text errors. Tokens after `--` cannot select
+JSON. Readable `--dry-run` Boolean intent sets mode; invalid Boolean intent
+sets it to `null`. Early errors start no workspace hooks or cleanup service.
 
 ## Workspace Coordination and Cleanup Limitations
 

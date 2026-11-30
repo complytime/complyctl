@@ -92,6 +92,11 @@ func Discover(opts DiscoveryOptions) (result *DiscoveryResult, err error) {
 		}
 	}()
 	result = &DiscoveryResult{}
+	observed := result
+	defer func() {
+		err = observeInventory(err, &ReportInventory{
+			Evaluations: observed.Evaluations, Exclusions: observed.Exclusions})
+	}()
 	for _, provider := range []string{"ampel", "opa", "openscap"} {
 		path := filepath.Join(managedDirectory, provider, resultsDirectory)
 		if err := discoverRoot(workspace, path, provider, result); err != nil {

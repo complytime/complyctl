@@ -19,11 +19,15 @@
 
 ### Added
 
-- `complyctl clean --older-than <days>d` expires workspace-local managed
+- `complyctl clean --older-than <duration>` expires workspace-local managed
   reports and supporting evaluations as whole preflighted groups, with
   `--dry-run` preview and host coordination to protect participating
   scans. Cleanup removes evidence before reports; expiry is irreversible
   and unexpected failures can leave partial deletion without rollback.
+  Thresholds accept strict positive integer `d`, `h`, or `m` units.
+  Default output summarizes report/evaluation counts; `--verbose` adds
+  paths and progress. `--format json` supplies a version 1 envelope on
+  success and readable-format errors, including exact partial removals.
   Linux allows local ext4, XFS, Btrfs, and tmpfs; macOS allows APFS.
   Unresolved activity and unprovable report relationships fail closed;
   current managed SARIF reports block cleanup because provenance is

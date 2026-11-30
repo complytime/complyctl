@@ -25,6 +25,7 @@ type GroupBlocker struct {
 	Path         string
 	Reason       string
 	AgeExclusion bool
+	Code         ReasonCode
 }
 
 // Group is one connected component of complete evaluation units and reports.
@@ -142,31 +143,28 @@ func buildGroups(inventory *ReportInventory) []Group {
 }
 
 func preflightGroup(group *Group, age AgeWindow, check func(string, os.FileInfo) error) {
-	block := func(path, reason string, ageExclusion bool) {
-		group.Blockers = append(group.Blockers, GroupBlocker{path, reason, ageExclusion})
+	block := func(path, reason string, ageExclusion bool, code ReasonCode) {
+		group.Blockers = append(group.Blockers, GroupBlocker{
+			Path: path, Reason: reason, AgeExclusion: ageExclusion, Code: code})
 	}
 	for _, evaluation := range group.Evaluations {
-		switch {
-		case evaluation.Reason != "":
-			block(evaluation.Path, evaluation.Reason, true)
-		case evaluation.StartedAt.IsZero():
-			block(evaluation.Path, "evaluation has no collection-start timestamp", true)
-		case !age.IsOlder(evaluation.StartedAt):
-			block(evaluation.Path, "collection start is not strictly before the cutoff", true)
+		if evaluation.Reason != "" || evaluation.StartedAt.IsZero() || !age.IsOlder(evaluation.StartedAt) {
+			code, reason := ageBlocker(evaluation, age)
+			block(evaluation.Path, reason, true, code)
 		}
 		if err := check(evaluation.Path, evaluation.Identity); err != nil {
-			block(evaluation.Path, err.Error(), false)
+			block(evaluation.Path, err.Error(), false, preflightCode(err))
 		}
 	}
 	for _, report := range group.Reports {
 		if len(report.Evaluations) == 0 {
-			block(report.Path, "report has no establishable evaluation age", false)
+			block(report.Path, "report has no establishable evaluation age", false, CodeDiscovery)
 		}
 		for _, reason := range report.Reasons {
-			block(report.Path, reason, false)
+			block(report.Path, reason, false, CodeDiscovery)
 		}
 		if err := check(report.Path, report.Identity); err != nil {
-			block(report.Path, err.Error(), false)
+			block(report.Path, err.Error(), false, preflightCode(err))
 		}
 	}
 }

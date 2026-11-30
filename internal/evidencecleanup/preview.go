@@ -63,7 +63,7 @@ type PreviewTotals struct {
 	ExcludedEntries    int
 }
 
-// PreviewOptions selects an existing workspace and an explicit day threshold.
+// PreviewOptions selects an existing workspace and an explicit duration threshold.
 // Clock is required and read exactly once after threshold validation.
 type PreviewOptions struct {
 	Workspace string
@@ -99,16 +99,23 @@ func Preview(opts PreviewOptions) (*PreviewResult, error) {
 func preview(opts PreviewOptions,
 	preflight func(GroupOptions) (*GroupResult, error),
 ) (result *PreviewResult, err error) {
+	var workspace string
+	var captured AgeWindow
+	stage := CodeValidation
+	defer func() { err = observeContext(err, workspace, captured, stage) }()
 	age, err := NewAgeWindow(AgeOptions{OlderThan: opts.OlderThan, Clock: opts.Clock})
 	if err != nil {
 		return nil, fmt.Errorf("preview cleanup: %w", err)
 	}
+	captured = *age
+	stage = CodeCoordination
 	access, err := workspacecoord.Acquire(workspacecoord.Options{
 		Workspace: opts.Workspace, Mode: workspacecoord.Exclusive,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("preview cleanup: %w", err)
 	}
+	workspace = access.Path()
 	defer func() {
 		if closeErr := access.Close(); closeErr != nil {
 			err = errors.Join(err, fmt.Errorf("release preview workspace access: %w", closeErr))
@@ -121,6 +128,7 @@ func preview(opts PreviewOptions,
 	if err := access.CheckNoActivity(); err != nil {
 		return nil, fmt.Errorf("preview cleanup: %w", err)
 	}
+	stage = CodeDiscovery
 	groups, err := preflight(GroupOptions{Workspace: access.Path(), Age: *age})
 	if err != nil {
 		return nil, fmt.Errorf("preview cleanup in workspace %q: %w", access.Path(), err)
@@ -132,6 +140,7 @@ func preview(opts PreviewOptions,
 	if err := access.Validate(); err != nil {
 		return nil, fmt.Errorf("revalidate preview workspace: %w", err)
 	}
+	stage = CodeSafety
 	return result, previewBlockerError(result)
 }
 

@@ -170,7 +170,7 @@ MUST remain intact. New tasks MUST stay unchecked in this spec phase.
   failure visibility, and stdout-failure recovery. Confirm FR-006,
   FR-007, FR-013, FR-017, and FR-018 agree; no behavioral or gate
   changes are authorized beyond the accepted duration/output fixes.
-- [ ] 6.3 Validate, commit, and push the spec update before source work
+- [x] 6.3 Validate, commit, and push the spec update before source work
   begins, using the user's explicit execution authorization.
 
 ## 7. PR #991 accepted feedback: source and reference updates
@@ -179,25 +179,25 @@ Source work MUST wait for 6.1 through 6.3. It MUST NOT alter existing
 grouping, eligibility checks, deletion order, coordination, or exit
 semantics. Presentation MUST preserve underlying service failures.
 
-- [ ] 7.1 Extend the duration parser with strict single-unit `d/h/m`
+- [x] 7.1 Extend the duration parser with strict single-unit `d/h/m`
   grammar and pre-multiplication unit bounds. Preserve one UTC clock
   capture and the exclusive cutoff (FR-002, FR-003).
-- [ ] 7.2 Add service-owned structured statuses, reason codes,
+- [x] 7.2 Add service-owned structured statuses, reason codes,
   exclusions, and exact removed-path progress, including contained
   removals before failure. Keep rendering separate from service policy
   and do not derive structured outcomes from English text (FR-017).
-- [ ] 7.3 Add concise default and verbose text renderers, report and
+- [x] 7.3 Add concise default and verbose text renderers, report and
   evaluation outcome totals, plain age reasons, and unhidden safety,
   access, discovery, and partial errors (FR-006, FR-007, FR-013).
-- [ ] 7.4 Add `--format text|json`, the complete versioned envelope,
+- [x] 7.4 Add `--format text|json`, the complete versioned envelope,
   nullable unknowns, one-document stdout, and clean-local early-error
   handling including format tokens after invalid arguments/flags.
   Keep verbose JSON unfiltered and diagnostics on stderr (FR-017,
   FR-018).
-- [ ] 7.5 Preserve write errors together with service errors and emit
+- [x] 7.5 Preserve write errors together with service errors and emit
   available exact progress/recovery details to writable stderr without
   deletion retries or duplicate JSON output (FR-018).
-- [ ] 7.6 Update clean help, evidence guidance, command reference/man
+- [x] 7.6 Update clean help, evidence guidance, command reference/man
   page, and changelog for accepted duration/output changes. Retain
   irreversible/non-transactional warnings and move routine reference
   text out of successful output. Assess README and AGENTS impact;
@@ -205,24 +205,24 @@ semantics. Presentation MUST preserve underlying service failures.
 
 ## 8. PR #991 accepted feedback: verification
 
-- [ ] 8.1 Add table-driven duration tests for all units, rejected
+- [x] 8.1 Add table-driven duration tests for all units, rejected
   grammar, minimums, exact per-unit maxima and maxima plus one,
   integer parse overflow, equivalent durations, daylight saving,
   and before/at/after cutoff decisions (FR-002, FR-003).
-- [ ] 8.2 Test concise execution/preview summaries, unique member
+- [x] 8.2 Test concise execution/preview summaries, unique member
   counts, ordinary age reasons without `Blocker`, verbose detail,
   exclusions, mixed age/safety findings, and partial/failed member
   totals with exact progress (FR-006, FR-007, FR-013, FR-016).
-- [ ] 8.3 Test one JSON document through EOF for preview, execution,
+- [x] 8.3 Test one JSON document through EOF for preview, execution,
   failure, verbose, and debug; assert schema, null unknowns, partial
   inventories, typed reasons, exclusions, exact removed paths, and
   structured errors without parsing English (FR-017).
-- [ ] 8.4 Test missing required age, bad positional arguments, invalid
+- [x] 8.4 Test missing required age, bad positional arguments, invalid
   values, unknown/malformed flags, both format spellings/orderings,
   repeated formats, unreadable final format, and `--` boundaries.
   Assert early JSON errors start no service/hooks/logs and preserve
   null unknowns and known-empty removal progress (FR-018).
-- [ ] 8.5 Inject stdout failures in text and JSON, with and without
+- [x] 8.5 Inject stdout failures in text and JSON, with and without
   service failure/partial progress; assert nonzero, preserved causes,
   stderr recovery/progress, and no deletion retry. Verify preview is
   read-only in default, verbose, JSON, and debug modes (FR-007,
@@ -232,6 +232,44 @@ semantics. Presentation MUST preserve underlying service failures.
   documentation consistency and run the existing required review.
   MUST NOT change mount tests, Testing Farm, task 5.4, workflows, or
   quality gates as part of this feedback scope.
+
+Final verification recorded for items 7 and 8.1–8.5 (2026-11-30):
+
+- The verification agent completed 14 commands: 13 passed and one
+  pre-existing pre-push test hit its 30-second DNS timeout, reproduced
+  on `origin/main` at `b30b9ed7`. No branch-caused command failures
+  occurred. Go 1.26.10 matches `go.mod` and CI.
+- Full `make test-unit` passed across 14 packages, with 2073 passing
+  test/subtest results and two skips. All 12 nested-mount cases
+  actually passed; mount tests were not edited. The exact command was:
+
+  ```bash
+  TMPDIR=/tmp/opencode GOTMPDIR=/tmp/opencode GOFLAGS="'-exec=env TMPDIR=/dev/shm GOTMPDIR=/dev/shm'" make test-unit
+  ```
+
+  Log: `/tmp/opencode/pr991-unit-runtime-tmpfs-JhvSQv.log`.
+- Build passed; E2E passed with 42 results; integration passed with
+  29 assertions; offline evidence regressions passed with 64 + 13 + 3
+  cases. Lint reported zero issues. Vet, buf lint, API compatibility
+  against `v1.2.0`, and 85 Python tests passed.
+- Pre-commit passed on all files in an isolated source snapshot.
+  Yamllint passed on the exact source snapshot (4131 files plus the
+  four new files); ambient untracked YAML was excluded, with a
+  byte-for-byte snapshot check. Log:
+  `/tmp/opencode/pr991-yaml-current-exact-Y4UMSu.log`.
+- Rebuilt Gaze analyzed 785 functions with 71.5% statement coverage.
+  Its raw gate FAILED: 36 regressions outside this follow-up and two
+  new cumulative cleanup GazeCRAP violations, `ParseEvaluationName`
+  and `CompleteNormal`, with demonstrated assertion-mapping gaps.
+  No new function exceeded CRAP 30. This is NOT a passing gate.
+  Report: `/tmp/opencode/pr991-gaze-rebuilt-crap.json`.
+- Help, evidence guide, README, AGENTS, changelog, and existing man
+  source/roff edits were checked for duration/output consistency.
+  `make man` remains unavailable because `pandoc` is absent;
+  regeneration is unverified. Native Fedora/Darwin full-matrix
+  certification remains incomplete; task 5.4 and item 1 stay HELD.
+- Task 8.6 remains open pending the required council review; no
+  council pass is claimed. User-owned untracked docs/logs are intact.
 
 ## Workflow follow-up
 

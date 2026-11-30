@@ -148,8 +148,8 @@ func TestPreview_CompleteStableGroupsWithoutConfigurationOrProviders(t *testing.
 	}
 	assert.Equal(t, MemberEvaluation, result.Groups[1].Members[0].Kind)
 	assert.Equal(t, MemberReport, result.Groups[1].Members[1].Kind)
-	assert.Equal(t, []GroupBlocker{{Path: newer, AgeExclusion: true,
-		Reason: "collection start is not strictly before the cutoff"}}, result.Groups[2].Blockers)
+	assert.Equal(t, []GroupBlocker{{Path: newer, AgeExclusion: true, Code: CodeAgeCutoff,
+		Reason: "evaluation collection start equals the cutoff"}}, result.Groups[2].Blockers)
 	assert.Equal(t, PreviewTotals{WouldDeleteGroups: 2, RetainedGroups: 1,
 		WouldDeleteMembers: 6, RetainedMembers: 2, ExcludedEntries: 2}, result.Totals)
 	assert.Equal(t, []DiscoveryExclusion{

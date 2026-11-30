@@ -197,7 +197,7 @@ func TestCleanCmd_RegistrationAndHelp(t *testing.T) {
 func TestCleanCmd_InvalidInvocationPreservesEvidence(t *testing.T) {
 	for _, args := range [][]string{
 		nil, {"--older-than", ""}, {"--older-than", "0d"}, {"--older-than=-1d"},
-		{"--older-than", "1.5d"}, {"--older-than", "30h"}, {"--older-than", " 30d"},
+		{"--older-than", "1.5d"}, {"--older-than", "30s"}, {"--older-than", " 30d"},
 		{"--older-than", "30d "}, {"--older-than", "01d"},
 		{"--older-than", "999999999999999999999d"}, {"--older-than", "106752d"},
 		{"--older-than", "30d", "extra"},
@@ -242,7 +242,8 @@ func TestCleanCmd_WorkspacePrecedence(t *testing.T) {
 			require.NoError(t, err)
 			assert.Contains(t, text, "Workspace: ")
 			assert.Contains(t, text, selected)
-			assert.Contains(t, text, "groups deleted=1 retained=0 failed=0")
+			assert.Contains(t, text, "Deleted: 0 reports and 1 evaluations.")
+			assert.Contains(t, text, "Kept: 0 reports and 0 evaluations.")
 			for workspace, unit := range paths {
 				if workspace == selected {
 					assert.NoDirExists(t, filepath.Join(workspace, unit))
@@ -271,9 +272,10 @@ func TestCleanCmd_NoConfigProvidersOrRegistryAndRepeat(t *testing.T) {
 	report := addCleanReport(t, workspace, unit)
 	text, err := executeClean(t, "--workspace", workspace, "--older-than", "30d", "--dry-run")
 	require.NoError(t, err)
-	assert.Contains(t, text, "would-delete evaluation")
-	assert.Contains(t, text, "would-delete report")
-	assert.Contains(t, text, "members would-delete=2 retained=0")
+	assert.Contains(t, text, "Would delete: 1 reports and 1 evaluations.")
+	assert.Contains(t, text, "no deletion occurred")
+	assert.NotContains(t, text, unit)
+	assert.NotContains(t, text, report)
 	assert.FileExists(t, filepath.Join(workspace, report))
 	assert.FileExists(t, filepath.Join(workspace, unit, "proof.json"))
 	config := filepath.Join(workspace, complytime.WorkspaceDir, complytime.WorkspaceConfigFile)
@@ -282,7 +284,8 @@ func TestCleanCmd_NoConfigProvidersOrRegistryAndRepeat(t *testing.T) {
 	require.NoError(t, os.WriteFile(config, []byte("invalid: ["), 0o600))
 	text, err = executeClean(t, "--workspace", workspace, "--older-than", "30d")
 	require.NoError(t, err)
-	assert.Contains(t, text, "members deleted=2 retained=0 partially-deleted=0")
+	assert.Contains(t, text, "Deleted: 1 reports and 1 evaluations.")
+	assert.Contains(t, text, "Kept: 0 reports and 0 evaluations.")
 	assert.NoFileExists(t, filepath.Join(workspace, report))
 	assert.NoDirExists(t, filepath.Join(workspace, unit))
 	data, err := os.ReadFile(config)
@@ -290,7 +293,8 @@ func TestCleanCmd_NoConfigProvidersOrRegistryAndRepeat(t *testing.T) {
 	assert.Equal(t, "invalid: [", string(data))
 	text, err = executeClean(t, "--workspace", workspace, "--older-than", "30d")
 	require.NoError(t, err)
-	assert.Contains(t, text, "members deleted=0 retained=0 partially-deleted=0")
+	assert.Contains(t, text, "Deleted: 0 reports and 0 evaluations.")
+	assert.Contains(t, text, "Nothing to clean")
 }
 
 func TestCleanCmd_BlockedGroupAndIndependentDeletion(t *testing.T) {
@@ -313,9 +317,9 @@ func TestCleanCmd_BlockedGroupAndIndependentDeletion(t *testing.T) {
 			require.ErrorIs(t, err, evidencecleanup.ErrPreflightBlocked)
 			for _, member := range []string{old, blocked, report} {
 				assert.Contains(t, text, member)
-				assert.Contains(t, text, "retained ")
+				assert.Contains(t, text, "blocked ")
 			}
-			assert.Contains(t, text, "Blocker ")
+			assert.Contains(t, text, "blocked")
 			assert.Contains(t, text, "proof.json")
 			assert.Contains(t, text, "entire group retained")
 			after, err := os.ReadFile(filepath.Join(workspace, report))
@@ -324,11 +328,12 @@ func TestCleanCmd_BlockedGroupAndIndependentDeletion(t *testing.T) {
 			assert.FileExists(t, filepath.Join(workspace, old, "proof.json"))
 			if preview {
 				assert.FileExists(t, filepath.Join(workspace, independent, "proof.json"))
-				assert.Contains(t, text, "groups would-delete=1 retained=1")
+				assert.Contains(t, text, "Would delete: 0 reports and 1 evaluations.")
 			} else {
 				assert.NoDirExists(t, filepath.Join(workspace, independent))
-				assert.Contains(t, text, "groups deleted=1 retained=1 failed=0")
+				assert.Contains(t, text, "Deleted: 0 reports and 1 evaluations.")
 			}
+			assert.Contains(t, text, "Kept: 1 reports and 2 evaluations.")
 		})
 	}
 }
@@ -339,13 +344,13 @@ func TestCleanCmd_AgeExclusionAndUnrecognizedLayout(t *testing.T) {
 	unit := addCleanEvaluation(t, workspace, "newer", "20990101T000000Z")
 	legacy := filepath.Join(workspace, complytime.WorkspaceDir, "ampel", "results", "legacy.json")
 	require.NoError(t, os.WriteFile(legacy, []byte("excluded"), 0o600))
-	text, err := executeClean(t, "--workspace", workspace, "--older-than", "30d")
+	text, err := executeClean(t, "--workspace", workspace, "--older-than", "30d", "--verbose")
 	require.NoError(t, err)
-	assert.Contains(t, text, "retained evaluation")
-	assert.Contains(t, text, "collection start is not strictly before the cutoff")
+	assert.Contains(t, text, "kept evaluation")
+	assert.Contains(t, text, "collection start is in the future")
 	assert.Contains(t, text, "Excluded ")
 	assert.Contains(t, text, "unrecognized provider results layout")
-	assert.Contains(t, text, "members deleted=0 retained=1 partially-deleted=0; excluded=1")
+	assert.Contains(t, text, "Kept: 0 reports and 1 evaluations.")
 	assert.FileExists(t, legacy)
 	assert.FileExists(t, filepath.Join(workspace, unit, "proof.json"))
 }
@@ -357,7 +362,7 @@ func TestCleanOptions_PartialFailureStillPrintsProgress(t *testing.T) {
 	report := addCleanReport(t, workspace, unit)
 	failure := errors.New("unexpected unlink failure")
 	var out bytes.Buffer
-	o := &cleanOptions{Common: &Common{Workspace: workspace}, olderThan: "30d",
+	o := &cleanOptions{Common: &Common{Workspace: workspace}, olderThan: "30d", verbose: true,
 		clock: cleanClock(func() time.Time { return time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC) }),
 		runCleanup: func(opts evidencecleanup.Options) (*evidencecleanup.Result, error) {
 			// Exercise real inventory/preflight, then simulate the service's partial
@@ -368,6 +373,7 @@ func TestCleanOptions_PartialFailureStillPrintsProgress(t *testing.T) {
 			require.NoError(t, os.Remove(filepath.Join(workspace, removed)))
 			return &evidencecleanup.Result{Workspace: plan.Workspace, Age: plan.Age,
 				Groups: []evidencecleanup.GroupExecution{{PartialLoss: true, Failure: failure.Error(),
+					RemovedPaths: []string{removed},
 					Members: []evidencecleanup.MemberResult{
 						{Path: unit, Kind: evidencecleanup.MemberEvaluation,
 							Status: evidencecleanup.ExecutionPartial, RemovedPaths: []string{removed},
@@ -383,9 +389,9 @@ func TestCleanOptions_PartialFailureStillPrintsProgress(t *testing.T) {
 	require.ErrorIs(t, err, failure)
 	text := out.String()
 	for _, expected := range []string{"2026-10-25T12:00:00Z", "Partial deletion", "no rollback",
-		"partially-deleted evaluation", "retained report", "removed ", unit, report,
-		failure.Error(), "groups deleted=0 retained=0 failed=1",
-		"members deleted=0 retained=1 partially-deleted=1"} {
+		"partial evaluation", "kept report", "removed ", unit, report,
+		failure.Error(), "Deleted: 0 reports and 0 evaluations.",
+		"Partial: 0 reports and 1 evaluations; failed: 0 reports and 1 evaluations."} {
 		assert.Contains(t, text, expected)
 	}
 	assert.FileExists(t, filepath.Join(workspace, report))
@@ -396,26 +402,18 @@ func TestCleanOptions_PartialFailureStillPrintsProgress(t *testing.T) {
 type cleanFailWriter struct{ err error }
 
 func TestCleanText_PreservesServiceOrderAndExactProgress(t *testing.T) {
-	var text strings.Builder
-	cleanBlockerText(&text, []evidencecleanup.GroupBlocker{
-		{Path: "a/proof.json", Reason: "unreadable"},
-		{Path: "b/proof.json", Reason: "missing"},
-	})
-	cleanMemberText(&text, evidencecleanup.MemberResult{
-		Path: "evaluation", Kind: evidencecleanup.MemberEvaluation,
-		Status: evidencecleanup.ExecutionPartial, Reasons: []string{"old", "preflight passed"},
-		RemovedPaths: []string{"evaluation/a.json", "evaluation/b.json"}, Failure: "unlink failed",
-	})
-	cleanExclusionText(&text, []evidencecleanup.DiscoveryExclusion{
-		{Path: "legacy.json", Reason: "unrecognized layout"},
-	})
-	assert.Equal(t, "  Blocker \"a/proof.json\": unreadable; entire group retained\n"+
-		"  Blocker \"b/proof.json\": missing; entire group retained\n"+
-		"  partially-deleted evaluation \"evaluation\": old; preflight passed\n"+
-		"    removed \"evaluation/a.json\"\n"+
-		"    removed \"evaluation/b.json\"\n"+
-		"    Failure: unlink failed\n"+
-		"Excluded \"legacy.json\": unrecognized layout\n", text.String())
+	outcome := evidencecleanup.ExecutionOutcome(&evidencecleanup.Result{
+		Groups: []evidencecleanup.GroupExecution{{PartialLoss: true, Failure: "unlink failed",
+			Members: []evidencecleanup.MemberResult{{Path: "evaluation",
+				Kind: evidencecleanup.MemberEvaluation, Status: evidencecleanup.ExecutionPartial,
+				RemovedPaths: []string{"evaluation/a.json", "evaluation/b.json"}, Failure: "unlink failed"}}}},
+		Exclusions: []evidencecleanup.DiscoveryExclusion{{Path: "legacy.json", Reason: "unrecognized layout"}},
+	}, nil)
+	text := cleanOutcomeText(outcome, true)
+	assert.Contains(t, text, "partial evaluation \"evaluation\"")
+	assert.Contains(t, text, "    removed \"evaluation/a.json\"\n    removed \"evaluation/b.json\"\n")
+	assert.Contains(t, text, "Excluded \"legacy.json\"")
+	assert.Contains(t, text, "unlink failed")
 }
 
 func TestCleanCmd_UnboundedSARIFRefusesWithoutDeletion(t *testing.T) {
@@ -435,7 +433,8 @@ func TestCleanCmd_UnboundedSARIFRefusesWithoutDeletion(t *testing.T) {
 			}
 			text, err := executeClean(t, args...)
 			require.ErrorContains(t, err, "SARIF has no originating EvaluationLog/evidence provenance")
-			assert.Empty(t, text)
+			assert.Contains(t, text, "discovery_failure")
+			assert.Contains(t, text, "SARIF has no originating EvaluationLog/evidence provenance")
 			after, err := os.ReadFile(report)
 			require.NoError(t, err)
 			assert.Equal(t, data, after)
@@ -479,17 +478,15 @@ func TestCleanCmd_EvidenceURIControlsAreEscaped(t *testing.T) {
 
 func TestCleanText_DiagnosticControlsAreEscaped(t *testing.T) {
 	unsafe := "failure\x1b[2J\nforged\r\t\u009b\u202e"
-	var text strings.Builder
-	cleanBlockerText(&text, []evidencecleanup.GroupBlocker{{Path: "proof", Reason: unsafe}})
-	cleanMemberText(&text, evidencecleanup.MemberResult{
-		Path: "proof", Reasons: []string{unsafe}, Failure: unsafe,
-	})
-	cleanExclusionText(&text, []evidencecleanup.DiscoveryExclusion{{Path: "other", Reason: unsafe}})
 	result := &evidencecleanup.Result{Groups: []evidencecleanup.GroupExecution{{Failure: unsafe}}}
 	preview := &evidencecleanup.PreviewResult{Groups: []evidencecleanup.PlannedGroup{{
-		Members: []evidencecleanup.PlannedMember{{Reasons: []string{unsafe}}},
+		Members:  []evidencecleanup.PlannedMember{{Path: "proof"}},
+		Blockers: []evidencecleanup.GroupBlocker{{Path: "proof", Reason: unsafe}},
 	}}}
-	for _, rendered := range []string{text.String(), cleanExecutionText(result), cleanPreviewText(preview)} {
+	for _, rendered := range []string{
+		cleanOutcomeText(evidencecleanup.ExecutionOutcome(result, nil), true),
+		cleanOutcomeText(evidencecleanup.PreviewOutcome(preview, nil), true),
+	} {
 		assert.NotContains(t, rendered, "\x1b")
 		assert.NotContains(t, rendered, "\nforged")
 		assert.NotContains(t, rendered, "\r")
@@ -507,7 +504,6 @@ func TestWriteCleanText_OutputFailureAndEmptyResult(t *testing.T) {
 	failure := errors.New("output unavailable")
 	require.ErrorIs(t, writeCleanText(cleanFailWriter{failure}, "results"), failure)
 	assert.NoError(t, writeCleanText(cleanFailWriter{failure}, ""))
-	assert.Empty(t, cleanExecutionText(nil))
-	assert.Empty(t, cleanPreviewText(nil))
+	assert.Empty(t, cleanOutcomeText(evidencecleanup.NewOutcome(nil), false))
 	assert.NoError(t, writeCleanText(io.Discard, "results"))
 }

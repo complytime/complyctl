@@ -39,17 +39,20 @@ type MemberResult struct {
 	Reasons      []string
 	RemovedPaths []string
 	Failure      string
+	cause        error
 }
 
 // GroupExecution records stable path-ordered membership and any group failure.
 // PartialLoss means at least one unlink succeeded in a failed group. No rollback
 // is attempted or promised. Deleted is true only for a completely removed group.
 type GroupExecution struct {
-	Members     []MemberResult
-	Blockers    []GroupBlocker
-	Deleted     bool
-	PartialLoss bool
-	Failure     string
+	Members      []MemberResult
+	Blockers     []GroupBlocker
+	Deleted      bool
+	PartialLoss  bool
+	Failure      string
+	RemovedPaths []string
+	cause        error
 }
 
 // ExecutionTotals counts complete members separately from partially removed ones.
@@ -87,6 +90,10 @@ func Run(opts Options) (*Result, error) {
 func run(opts Options,
 	execute func(*workspacecoord.Access, *GroupResult, *Result) error,
 ) (result *Result, err error) {
+	var workspace string
+	var captured AgeWindow
+	stage := CodeCoordination
+	defer func() { err = observeContext(err, workspace, captured, stage) }()
 	access, err := workspacecoord.Acquire(workspacecoord.Options{
 		Workspace: opts.Workspace, Mode: workspacecoord.Exclusive,
 	})
@@ -94,18 +101,23 @@ func run(opts Options,
 		return nil, fmt.Errorf("execute cleanup: %w", err)
 	}
 	defer func() { err = errors.Join(err, access.Close()) }()
+	workspace = access.Path()
 	// Capture the cutoff within the protected inventory interval, rather than
 	// letting an injected clock run outside coordination (Simplicity & Isolation).
+	stage = CodeValidation
 	age, err := NewAgeWindow(AgeOptions{OlderThan: opts.OlderThan, Clock: opts.Clock})
 	if err != nil {
 		return nil, fmt.Errorf("execute cleanup: %w", err)
 	}
+	captured = *age
+	stage = CodeCoordination
 	if err := access.CheckCleanupSupport(); err != nil {
 		return nil, fmt.Errorf("execute cleanup: %w", err)
 	}
 	if err := access.CheckNoActivity(); err != nil {
 		return nil, fmt.Errorf("execute cleanup: %w", err)
 	}
+	stage = CodeDiscovery
 	groups, err := PreflightGroups(GroupOptions{Workspace: access.Path(), Age: *age})
 	if err != nil {
 		return nil, fmt.Errorf("execute cleanup in workspace %q: %w", access.Path(), err)
@@ -115,6 +127,7 @@ func run(opts Options,
 	}
 	plan := planPreview(access.Path(), *age, groups)
 	result = executionResult(plan)
+	stage = CodeRemoval
 	err = errors.Join(previewBlockerError(plan), execute(access, groups, result))
 	result.Totals = executionTotals(result)
 	return result, err
