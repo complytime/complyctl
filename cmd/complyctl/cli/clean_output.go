@@ -271,4 +271,9 @@ func cleanOutcomeErrorText(text *strings.Builder, err *evidencecleanup.OutcomeEr
 	for _, step := range err.RecoverySteps {
 		fmt.Fprintf(text, "  Recovery: %s\n", cleanDiagnosticText(step))
 	}
+	for _, cause := range err.Causes {
+		if cause != nil {
+			cleanOutcomeErrorText(text, cause)
+		}
+	}
 }

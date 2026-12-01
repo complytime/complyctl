@@ -41,14 +41,14 @@ func preparePreviewGroups(access *workspacecoord.Access, groups *GroupResult) (e
 func preparePreviewGroup(workspace *os.File, group *Group) error {
 	outcome := &GroupExecution{}
 	prepared, prepareErr := prepareGroup(workspace, *group, outcome, prepareRemoval)
-	var closeErr error
+	var closeErrors []error
 	for _, member := range prepared {
-		closeErr = errors.Join(closeErr, member.close())
+		closeErrors = append(closeErrors, member.close())
 	}
 	if prepareErr != nil {
 		group.Blockers = append(group.Blockers, outcome.Blockers...)
 	}
-	return closeErr
+	return errors.Join(closeErrors...)
 }
 
 func executeGroups(access *workspacecoord.Access, groups *GroupResult, result *Result) error {
@@ -64,6 +64,7 @@ func executeGroupsWith(access *workspacecoord.Access, groups *GroupResult, resul
 	}
 	defer func() { err = errors.Join(err, workspace.Close()) }()
 	byMember := indexGroupsByMember(groups.Groups)
+	var failures []error
 	for i := range result.Groups {
 		outcome := &result.Groups[i]
 		if len(outcome.Blockers) != 0 {
@@ -72,12 +73,13 @@ func executeGroupsWith(access *workspacecoord.Access, groups *GroupResult, resul
 		// Match by identity path rather than depending on a separate sort's indices.
 		group := byMember[outcome.Members[0].Path]
 		if checkErr := errors.Join(access.Validate(), validate()); checkErr != nil {
-			return errors.Join(err, fmt.Errorf("revalidate cleanup workspace: %w", checkErr))
+			return errors.Join(append(failures,
+				fmt.Errorf("revalidate cleanup workspace: %w", checkErr))...)
 		}
 		groupErr := executeGroup(workspace, *group, outcome, prepare, access.Validate)
-		err = errors.Join(err, groupErr)
+		failures = append(failures, groupErr)
 	}
-	return err
+	return errors.Join(failures...)
 }
 
 func indexGroupsByMember(groups []Group) map[string]*Group {
@@ -101,9 +103,11 @@ func executeGroup(workspace *os.File, group Group, outcome *GroupExecution,
 	// detectable report/descriptor failure to destroy evidence (FR-016, SRP).
 	prepared, err := prepareGroup(workspace, group, outcome, prepare)
 	defer func() {
+		failures := []error{err}
 		for _, member := range prepared {
-			err = errors.Join(err, member.close())
+			failures = append(failures, member.close())
 		}
+		err = errors.Join(failures...)
 		if err != nil {
 			outcome.Deleted = false
 			outcome.Failure = err.Error()

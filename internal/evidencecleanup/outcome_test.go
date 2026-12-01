@@ -174,7 +174,14 @@ func TestOutcome_UnknownVersusKnownEmptyAndRecovery(t *testing.T) {
 	detail := DescribeError(errors.Join(activity, os.ErrPermission), CodeCoordination)
 	assert.Equal(t, CodeCoordination, detail.Code)
 	assert.Equal(t, activity.Paths, detail.Paths)
-	require.Len(t, detail.Causes, 2)
+	// Normalization retains the typed activity context once, followed by both
+	// terminal causes, rather than embedding a joined descendant message.
+	require.Len(t, detail.Causes, 3)
+	assert.Equal(t, CodeCoordination, detail.Causes[0].Code)
+	assert.Equal(t, activity.Paths, detail.Causes[0].Paths)
+	assert.NotEmpty(t, detail.Causes[0].RecoverySteps)
+	assert.Equal(t, workspacecoord.ErrUnresolvedActivity.Error(), detail.Causes[1].Message)
+	assert.Equal(t, os.ErrPermission.Error(), detail.Causes[2].Message)
 	assert.NotEmpty(t, detail.RecoverySteps)
 	assert.Contains(t, detail.RecoverySteps[0], "Stop all writers")
 	assert.Nil(t, DescribeError(nil, CodeRemoval))

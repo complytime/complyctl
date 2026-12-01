@@ -9,8 +9,6 @@ import (
 	"os"
 	"slices"
 	"time"
-
-	"github.com/complytime/complyctl/internal/workspacecoord"
 )
 
 // Outcome codes and statuses are service-owned; renderers never classify prose.
@@ -157,42 +155,7 @@ func DescribeError(err error, code ReasonCode, paths ...string) *OutcomeError {
 	if err == nil {
 		return nil
 	}
-	detail := &OutcomeError{Code: code, Message: err.Error(), Paths: nonnil(paths),
-		RecoverySteps: []string{}, Causes: []*OutcomeError{}}
-	if observed, ok := err.(*observationError); ok {
-		detail.Code = observed.code
-	}
-	if errors.Is(err, ErrPreflightBlocked) && detail.Code == CodeRemoval {
-		detail.Code = CodeSafety
-	}
-	var failure *failureContext
-	if errors.As(err, &failure) {
-		detail.Code = failure.code
-		detail.Paths = nonnil(failure.paths)
-	}
-	var pathError *os.PathError
-	if errors.As(err, &pathError) && len(detail.Paths) == 0 {
-		detail.Paths = []string{pathError.Path}
-	}
-	var activity *workspacecoord.ActivityError
-	if errors.As(err, &activity) {
-		detail.Code = CodeCoordination
-		detail.Paths = nonnil(activity.Paths)
-		detail.RecoverySteps = []string{
-			"Pause scheduled jobs and prevent new scans. Stop all writers, including hosts, providers, and child tools.",
-			"If shutdown is uncertain, restart the complete writer machine/VM or stop the complete isolated container environment; restarting a terminal is insufficient. Prevent automatic restarts and stop external writers too.",
-			"Only after all writers stop, remove only the exact reported activity records. Inspect and repair unsafe directories; do not recursively remove them. PIDs are diagnostic hints, not authority to kill processes.",
-			"Rerun preview before explicit cleanup. Record removal cannot bypass a live lock. See docs/EVIDENCE.md#interrupted-scan-recovery.",
-		}
-	}
-	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		for _, cause := range joined.Unwrap() {
-			detail.Causes = append(detail.Causes, DescribeError(cause, code))
-		}
-	} else if wrapped, ok := err.(interface{ Unwrap() error }); ok && wrapped.Unwrap() != nil {
-		detail.Causes = append(detail.Causes, DescribeError(wrapped.Unwrap(), code))
-	}
-	return detail
+	return describeErrorGraph(err, code, paths)
 }
 
 func nonnil[T any](values []T) []T { return append([]T{}, values...) }
@@ -425,6 +388,12 @@ func (e *observationError) Error() string { return e.cause.Error() }
 func (e *observationError) Unwrap() error { return e.cause }
 
 func observedOutcome(err error, mode *string) Outcome {
+	outcome, code := observedContext(err, mode)
+	outcome.Error = DescribeError(err, code)
+	return outcome
+}
+
+func observedContext(err error, mode *string) (Outcome, ReasonCode) {
 	outcome := NewOutcome(mode)
 	code := CodeRemoval
 	var observed *observationError
@@ -433,8 +402,7 @@ func observedOutcome(err error, mode *string) Outcome {
 		outcome.Mode = mode
 		code = observed.code
 	}
-	outcome.Error = DescribeError(err, code)
-	return outcome
+	return outcome, code
 }
 
 func setOutcomeContext(outcome *Outcome, workspace string, age AgeWindow) {
@@ -451,7 +419,9 @@ func observeContext(err error, workspace string, age AgeWindow, code ReasonCode)
 	if err == nil {
 		return nil
 	}
-	outcome := observedOutcome(err, nil)
+	// Capture context now, but describe failures only when constructing output.
+	// Eager expansion here used to retain an additional complete error graph.
+	outcome, _ := observedContext(err, nil)
 	setOutcomeContext(&outcome, workspace, age)
 	return &observationError{cause: err, outcome: outcome, code: code}
 }
@@ -522,7 +492,7 @@ func appendOutcomeError(existing, next *OutcomeError) *OutcomeError {
 		existing.Causes = append(existing.Causes, next)
 		return existing
 	}
-	return &OutcomeError{Code: CodeCombined, Message: "multiple cleanup failures",
+	return &OutcomeError{Code: CodeCombined, Message: combinedCleanupMessage,
 		Paths: append(nonnil(existing.Paths), next.Paths...), RecoverySteps: []string{},
 		Causes: []*OutcomeError{existing, next}}
 }

@@ -285,12 +285,12 @@ func (r *removal) revalidate(node *removalEntry) error {
 }
 
 func (r *removal) close() error {
-	var err error
+	var failures []error
 	for i := len(r.opened) - 1; i >= 0; i-- {
-		err = errors.Join(err, r.opened[i].Close())
+		failures = append(failures, r.opened[i].Close())
 	}
 	r.opened = nil
-	return err
+	return errors.Join(failures...)
 }
 
 func unlinkRemovalEntry(parent *os.File, name string, directory bool) error {

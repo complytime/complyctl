@@ -174,13 +174,14 @@ func planGroup(group Group) PlannedGroup {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Reason, b.Reason),
 			cmp.Compare(boolOrder(a.AgeExclusion), boolOrder(b.AgeExclusion)))
 	})
+	byMember := indexBlockers(planned.Blockers)
 	for _, evaluation := range group.Evaluations {
 		planned.Members = append(planned.Members,
-			planMember(evaluation.Path, MemberEvaluation, group.Eligible(), planned.Blockers))
+			planMember(evaluation.Path, MemberEvaluation, group.Eligible(), byMember[evaluation.Path]))
 	}
 	for _, report := range group.Reports {
 		planned.Members = append(planned.Members,
-			planMember(report.Path, MemberReport, group.Eligible(), planned.Blockers))
+			planMember(report.Path, MemberReport, group.Eligible(), byMember[report.Path]))
 	}
 	slices.SortFunc(planned.Members, func(a, b PlannedMember) int {
 		return cmp.Compare(a.Path, b.Path)
@@ -215,14 +216,16 @@ func planMember(path string, kind MemberKind, eligible bool, blockers []GroupBlo
 }
 
 func previewBlockerError(result *PreviewResult) error {
-	var err error
+	var failures []error
 	for _, group := range result.Groups {
 		for _, blocker := range group.Blockers {
 			if !blocker.AgeExclusion {
-				err = errors.Join(err, fmt.Errorf("%w in workspace %q: member %q: %s; entire group retained",
-					ErrPreflightBlocked, result.Workspace, blocker.Path, blocker.Reason))
+				failures = append(failures, &failureContext{code: blockerCode(blocker),
+					paths: []string{blocker.Path},
+					cause: fmt.Errorf("%w in workspace %q: member %q: %s; entire group retained",
+						ErrPreflightBlocked, result.Workspace, blocker.Path, blocker.Reason)})
 			}
 		}
 	}
-	return err
+	return errors.Join(failures...)
 }
