@@ -603,3 +603,110 @@ It MUST NOT emit a replacement JSON document or retry deletion.
 - **THEN** the command remains nonzero and preserves both errors
 - **AND** writable stderr receives exact progress and recovery details
 - **AND** no deletion retries, rollback, or success claims occur
+
+### Requirement: FR-019 Opt-in real Linux mount verification
+
+Only `TestRemovalLinux_NestedMounts` and its exclusive helper and
+declarations MUST move from `removal_linux_test.go` into the separate
+Linux `filesystem`-tagged file in design decision 7a. Deterministic
+unavailable-facility tests MUST remain in the default Linux suite.
+All 12 real mount scenarios and existing safety assertions MUST
+remain intact. Missing facilities MUST fail selected runs, not skip.
+No established quality gate or removal behavior MAY change.
+
+#### Scenario: Default and filesystem test membership
+- **GIVEN** the Linux removal tests are new in PR #991
+- **WHEN** the default Linux suite runs without `filesystem`
+- **THEN** unavailable-facility tests MUST remain selected
+- **AND** only the real nested-mount test/helper MUST be opt-in
+- **AND** tagged selection MUST include all 12 real mount scenarios
+
+#### Scenario: Real mount refusal preserves bytes
+- **GIVEN** each combination of `bind`/`tmpfs`, `prepare`/`held`,
+  and `root`/`unit`/`nested` runs in private user/mount namespaces
+- **WHEN** the helper creates the real mount with private propagation
+- **THEN** prepare or held removal MUST refuse the mounted layout
+- **AND** mounted content and the outside sentinel MUST be unchanged
+- **AND** the workspace MUST match its prior snapshot after unmount
+- **AND** setup, namespace, mount, or cleanup failure MUST fail the
+  test without a facility-based skip
+
+### Requirement: FR-020 Complete filesystem execution evidence
+
+Linux-only `make test-filesystem` MUST attempt all 12 scenarios with
+CGO enabled and race detection, then with CGO disabled. Both modes
+MUST use vendored dependencies and `-count=1`. It MUST retain both
+statuses and logs and prove actual expected test/scenario execution
+under design decision 7a. Any failed or incomplete mode MUST make
+the target fail. It MUST NOT report unavailable facilities as passes.
+
+#### Scenario: Complete execution in both modes
+- **GIVEN** a Linux source checkout with required facilities
+- **WHEN** the filesystem target runs
+- **THEN** it MUST attempt race/CGO=1 followed by CGO=0
+- **AND** each mode MUST prove the expected parent and child test ran
+- **AND** each MUST prove all 12 distinct leaf scenarios passed
+- **AND** it MUST retain commands, statuses, test and child
+  output, revision/dirty state, distro/Go version, Go environment,
+  kernel/architecture, SELinux state, and namespace context
+- **AND** unavailable context probes MUST be recorded explicitly
+
+#### Scenario: Reject false-green execution
+- **GIVEN** either mode fails, skips, selects no tests, omits an
+  expected scenario, or has a zero-work private child
+- **WHEN** the runner evaluates its retained execution evidence
+- **THEN** the target MUST fail even if package status says success
+- **AND** it MUST retain both statuses and attempt the second mode
+  even after the first fails
+- **AND** verification MUST cover successful and false-green outcomes
+  using existing tooling, without requiring a new test framework
+
+#### Scenario: Unsupported invocation environment
+- **GIVEN** a non-Linux host or missing required Linux facilities
+- **WHEN** the filesystem target is invoked
+- **THEN** it MUST fail with diagnostic evidence, not pass or skip
+- **AND** it MUST NOT alter global root logging, SELinux enforcement,
+  namespace settings, privilege policy, or unrelated CI
+
+### Requirement: FR-021 Independent Fedora Testing Farm checks
+
+Packit MUST add the independent automatic source-checkout filesystem
+job defined in design decision 7a, targeting only Fedora 43, 44, 45,
+and rawhide x86_64. Existing Fedora and CentOS Stream 9/10 RPM builds
+and smoke tests MUST remain intact and select only their smoke plan.
+
+#### Scenario: Independent automatic plan selection
+- **GIVEN** the existing RPM jobs and added filesystem job
+- **WHEN** Packit processes a pull request
+- **THEN** the filesystem job MUST run without a manual trigger or
+  waiting for an RPM build
+- **AND** it MUST use `trigger: pull_request`, unique
+  `identifier: filesystem`, `skip_build: true`, and decision 7a's
+  exact `tmt_plan` selector
+- **AND** its plan MUST run `make test-filesystem` from the source
+  checkout, not the RPM, with `make`, `golang`, `gcc`, and
+  `glibc-devel` prerequisites
+- **AND** distinct test-job identifiers and exact plan selectors MUST
+  prevent accidental CentOS or duplicate Fedora filesystem execution
+- **AND** existing RPM builds and smoke assertions MUST be preserved
+
+#### Scenario: Use and record distro Go
+- **GIVEN** `go.mod` currently requires Go 1.26.11
+- **AND** the user confirms Fedora 43/44 Go 1.26.11 and 45 Go 1.27.4
+- **WHEN** each native target runs with `GOTOOLCHAIN=local`
+- **THEN** it MUST record its actual distro Go version
+- **AND** rawhide's version MUST be detected, not assumed
+- **AND** incompatible Go MUST fail without lowering `go.mod` or
+  downloading a replacement toolchain
+
+#### Scenario: Actual checks required before merge
+- **GIVEN** the maintainer requires the actual new checks before merge
+- **WHEN** maintainers verify completion through existing review
+- **THEN** retained native results MUST cover all four Fedora targets
+  and all 12 scenarios in both race/CGO=1 and CGO=0 modes on each
+- **AND** failed, missing, or merely submitted runs MUST NOT count
+  as passing evidence
+- **AND** GitHub settings changes, issues, comments, and PR creation
+  MUST NOT be part of this work
+- **AND** this narrower evidence MUST NOT complete task 5.4's broader
+  Linux/Darwin, amd64/arm64, and baseline-filesystem runtime matrix
