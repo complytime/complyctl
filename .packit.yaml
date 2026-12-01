@@ -39,6 +39,8 @@ jobs:
     # Running tests using testing farm https://packit.dev/docs/configuration/upstream/tests
     - job: tests
       trigger: pull_request
+      identifier: rpm-smoke
+      tmt_plan: ^/plans/test-RPM-provide-content$
       targets:
           fedora-rawhide-x86_64: {}
           fedora-45-x86_64: {}
@@ -50,6 +52,19 @@ jobs:
           centos-stream-9-x86_64:
               additional_repos:
                   - https://dl.fedoraproject.org/pub/epel/9/Everything/x86_64/
+
+    # Source-checkout mount tests do not depend on an RPM build.
+    # https://packit.dev/docs/configuration/upstream/tests
+    - job: tests
+      trigger: pull_request
+      identifier: filesystem
+      skip_build: true
+      tmt_plan: ^/plans/test-filesystem$
+      targets:
+          fedora-rawhide-x86_64: {}
+          fedora-45-x86_64: {}
+          fedora-44-x86_64: {}
+          fedora-43-x86_64: {}
 
     # https://packit.dev/docs/fedora-releases-guide
     # Propose Downstream PRs once a Upstream release is out

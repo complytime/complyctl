@@ -333,7 +333,7 @@ before implementing it. Preserve historical checkboxes; tasks 5.4,
 
 ### Specification publication prerequisite
 
-- [ ] 10.1 Validate this amendment with strict OpenSpec validation
+- [x] 10.1 Validate this amendment with strict OpenSpec validation
   and diff checks, then commit and publish only the four amended
   spec artifacts before implementation. Integrate the published
   amendment into the local branch without publishing implementation
@@ -341,26 +341,26 @@ before implementing it. Preserve historical checkboxes; tasks 5.4,
 
 ### Implementation after publication
 
-- [ ] 10.2 Move only the real nested-mount test, helper, and exclusive
+- [x] 10.2 Move only the real nested-mount test, helper, and exclusive
   declarations into the Linux `filesystem`-tagged file specified in
   decision 7a. Keep unavailable-facility tests default. Preserve all
   12 cases, private namespaces/propagation, safety assertions, and
   fail-closed setup/cleanup; add no capability skips (FR-019).
-- [ ] 10.3 Add Linux-only `make test-filesystem` and its focused
+- [x] 10.3 Add Linux-only `make test-filesystem` and its focused
   runner: race/CGO=1 then CGO=0, vendored uncached execution, both
   statuses, retained logs/manifest, and exact parent/child test and
   12-scenario execution checks for each mode (FR-020).
-- [ ] 10.4 Verify the runner reports success only when all 12 real
+- [x] 10.4 Verify the runner reports success only when all 12 real
   scenarios and their private child tests actually run and pass in
   both modes. Missing/skipped tests and zero-work children MUST NOT
   pass. Verify both failure statuses are preserved and the second
   mode runs after the first fails, using existing tooling (FR-020).
-- [ ] 10.5 Add the source-checkout filesystem TMT plan and independent
+- [x] 10.5 Add the source-checkout filesystem TMT plan and independent
   automatic Packit tests job, with the prerequisites, Fedora-only
   x86_64 targets, identifiers, and exact selectors in decision 7a.
   Preserve RPM builds and smoke checks on Fedora and CentOS 9/10;
   explicitly select only the existing RPM plan there (FR-021).
-- [ ] 10.6 Update existing testing guidance for invocation, required
+- [x] 10.6 Update existing testing guidance for invocation, required
   facilities, distro Go, retained evidence, and failure diagnosis.
   Assess AGENTS, README, and changelog impact without unrelated
   documentation or global logging/privilege changes (FR-020,
@@ -388,3 +388,62 @@ before implementing it. Preserve historical checkboxes; tasks 5.4,
   process. No GitHub settings changes, issues, comments, or PR
   creation are part of this work. Do not mark tasks 5.4, 8.6, or 9.4
   complete from this narrower evidence (FR-021).
+
+Local implementation verification (2026-12-01, uncommitted):
+
+- Tasks 10.2 through 10.6 are verified locally. Task 10.7 remains
+  open for the parent's required review; its local checks below
+  passed. No council approval or native Fedora pass is claimed.
+- The unavailable-facility test body is byte-identical to integrated
+  revision `53e92a1c`. The moved parent/helper retain all selectors
+  and assertions; additions retain child transcripts and explicitly
+  establish private mount propagation. Default/tagged membership
+  was checked with `go test -list` and `go list`.
+- The focused runner verified all 12 scenarios and private children
+  in both modes on this Linux arm64 host with the installed Go
+  1.26.11 binary explicitly on PATH. Evidence:
+  `/tmp/opencode/filesystem-8r5sn9un/manifest.json`.
+  Builds used `/tmp/opencode`; runtime fixtures used `/dev/shm`.
+- The ordinary Go launcher resolved to Go 1.26.5 with
+  `GOTOOLCHAIN=local`; both modes correctly failed incompatibility.
+  Evidence: `/tmp/opencode/filesystem-y_67dcea/`. No replacement
+  toolchain download or `go.mod` change was used by the runner.
+- `make test-filesystem-runner` passed seven stdlib tests, including
+  false-green subcases and both-mode status/order checks. Log:
+  `/tmp/opencode/filesystem-runner-regression.log`.
+- Unchanged `make test-unit` passed 14 packages with 2093 passing
+  test/subtest results and two existing skips. Its build scratch
+  used `/tmp/opencode` and its `-exec` wrapper set runtime TMPDIR
+  and GOTMPDIR to `/dev/shm`. Log:
+  `/tmp/opencode/filesystem-unit.log`.
+- `make lint vet build`, tagged-package lint, E2E (42 results),
+  integration (26 assertions), and offline cross-repo evidence
+  (64 + 13 + 3 cases) passed. Logs:
+  `/tmp/opencode/filesystem-lint-vet-build.log`,
+  `/tmp/opencode/filesystem-tagged-lint.log`, and
+  `/tmp/opencode/filesystem-e2e-integration-evidence.log`.
+- Official Packit 1.18.0 offline validation and TMT 1.78.0 plan
+  lint/discovery passed. All ten Fedora/CentOS job-target selections
+  chose exactly their intended plan. Existing non-test jobs and RPM
+  target/options were compared with HEAD and remain unchanged.
+  Logs: `/tmp/opencode/filesystem-packit-validation.log`,
+  `/tmp/opencode/filesystem-tmt-lint.log`, and
+  `/tmp/opencode/filesystem-selectors.log`.
+- TMT also executed the source plan locally with existing host
+  prerequisites (no package installation). Both modes passed, with
+  artifacts under the plan data directory. Local provisioning
+  required explicit PATH/HOME and temporary-directory overrides;
+  earlier local attempts retained toolchain/cache failures. Log:
+  `/tmp/opencode/filesystem-tmt-local-verified.log`. This is not a
+  native Fedora Testing Farm result.
+- Changed-file pre-commit checks, Ruff lint/import/format checks,
+  yamllint, strict OpenSpec validation, and diff checks passed.
+  README needs no change: CLI behavior and installation are
+  unchanged; developer guidance lives in TESTING_FARM, CONTRIBUTING,
+  and AGENTS. No quality or agent settings changed. Dewey was
+  unavailable; official validation tools were installed outside
+  the checkout under `/tmp/opencode/filesystem-tools`.
+- Tasks 10.8 and 10.9 remain open for actual four-target Testing Farm
+  evidence and maintainer verification. Tasks 5.4, 8.6, and 9.4
+  remain open and independent. User-owned untracked docs/logs were
+  not edited. No commits, pushes, or GitHub writes were performed.

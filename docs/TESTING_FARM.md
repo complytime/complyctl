@@ -1,11 +1,87 @@
 # Tests using Testing Farm
 
-[Testing Farm](https://packit.dev/docs/configuration/upstream/tests) is Packit's testing system.
-Test execution is managed by tmt tool.
+[Testing Farm](https://packit.dev/docs/configuration/upstream/tests) runs the
+Packit checks in [.packit.yaml](../.packit.yaml). TMT selects one plan per job:
 
-The entry of the testing farm tests is located at [.packit.yaml](../.packit.yaml), in the job named `tests`.
+- `rpm-smoke` waits for the existing Copr builds and selects only
+  `^/plans/test-RPM-provide-content$`. It checks the installed RPM's version
+  and help on Fedora 43, 44, 45, rawhide, and CentOS Stream 9/10 x86_64.
+- `filesystem` runs automatically for pull requests, independently of Copr
+  (`skip_build: true`). It selects only `^/plans/test-filesystem$` on Fedora
+  43, 44, 45, and rawhide x86_64. It tests the PR source checkout, not an RPM.
+  It does not run on CentOS or duplicate the RPM smoke check.
 
-The `tests` job requires `copr_build` job to be built before running tests,
-so the built packages are automatically installed in the testing environment.
+## Run the Linux filesystem check
 
-The [Testing Farm documentation](https://packit.dev/docs/configuration/upstream/tests) gives information on how to include or modify tests.
+From the checkout root, run:
+
+```bash
+make test-filesystem
+make test-filesystem-runner
+```
+
+The first command requires Linux, make, Python 3.10+, Git, Go compatible with
+`go.mod`, GCC, glibc development headers, coreutils, util-linux, and SELinux
+diagnostic utilities. The TMT plan installs these prerequisites. The runner
+forces `GOTOOLCHAIN=local`: it uses the Go binary on `PATH`, without downloading
+a replacement toolchain. `go.mod` requires Go 1.26.11. The user-provided distro
+versions are Fedora 43/44 Go 1.26.11 and Fedora 45 Go 1.27.4. Every run records
+the actual version, including rawhide; an incompatible version fails the check.
+
+The check needs private user and mount namespaces, bind mounts, tmpfs,
+`openat2`, mount IDs, and a writable fixture directory on a cleanup-supported
+local filesystem (ext4, XFS, Btrfs, or tmpfs). It does not infer facilities
+from root identity. The children use private mount propagation and create
+their own synthetic workspaces. No deletion path crosses the child boundary.
+Missing facilities fail rather than skip; do not change host SELinux,
+namespace settings, privilege policy, or global logging to obtain a pass.
+
+The runner attempts race/CGO=1 first, then CGO=0 even if the first mode fails.
+Both use vendored dependencies, the `filesystem` tag, exact test selection,
+and `-count=1`. Success requires unique run/pass events for the parent and all
+12 combinations of bind/tmpfs, prepare/held, and root/unit/nested in each mode,
+plus the expected test execution in each private child. Package success,
+cached output, skipped tests, duplicate cases, and zero-work children cannot
+substitute for execution. The second command exercises these checks offline
+with synthetic runner transcripts; it is not native mount evidence.
+
+### Retain and diagnose results
+
+The runner prints a unique evidence directory and leaves it in place on
+success or failure. `FILESYSTEM_ARTIFACTS` selects its parent (the default is
+the build temporary directory). Each run retains a JSON manifest and, for
+each mode, Go JSON test/child output and stderr. The manifest records commands,
+both exit statuses, per-scenario verification, source revision/dirty state,
+distro and Go environment, kernel/architecture, SELinux, and namespace probes.
+Unreadable probes appear as unavailable, not as evidence of support. TMT puts
+this evidence under `TMT_PLAN_DATA/filesystem` for artifact collection.
+
+Inspect the failing mode's stderr for build/toolchain errors and its JSON
+log for namespace, mount, assertion, or cleanup failures. The manifest's
+verification errors distinguish missing execution from a failed command.
+Keep both modes' logs, including failures, with the manifest.
+
+Build scratch and fixtures can use different filesystems. `FILESYSTEM_TMPDIR`
+selects the fixture temporary directory; `FILESYSTEM_BUILD_TMPDIR` selects Go
+build scratch, including executable test binaries. Both default to Python's
+temporary directory. For a noexec or small `/dev/shm`, keep builds elsewhere
+and place only runtime fixtures there:
+
+```bash
+FILESYSTEM_BUILD_TMPDIR=/tmp FILESYSTEM_TMPDIR=/dev/shm make test-filesystem
+```
+
+Ordinary `make test-unit` remains unchanged. It includes the deterministic
+unavailable-facility tests; only the real nested-mount test is opt-in.
+
+## Native evidence still required
+
+Configuration validation and local passes do not certify Testing Farm runs.
+Task 10.8 remains open until retained native results prove all 12 cases in
+both modes on each of Fedora 43, 44, 45, and rawhide x86_64. Task 10.9 requires
+maintainers to verify the actual checks and four-target evidence before merge.
+This does not complete task 5.4's broader Linux/macOS, amd64/arm64, and baseline
+filesystem matrix. Missing external runs remain missing verification.
+
+See [contributor guidance](CONTRIBUTING.md) and
+[cleanup scope and recovery](EVIDENCE.md#cleanup-grouping-and-preview).

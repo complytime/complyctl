@@ -19,6 +19,12 @@
 
 ### Added
 
+- Linux cleanup mount-refusal tests have an opt-in `make test-filesystem`
+  target with all 12 scenarios in race/CGO=1 and CGO=0 modes, retained execution
+  evidence, and offline false-green regressions. An independent source-checkout
+  Testing Farm plan targets Fedora 43/44/45/rawhide x86_64; existing Fedora and
+  CentOS RPM smoke checks keep their own plan. Actual native four-target runs
+  and maintainer verification remain outstanding. See `docs/TESTING_FARM.md`.
 - `complyctl clean --older-than <duration>` expires workspace-local managed
   reports and supporting evaluations as whole preflighted groups, with
   `--dry-run` preview and host coordination to protect participating
