@@ -68,10 +68,29 @@ and direct provider callers remain outside that boundary.
 For PR #991, the user accepted feedback item 2 (duration units) and
 item 3 (output), and confirmed proceeding through the question tool.
 These amendments supersede day-only input and always-detailed output.
-Item 1 (mount tests, Testing Farm, and gates) remains HELD. This update
-MUST NOT change eligibility, grouping, deletion, coordination, or exit
-semantics. Implementation MUST wait until the parent commits and
-pushes these specification updates. This phase changes specs only.
+The user subsequently AUTHOR-ACCEPTED Marcus's item 1: place only the
+real Linux nested-mount test and its helper behind an opt-in
+`filesystem` build tag, with a dedicated source-checkout Testing Farm
+job. Keep deterministic unavailable-facility tests in the default
+suite. The 12 scenarios and safety assertions MUST remain intact;
+missing facilities MUST fail, not skip, the selected filesystem run.
+The entire Linux test file is new in this PR, verified against
+`upstream/main...HEAD`. Choosing its initial test home does not weaken
+an established gate. Existing thresholds, gates, and agent settings
+MUST NOT change.
+
+Add Linux-only `make test-filesystem` and an independent Packit tests
+job for Fedora 43, 44, 45, and rawhide on x86_64. Run all 12 scenarios
+with race detection and CGO enabled, then with CGO disabled. Preserve
+existing Fedora and CentOS Stream 9/10 RPM builds and smoke checks;
+use explicit TMT plan selection to keep the two test paths separate.
+Retain actual native evidence for all four Fedora targets before
+merge. This does not complete task 5.4's broader native platform and
+filesystem matrix.
+
+This amendment MUST NOT change eligibility, grouping, deletion,
+coordination, or CLI exit semantics. These specification updates MUST
+be validated, committed, and published before implementation.
 
 Automatic cleanup, persistent retention settings, CLI-log expiry,
 external or renamed report-copy discovery, archival, compression,
@@ -111,3 +130,7 @@ remain intact; ordinary scans continue preserving historical evidence.
   and interrupted-operation tests on both operating systems, plus
   existing CI checks. Cross-compilation alone does not validate macOS
   behavior. No test may delete the user's accumulated evidence.
+- Feature-specific CI addition: an automatic `pull_request` Packit
+  job with `identifier: filesystem`, `skip_build: true`, and an
+  explicit filesystem TMT plan selector. No broader CI redesign or
+  repository settings changes are included.

@@ -28,11 +28,13 @@ transactional rollback after an unexpected filesystem failure. This
 replaces the earlier report-preserving policy and the issue's proposed
 exclusion of host reports; see proposal provenance.
 
-PR #991 items 2 and 3 amend only duration input and output contracts.
-Item 1 (mount tests, Testing Farm, and gates) remains HELD. Existing
-platform obligations remain unchanged; this follow-up MUST NOT alter
-their tests, task states, or gates. Implementation MUST wait for the
-parent to commit and push this specification update.
+PR #991 items 2 and 3 amend duration input and output contracts. The
+user subsequently AUTHOR-ACCEPTED Marcus's item 1 as the bounded
+filesystem test and Packit addition in decision 7a. This supersedes
+the former hold, not existing platform obligations or quality gates.
+Historical task completions remain intact. This specification
+amendment MUST be validated, committed, and published before
+implementation.
 
 Sources inspected during specification:
 
@@ -618,8 +620,110 @@ Current CI provides Linux validation only. Require recorded macOS
 runtime results from a macOS runner or development machine before
 marking the implementation complete. Unavailable macOS infrastructure
 is missing validation, not a passing check or permission to ship a
-Linux-only cleaner. Adding or changing CI workflows is outside this
-specification's implementation scope.
+Linux-only cleaner. CI changes remain outside scope except for the
+feature-specific Packit/TMT addition and explicit RPM smoke-plan
+selection in decision 7a. Existing gates MUST remain unchanged.
+
+### 7a. Isolate real Linux mount tests and require native evidence
+
+This decision implements the user-approved PR #991 item 1 without
+changing removal behavior. Comparison with `upstream/main...HEAD`
+shows the entire `internal/evidencecleanup/removal_linux_test.go`
+file is new in this PR. Selecting an initial home for these new
+tests is not weakening an established gate. No existing threshold,
+quality gate, CI gate flag, or agent setting MAY change.
+
+Move only `TestRemovalLinux_NestedMounts`, `runRemovalMountHelper`,
+and their exclusive constant/imports into
+`internal/evidencecleanup/removal_filesystem_linux_test.go`, with
+`//go:build linux && filesystem`. Keep
+`TestRemovalLinux_UnavailableFacilities` in the default Linux suite.
+Shared fixtures MUST remain usable without the opt-in tag. Do not
+reclassify other tests or replace real mounts with simulated results.
+
+Retain all 12 combinations: `bind`/`tmpfs`, `prepare`/`held`, and
+`root`/`unit`/`nested`. Each child MUST create its own synthetic
+fixtures in private user and mount namespaces, with private mount
+propagation. Pass only bounded scenario selectors, never deletion
+paths, across the process boundary. Preserve assertions that prepare
+or held removal refuses the mount, mounted bytes remain unchanged,
+the outside sentinel survives, and the workspace matches its prior
+snapshot after unmount. Setup, namespace, mount, assertion, and
+cleanup failures MUST fail the test; no facility-based skip is allowed.
+
+Add Linux-only `make test-filesystem`, backed by a focused runner.
+It MUST reject non-Linux execution and test the source checkout's
+`./internal/evidencecleanup` package with the `filesystem` tag and
+exact top-level test selection. Each invocation MUST attempt both
+modes in order: `CGO_ENABLED=1` with `-race`, then `CGO_ENABLED=0`
+without `-race`. Both MUST use `-count=1` and `-mod=vendor`. Preserve
+both exit statuses even if the first run fails; any failure MUST
+make the overall target fail.
+
+The runner MUST retain test and child output for both modes. Verify
+the expected top-level test and all 12 named leaf scenarios actually
+ran and passed in each mode, including each private child's expected
+test. Missing or skipped execution and zero-work children MUST NOT
+produce success. A generic `PASS` substring or package success is
+insufficient. Use the existing test tooling; a new test framework
+is not required.
+
+Retain logs and a manifest containing each command, mode, exit
+status, scenario result, source revision and dirty state, distro,
+Go version and relevant Go environment, kernel, architecture,
+SELinux state, and relevant namespace limits/availability. Record
+unreadable environment probes as such; do not infer availability
+from root identity. Capture only relevant values, not full process
+environments or secrets. Test output MUST survive failed runs.
+
+Add `plans/test-filesystem.fmf` with source-checkout execution of
+`make test-filesystem`, prerequisites `make`, `golang`, `gcc`, and
+`glibc-devel`, and retained test artifacts. It MUST NOT run the
+installed RPM as a substitute. Use distro Go with `GOTOOLCHAIN=local`:
+`go.mod` currently requires Go 1.26.11. The user confirms Fedora
+43/44 provide 1.26.11 and Fedora 45 provides 1.27.4; detect and record
+rawhide's version rather than assuming it. Record actual versions on
+every target and fail on incompatibility; do not lower `go.mod` or
+silently download a replacement toolchain.
+
+In `.packit.yaml`, add an independent `job: tests` with
+`trigger: pull_request`, `identifier: filesystem`, `skip_build: true`,
+and `tmt_plan: ^/plans/test-filesystem$`. Limit it to the existing
+Fedora 43, 44, 45, and rawhide x86_64 targets. It MUST run
+automatically, not require a comment or manual trigger. Preserve
+existing RPM build and smoke-test jobs, target sets, and CentOS
+Stream 9/10 configuration. Give test jobs distinct identifiers and
+set the existing smoke job's selector to
+`^/plans/test-RPM-provide-content$`. Verify each job selects exactly
+its intended plan, without duplicate filesystem execution on Fedora
+or any filesystem execution on CentOS.
+
+The official [Packit Testing Farm configuration][packit-tests]
+documents `identifier`, `tmt_plan`, and `skip_build`; it supports this
+separation without a new Copr build dependency. Do not alter global
+root logging, privilege policy, SELinux enforcement, namespace
+settings, or unrelated CI to manufacture a pass. A target lacking
+required facilities is a failed run requiring diagnosis.
+
+Implementation validation MUST include default-suite inclusion and
+exclusion checks, false-green checks, strict spec validation, FMF/TMT
+and Packit configuration validation, and unchanged RPM smoke-plan
+selection for Fedora and CentOS. Assess documentation impact on the
+existing testing guidance, AGENTS, README, and changelog during
+implementation, not by adding aspirational pages in this spec phase.
+
+External verification MUST retain actual native Testing Farm results
+for all four Fedora x86_64 targets, each with all 12 scenarios in
+both modes. Configuration validation or a submitted job is not a
+native pass. Failures and missing runs MUST remain failures or
+missing evidence. The maintainer requires these actual new checks
+before merge. Maintainers MUST verify that the checks run and retain
+their results through the existing review process; this work MUST
+NOT change GitHub settings or create issues, comments, or PRs.
+This requirement is separate from task 5.4's Linux/Darwin, amd64/arm64,
+and baseline-filesystem runtime matrix, which remains open.
+
+[packit-tests]: https://packit.dev/docs/configuration/upstream/tests
 
 ## Risks / Trade-offs
 

@@ -157,10 +157,10 @@ authorize committing, pushing, or starting implementation.
 
 ## 6. PR #991 accepted feedback: specification only
 
-These tasks track accepted items 2 (duration) and 3 (output). Item 1
-(mount tests, Testing Farm, and gates) remains HELD and MUST NOT be
-changed by this follow-up. Prior completion states, including 5.4,
-MUST remain intact. New tasks MUST stay unchecked in this spec phase.
+These historical tasks track accepted items 2 (duration) and 3
+(output). The later AUTHOR-ACCEPTED item 1 is tracked separately in
+section 10. Prior completion states, including 5.4, MUST remain
+intact. All new tasks MUST stay unchecked in this spec phase.
 
 - [x] 6.1 Review proposal, design, and requirements for strict `d/h/m`
   parsing, unit bounds, exact durations, one UTC capture, and the
@@ -230,8 +230,9 @@ semantics. Presentation MUST preserve underlying service failures.
 - [ ] 8.6 Run applicable existing CI-parity checks and spec validation
   for these fixes; record unavailable checks separately. Reassess
   documentation consistency and run the existing required review.
-  MUST NOT change mount tests, Testing Farm, task 5.4, workflows, or
-  quality gates as part of this feedback scope.
+  This duration/output task MUST NOT change mount tests, Testing Farm,
+  task 5.4, workflows, or quality gates. The separately approved
+  filesystem addition is tracked only in section 10.
 
 ## Workflow follow-up
 
@@ -252,9 +253,10 @@ FR-017, FR-018, and design decision 5b. Publish only these specification
 changes before implementation; do not publish local implementation
 commits with them. Source work requires the parent's next authorization.
 Preserve all prior task states. Task 5.4 remains uncertified, task 8.6
-remains open, and item 1 (mount tests, Testing Farm, and gates) stays
-HELD. This phase MUST NOT change source, tests, reference docs, native
-matrices, workflows, or quality gates.
+remains open. Item 1 was held for this path-byte follow-up; its later
+acceptance is tracked in section 10. This path-byte spec phase MUST
+NOT change source, tests, reference docs, native matrices, workflows,
+or quality gates.
 
 - [x] 9.1 Record the approved lossless path-byte contract, exhaustive
   path-field coverage, deterministic RFC 6901 pointer and standard
@@ -278,4 +280,72 @@ matrices, workflows, or quality gates.
   contract guidance and changelog; assess README/AGENTS impact. Run
   applicable CI-parity checks, strict OpenSpec validation, and required
   review, recording missing verification without changing task 5.4,
-  task 8.6, held item 1, native matrices, workflows, or quality gates.
+  task 8.6, native matrices, workflows, or quality gates. Item 1's
+  separately approved implementation belongs to section 10.
+
+## 10. PR #991 item 1: AUTHOR-ACCEPTED filesystem verification
+
+The user approved design decision 7a, superseding the former hold.
+The entire Linux removal test file is new against upstream main;
+its initial test placement does not weaken an established gate.
+Validate, commit, and publish this four-file specification amendment
+before implementing it. Preserve historical checkboxes; tasks 5.4,
+8.6, and 9.4 remain open and independent.
+
+### Specification publication prerequisite
+
+- [ ] 10.1 Validate this amendment with strict OpenSpec validation
+  and diff checks, then commit and publish only the four amended
+  spec artifacts before implementation. Integrate the published
+  amendment into the local branch without publishing implementation
+  commits.
+
+### Implementation after publication
+
+- [ ] 10.2 Move only the real nested-mount test, helper, and exclusive
+  declarations into the Linux `filesystem`-tagged file specified in
+  decision 7a. Keep unavailable-facility tests default. Preserve all
+  12 cases, private namespaces/propagation, safety assertions, and
+  fail-closed setup/cleanup; add no capability skips (FR-019).
+- [ ] 10.3 Add Linux-only `make test-filesystem` and its focused
+  runner: race/CGO=1 then CGO=0, vendored uncached execution, both
+  statuses, retained logs/manifest, and exact parent/child test and
+  12-scenario execution checks for each mode (FR-020).
+- [ ] 10.4 Verify the runner reports success only when all 12 real
+  scenarios and their private child tests actually run and pass in
+  both modes. Missing/skipped tests and zero-work children MUST NOT
+  pass. Verify both failure statuses are preserved and the second
+  mode runs after the first fails, using existing tooling (FR-020).
+- [ ] 10.5 Add the source-checkout filesystem TMT plan and independent
+  automatic Packit tests job, with the prerequisites, Fedora-only
+  x86_64 targets, identifiers, and exact selectors in decision 7a.
+  Preserve RPM builds and smoke checks on Fedora and CentOS 9/10;
+  explicitly select only the existing RPM plan there (FR-021).
+- [ ] 10.6 Update existing testing guidance for invocation, required
+  facilities, distro Go, retained evidence, and failure diagnosis.
+  Assess AGENTS, README, and changelog impact without unrelated
+  documentation or global logging/privilege changes (FR-020,
+  FR-021).
+
+### Implementation verification
+
+- [ ] 10.7 Verify default/tagged test membership, unchanged mount
+  assertions, false-green prevention, and CI parity.
+  Validate Packit and FMF/TMT configuration and prove exact plan
+  selection for all Fedora and CentOS jobs. Run strict OpenSpec
+  validation and required review; preserve all gates (FR-019 through
+  FR-021).
+
+### External native evidence and maintainer verification
+
+- [ ] 10.8 Retain actual native Testing Farm runs for Fedora 43, 44,
+  45, and rawhide x86_64. On each, prove all 12 scenarios passed in
+  both modes, retaining logs, statuses, revision/dirty state, actual
+  distro Go, kernel/architecture, SELinux, and namespace context.
+  Record failures/missing runs honestly; configuration checks alone
+  cannot complete this task or task 5.4 (FR-020, FR-021).
+- [ ] 10.9 Have maintainers verify the actual new checks and retained
+  four-target evidence before merge through the existing review
+  process. No GitHub settings changes, issues, comments, or PR
+  creation are part of this work. Do not mark tasks 5.4, 8.6, or 9.4
+  complete from this narrower evidence (FR-021).
