@@ -58,7 +58,7 @@ tests, create the runner on the engine's host machine, then bind-mount it
 using section 4. This section creates a file; it does not run the suites.
 
 Run all shell examples in **Bash**, from the root of this checkout.
-On macOS, enter `bash` first if your terminal uses zsh. Go 1.26.10,
+On macOS, enter `bash` first if your terminal uses zsh. Go 1.26.11,
 a C compiler, and the platform's C development libraries are required
 where the tests execute for the race detector. The container recipe
 installs these inside the image; its host only needs the container
@@ -102,7 +102,7 @@ set -euo pipefail
 test -d "$TEST_ROOT"
 test -w "$TEST_ROOT"
 test -f go.mod
-export GOTOOLCHAIN=go1.26.10
+export GOTOOLCHAIN=go1.26.11
 export TMPDIR="$TEST_ROOT"
 RUN_DIR="${RUN_DIR:-$(mktemp -d /tmp/complyctl-native-results.XXXXXX)}"
 export RUN_DIR
@@ -245,13 +245,13 @@ checkout root. For the remaining Linux amd64 result, use the x86_64 PC
 or a native amd64 VM. Do not paste these commands into the Mac-native
 test section or an unconfigured nested devcontainer.
 
-The official `docker.io/library/golang:1.26.10-bookworm` image has Linux
+The official `docker.io/library/golang:1.26.11-bookworm` image has Linux
 amd64 and arm64 variants. The following local derivative adds filesystem
 tools and a normal test user. It does not modify this repository.
-Image availability was checked; the container procedures below have
-not been executed in the current devcontainer because it has neither
-Docker nor Podman installed. Keep results from your actual run rather
-than treating these instructions as a completed matrix entry.
+Verify image availability with the pull command below. The container
+procedures have not been executed in the current devcontainer because it
+has neither Docker nor Podman installed. Keep results from your actual
+run rather than treating these instructions as a completed matrix entry.
 
 Run the engine commands from the machine that owns the checkout and
 can bind-mount it. With Docker Desktop/Podman Machine, that normally
@@ -264,7 +264,7 @@ export ENGINE=docker
 # For Podman instead: export ENGINE=podman
 "$ENGINE" info
 # Explicitly download the base image for the engine's native architecture.
-"$ENGINE" pull docker.io/library/golang:1.26.10-bookworm
+"$ENGINE" pull docker.io/library/golang:1.26.11-bookworm
 REPO="$(pwd -P)"
 export REPO
 test -f "$REPO/go.mod"
@@ -275,12 +275,12 @@ install -m 0644 /tmp/complyctl-native-tests.sh "$CONTAINER_FILES/native-tests.sh
 export IMAGE_CONTEXT="$CONTAINER_FILES"
 
 cat > "$IMAGE_CONTEXT/Dockerfile" <<'DOCKERFILE'
-FROM docker.io/library/golang:1.26.10-bookworm
+FROM docker.io/library/golang:1.26.11-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
     e2fsprogs xfsprogs btrfs-progs util-linux gcc libc6-dev git \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 1000 --create-home --shell /bin/bash runner
-ENV GOTOOLCHAIN=go1.26.10
+ENV GOTOOLCHAIN=go1.26.11
 ENV HOME=/home/runner
 ENV GOCACHE=/home/runner/.cache/go-build
 ENV GOMODCACHE=/home/runner/go/pkg/mod
@@ -288,7 +288,7 @@ ENV GOTELEMETRY=off
 WORKDIR /src
 DOCKERFILE
 
-"$ENGINE" build -t complyctl-native-test:go1.26.10 "$IMAGE_CONTEXT"
+"$ENGINE" build -t complyctl-native-test:go1.26.11 "$IMAGE_CONTEXT"
 CONTAINER_RESULTS="$(mktemp -d "$HOME/complyctl-container-results.XXXXXX")"
 export CONTAINER_RESULTS
 # This fresh scratch directory must be writable by container UID 1000.
@@ -301,7 +301,7 @@ if "$ENGINE" run --rm --privileged \
     --mount "type=bind,src=$CONTAINER_RESULTS,dst=/results" \
     --tmpfs /testfs:rw,exec,size=2g,mode=1777 \
     -e TEST_ROOT=/testfs -e RUN_DIR=/results/tmpfs \
-    complyctl-native-test:go1.26.10 \
+    complyctl-native-test:go1.26.11 \
     bash -c 'git config --global --add safe.directory /src; bash /run-native-tests.sh'
 then
     printf 'Container tmpfs tests completed.\n'
@@ -412,7 +412,7 @@ set -o pipefail
     --mount "type=bind,src=$CONTAINER_FILES/native-tests.sh,dst=/run-native-tests.sh,readonly" \
     --mount "type=bind,src=$CONTAINER_FILES/filesystem-matrix.sh,dst=/run-matrix.sh,readonly" \
     --mount "type=bind,src=$CONTAINER_RESULTS,dst=/results" \
-    complyctl-native-test:go1.26.10 \
+    complyctl-native-test:go1.26.11 \
     bash -c 'runuser -u runner -- git config --global --add safe.directory /src; bash /run-matrix.sh' \
     2>&1 | tee "$CONTAINER_RESULTS/filesystem-matrix.log"
 ); then
@@ -455,7 +455,7 @@ Keep the following with each result directory:
 
 - Physical host/VM architecture and whether CPU emulation was enabled.
 - Container engine, image ID, and Linux VM/kernel details when applicable.
-  Record `docker image inspect complyctl-native-test:go1.26.10` or the
+  Record `docker image inspect complyctl-native-test:go1.26.11` or the
   equivalent `podman image inspect` output.
 - `environment.log`, four `*-race.log` files, and the CGO-disabled
   cleanup log. Keep build logs too, particularly on failure.

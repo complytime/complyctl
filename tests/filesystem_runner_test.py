@@ -19,6 +19,23 @@ runner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(runner)
 
 
+def run_script(system: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Select the fixture platform inside the child, independent of the real host."""
+    bootstrap = (
+        "import runpy, sys\n"
+        "from unittest.mock import patch\n"
+        "with patch('platform.system', return_value=sys.argv[2]):\n"
+        "    runpy.run_path(sys.argv[1], run_name='__main__')\n"
+    )
+    return subprocess.run(
+        [sys.executable, "-c", bootstrap, str(SCRIPT), system],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def successful_events() -> list[dict]:
     """Model the Go JSON wire format including leaf-owned child transcripts."""
 
@@ -188,16 +205,11 @@ class InvocationTests(unittest.TestCase):
                 GOFLAGS="-run=Nothing",
                 COMPLYCTL_TEST_REMOVAL_MOUNT_HELPER="1",
             )
-            result = subprocess.run(
-                [sys.executable, str(SCRIPT)],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            result = run_script("Linux", env)
             manifests = list(root.glob("filesystem-*/manifest.json"))
             self.assertEqual(len(manifests), 1, result.stderr)
             manifest = json.loads(manifests[0].read_text())
+            self.assertEqual(manifest["host"], "Linux")
             self.assertEqual(
                 [mode["exit_status"] for mode in manifest["modes"]], list(statuses)
             )
@@ -228,6 +240,14 @@ class InvocationTests(unittest.TestCase):
     def test_success_requires_both_modes(self) -> None:
         self.assertTrue(self.invoke((0, 0))["passed"])
 
+    def test_linux_fixtures_are_independent_of_parent_platform(self) -> None:
+        for host in ("Darwin", "Linux"):
+            with (
+                self.subTest(host=host),
+                patch.object(runner.platform, "system", return_value=host),
+            ):
+                self.assertTrue(self.invoke((0, 0))["passed"])
+
     def test_both_statuses_retained_after_first_mode_failure(self) -> None:
         for statuses in ((9, 0), (0, 7), (9, 7)):
             with self.subTest(statuses=statuses):
@@ -241,14 +261,16 @@ class InvocationTests(unittest.TestCase):
 
     def test_non_linux_fails_with_retained_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            with (
-                patch.dict(os.environ, FILESYSTEM_ARTIFACTS=directory),
-                patch.object(runner.platform, "system", return_value="Darwin"),
-            ):
-                self.assertEqual(runner.main(), 1)
+            result = run_script(
+                "Darwin", dict(os.environ, FILESYSTEM_ARTIFACTS=directory)
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("requires Linux", result.stderr)
             manifest = json.loads(
                 next(Path(directory).glob("*/manifest.json")).read_text()
             )
+            self.assertEqual(manifest["host"], "Darwin")
+            self.assertFalse(manifest["passed"])
             self.assertIn("requires Linux", manifest["error"])
             self.assertEqual(manifest["modes"], [])
 
