@@ -368,7 +368,7 @@ before implementing it. Preserve historical checkboxes; tasks 5.4,
 
 ### Implementation verification
 
-- [ ] 10.7 Verify default/tagged test membership, unchanged mount
+- [x] 10.7 Verify default/tagged test membership, unchanged mount
   assertions, false-green prevention, and CI parity.
   Validate Packit and FMF/TMT configuration and prove exact plan
   selection for all Fedora and CentOS jobs. Run strict OpenSpec
@@ -377,7 +377,7 @@ before implementing it. Preserve historical checkboxes; tasks 5.4,
 
 ### External native evidence and maintainer verification
 
-- [ ] 10.8 Retain actual native Testing Farm runs for Fedora 43, 44,
+- [x] 10.8 Retain actual native Testing Farm runs for Fedora 43, 44,
   45, and rawhide x86_64. On each, prove all 12 scenarios passed in
   both modes, retaining logs, statuses, revision/dirty state, actual
   distro Go, kernel/architecture, SELinux, and namespace context.
@@ -447,3 +447,45 @@ Local implementation verification (2026-12-01, uncommitted):
   evidence and maintainer verification. Tasks 5.4, 8.6, and 9.4
   remain open and independent. User-owned untracked docs/logs were
   not edited. No commits, pushes, or GitHub writes were performed.
+
+Native evidence verification (2026-12-02, supersedes the pending
+10.7/10.8 status above):
+
+- Task 10.7's local checks and complete cumulative council review
+  finished at `b8d6c80f34f9ce585f31b00a0769b0ed91a5b427`.
+  Six reviewers succeeded, none failed: APPROVE WITH ADVISORIES,
+  canonical review-verdict 2.0.0 ESCALATED. The two MEDIUM findings
+  remain open; no fresh review of later bookkeeping is claimed.
+- Task 10.8 is verified from actual [Fedora 43][tf43],
+  [Fedora 44][tf44], [Fedora 45][tf45], and [rawhide][tfrawhide]
+  artifacts at that pushed revision. All used Linux x86_64,
+  SELinux Enforcing, `GOTOOLCHAIN=local`, and a passing namespace
+  probe. Fedora 43/44 used Go `1.26.11-X:nodwarf5`; Fedora
+  45/rawhide used `1.27.4-X:nodwarf5`, not Go 1.26.11. Rawhide's
+  OS release identifies Fedora 46 prerelease.
+- Each target passed the parent and all 12 scenarios with real
+  child transcripts, first race/CGO=1, then CGO=0. All eight full
+  JSONL logs and 96 child transcripts passed independent checks
+  rejecting skips, failures, cache hits, and zero-work output.
+  Manifests retain commands, statuses, Go/kernel/namespace context,
+  and dirty state; source receipts retain URLs, sizes, and SHA-256.
+- Each native manifest reports no tracked changes and exactly
+  three untracked TMT environment/inner-wrapper/outer-wrapper
+  files. The full worktrees were NOT clean; their generated-file
+  contents were not inspected. This evidence pins the code
+  revision above, not the later docs-only bookkeeping commit.
+- Task 10.9 remains OPEN for human maintainer verification of
+  the actual checks and retained evidence. The actual PR base is
+  `opsx/evidence-cleanup`; its effective branch-rules response was
+  HTTP 200 with `[]`, while classic protection returned HTTP 403.
+  Required-check enforcement cannot be certified from this access.
+  No settings were changed and no all-CI-pass claim is made.
+- Tasks 5.4, 8.6, and 9.4 remain open. This narrower filesystem
+  evidence does not complete the broader native matrix, including
+  Intel macOS/APFS, or waive the website tracking gap. Existing
+  README/AGENTS/changelog need no update for this task record.
+
+[tf43]: https://artifacts.dev.testing-farm.io/c5099f53-993f-4147-99e6-44fd5f3b0ac1/work-test-filesystem1ua28zkh/plans/test-filesystem/data/filesystem/filesystem-atb04rgt/
+[tf44]: https://artifacts.dev.testing-farm.io/3254f3c5-93b0-47c3-b3cd-9ace3542490d/work-test-filesystemp5owlqno/plans/test-filesystem/data/filesystem/filesystem-od5nij3t/
+[tf45]: https://artifacts.dev.testing-farm.io/5a06f5a6-7a82-4f7c-8f05-5d450212a767/work-test-filesystemzv_8v5og/plans/test-filesystem/data/filesystem/filesystem-_y2w_zlr/
+[tfrawhide]: https://artifacts.dev.testing-farm.io/222ae4ba-c1f1-422e-be48-8da742dd2b10/work-test-filesystemoe47rk9s/plans/test-filesystem/data/filesystem/filesystem-qfdudzge/
