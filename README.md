@@ -6,7 +6,7 @@
 
 A lightweight compliance runtime that pulls [Gemara](https://gemara.openssf.org/) policies from an OCI registry and executes scans via providers, producing compliance reports in multiple formats (EvaluationLog, OSCAL, SARIF, Markdown).
 
-Providers are standalone executables that integrate complyctl with policy engines such as OpenSCAP, Ampel, and OPA. They are distributed separately (e.g., via the [complytime-providers](https://github.com/complytime/complytime-providers) package) and discovered automatically by naming convention (`complyctl-provider-*`). Run `complyctl providers` to list discovered providers on your system.
+Providers are standalone executables that integrate complyctl with policy engines such as OpenSCAP, Ampel, and OPA. They are distributed separately (e.g., via the [complytime-providers](https://github.com/complytime/complytime-providers) packages) and discovered automatically by naming convention (`complyctl-provider-*`). Run `complyctl providers` to list discovered providers on your system.
 
 ## Architecture
 
