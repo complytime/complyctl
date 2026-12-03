@@ -1,9 +1,10 @@
 # Tasks
 
-Implementation MUST NOT begin until the user has reviewed these
-artifacts and the specification has been committed and published as
-required by repository policy. Creating this checklist does not
-authorize committing, pushing, or starting implementation.
+Implementation MUST NOT begin until these artifacts have been
+reviewed, strictly validated, committed, and published as required by
+repository policy. Implementation push requires separate confirmation
+after the required council review. Historical statuses MUST remain
+unchanged.
 
 ## 1. Workspace coordination and interrupted activity
 
@@ -288,9 +289,9 @@ Final verification recorded for items 7 and 8.1–8.5 (2026-11-30):
 ## 9. Lossless JSON path bytes: approved specification follow-up
 
 The user approved the additive version 1 `path_bytes` contract in
-FR-017, FR-018, and design decision 5b. Publish only these specification
-changes before implementation; do not publish local implementation
-commits with them. Source work requires the parent's next authorization.
+FR-017, FR-018, and design decision 5b. These specification changes
+MUST be committed and published before implementation, separately
+from implementation commits.
 Preserve all prior task states. Task 5.4 remains uncertified, task 8.6
 remains open. Item 1 was held for this path-byte follow-up; its later
 acceptance is tracked in section 10. This path-byte spec phase MUST
@@ -482,10 +483,107 @@ Native evidence verification (2026-12-02, supersedes the pending
   No settings were changed and no all-CI-pass claim is made.
 - Tasks 5.4, 8.6, and 9.4 remain open. This narrower filesystem
   evidence does not complete the broader native matrix, including
-  Intel macOS/APFS, or waive the website tracking gap. Existing
+  Intel macOS/APFS. Website follow-up is tracked by existing #987;
+  no missing-issue claim remains. Existing
   README/AGENTS/changelog need no update for this task record.
 
 [tf43]: https://artifacts.dev.testing-farm.io/c5099f53-993f-4147-99e6-44fd5f3b0ac1/work-test-filesystem1ua28zkh/plans/test-filesystem/data/filesystem/filesystem-atb04rgt/
 [tf44]: https://artifacts.dev.testing-farm.io/3254f3c5-93b0-47c3-b3cd-9ace3542490d/work-test-filesystemp5owlqno/plans/test-filesystem/data/filesystem/filesystem-od5nij3t/
 [tf45]: https://artifacts.dev.testing-farm.io/5a06f5a6-7a82-4f7c-8f05-5d450212a767/work-test-filesystemzv_8v5og/plans/test-filesystem/data/filesystem/filesystem-_y2w_zlr/
 [tfrawhide]: https://artifacts.dev.testing-farm.io/222ae4ba-c1f1-422e-be48-8da742dd2b10/work-test-filesystemoe47rk9s/plans/test-filesystem/data/filesystem/filesystem-qfdudzge/
+
+## 11. Confirmed clean output and zero-evaluation publications
+
+Task 11.1 MUST finish before source tasks begin. Tasks 5.4, 8.6,
+9.4, and 10.9 MUST NOT be completed by this follow-up.
+Website tracking already exists as #987; blog #988 and SARIF #992
+remain separate. Do not create issues or request new native machines.
+
+- [x] 11.1 Review this revised four-file amendment.
+  Retain accepted output and additive `metadata` kind decisions;
+  remove allocation accounting and scan-concurrency changes. Validate
+  strictly and check the diff. Commit and publish only specification
+  artifacts before implementation, separately from source commits.
+- [ ] 11.2 After 11.1, centralize the
+  no-age decision in typed preflight. Deduplicate codes/path identities
+  without English parsing; retain all distinct blockers (FR-023).
+- [ ] 11.3 Bound incomplete-inventory observations to one global error
+  plus local typed references. Select JSON before rendering any text.
+  Test many observed entries plus one large error with linear output
+  growth, all path causes, null totals, and no mutation (FR-023).
+- [ ] 11.4 Implement concise `[FAIL]` grouping and meaningful verbose
+  detail with each actionable path/cause/recovery once. Label retained
+  as including blocked, failures as overlapping, and counts as report
+  files/evaluation directories; preserve partial order (FR-022).
+- [ ] 11.5 Add the successful-output-only clean error marker and narrow
+  actual `main.go` handling for both duplicate sinks. Verify raw
+  causes via `errors.Is/As`, nonzero exits, early unrendered errors,
+  writer failures/stderr fallback, and unchanged unrelated commands.
+  Exercise the built binary's real entrypoint, not a Cobra-only fake
+  attributed to main (FR-018, FR-022).
+- [ ] 11.6 Implement pure publication types/validation and narrow
+  persistence capabilities on existing workspacecoord access. Reuse
+  activity ID/start via a typed accessor, without recapturing time or
+  generating another ID. Preserve shared scan/generation access and
+  startup preconditions. Use barriers to prove ordinary concurrent
+  scans remain allowed and cleanup stays excluded through completed
+  report/manifest publication, provider shutdown and activity
+  completion. No allocation census/diff or provider ownership ledger
+  is permitted (FR-025, FR-026).
+- [ ] 11.7 Collect report paths directly from all writer returns;
+  refuse clobbering existing outputs. Keep secondary-format warnings,
+  remaining attempts and exits unchanged. Collect only successfully
+  closed reports, validate/hash bytes, then commit metadata last after
+  shutdown for that nonempty proven set. Test unclaimed partial files,
+  crash barriers, temporary files, collisions, short writes,
+  sync/close/commit failures, provider operational-error publication,
+  and unchanged OSCAL rejection/warning behavior. Metadata MUST NOT
+  bypass malformed unclaimed report inventory or claim all requested
+  formats succeeded. Preserve mandatory report errors as errors.
+  Assert a secondary-warning-only failure leaves an otherwise
+  successful evaluated scan's exit zero; do not use a zero-evaluation
+  operational error to mask this exit regression.
+  Do not add provider/Gemara fields or dependencies (FR-026).
+- [ ] 11.8 Integrate manifest inventory and proven-report-set grouping.
+  Implement only the strict zero-evaluation scan-start age exception.
+  Verify equal/future/newer/expired starts, report-reference-linked
+  unit ages, independent newer/old orphan groups, metadata-free legacy
+  refusal, and unchanged nonzero age/reference cases. Zero resolved
+  paths MUST NOT imply zero evaluations. Verify manifest-bound strict
+  zero-report groups with no evaluation directories can qualify.
+  Valid manifests MUST NOT bypass assessments/evidence with bad
+  mappings, missing files, malformed evidence or unsupported SARIF
+  (FR-024, FR-025).
+- [ ] 11.9 Test bounds, missing/unknown/duplicate/case-fold keys,
+  nulls, trailing data, overlap/conflicts, stale hashes, missing bound
+  reports, invalid/control/byte paths, aliases, symlinks,
+  hardlinks and native mount/identity changes. Verify bounded local
+  refusal versus unknown-scope global refusal in preview and run.
+  Preserve legacy valid path-byte behavior (FR-025, FR-027).
+- [ ] 11.10 Add explicit metadata outcome/removal support, excluded
+  from existing totals, with evidence/report/manifest ordering.
+  Replace the non-report-to-evaluation totals fallback with explicit
+  kind dispatch; assert metadata enters no artifact count.
+  Inject failure at each category, including metadata-only failure;
+  assert exact ordered progress, nonzero, retained metadata, no
+  rollback/retry, and independent group execution. Assert JSON keys,
+  nulls, kind and path-byte pointers independently (FR-017, FR-027).
+- [ ] 11.11 Reproduce the user's two failed zero-evaluation JSON and
+  Markdown files alongside successful reports and orphan units. Test
+  concise/verbose and real binary stdout/stderr single ownership.
+  Exercise actual scan publication with an unchanged test provider's
+  operational failure, then manifest preview/expiry. Snapshot dry-run
+  default/verbose/JSON/debug bytes; retain all safety controls and
+  supported nonzero-report regressions (FR-022 through FR-027).
+- [ ] 11.12 Update existing evidence guidance, CLI/man reference and
+  changelog during implementation; assess README and AGENTS impact.
+  Document metadata schema/category, encoding, legacy retention,
+  hash trust limit, and partial metadata failure. Run applicable
+  CI-derived build/unit/lint/vet/E2E/integration/schema/evidence checks
+  and strict validation. Record unavailable checks honestly; no native
+  certification or gate/CI/agent changes are authorized here.
+- [ ] 11.13 Run the exact required `/uf.review-council` after scoped
+  source commits and resolve blocking findings. Obtain separate user
+  confirmation before pushing implementation. Leave prior native
+  tasks and maintainer verification open; do not treat this follow-up
+  as website/blog/SARIF delivery.

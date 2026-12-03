@@ -22,7 +22,9 @@ Epic: <https://redhat.atlassian.net/browse/GRCAUTO-283>.
 - Include existing accumulated evaluations and reports when ownership
   and relationships can be established safely, without migration or
   a new provider marker. Preserve ambiguous groups with a reason.
-- Measure age from the directory's UTC collection-start timestamp.
+- Measure evaluation age from its UTC collection-start timestamp.
+  Only strictly parsed zero-evaluation first-party reports MAY use
+  a validated publication manifest's captured UTC scan start instead.
   Accept a strict positive integer with one lowercase `d`, `h`, or `m`.
   Days remain exact 24-hour periods; preserve entries at the cutoff
   or newer, using one captured UTC time per invocation.
@@ -88,9 +90,49 @@ Retain actual native evidence for all four Fedora targets before
 merge. This does not complete task 5.4's broader native platform and
 filesystem matrix.
 
-This amendment MUST NOT change eligibility, grouping, deletion,
-coordination, or CLI exit semantics. These specification updates MUST
-be validated, committed, and published before implementation.
+The duration/output and filesystem amendments above MUST NOT change
+eligibility, grouping, deletion, coordination, or CLI exit semantics.
+The following confirmed follow-up narrowly extends that earlier scope.
+
+### Confirmed clean-output and zero-evaluation follow-up
+
+This approved amendment MUST be reviewed, strictly validated,
+committed, and published before implementation. Source changes MUST
+pass the required review council; implementation push requires
+separate confirmation. No GitHub writes are included.
+
+- Make default text genuinely concise: grouped `[FAIL]` diagnostics,
+  each actionable path and distinct cause once, unique report-file
+  and evaluation-directory totals, and explicit retained/blocked
+  overlap. Verbose adds membership and progress, not repeated errors.
+- Fix duplicate service reasons and repeated global discovery errors.
+  Keep JSON version 1 semantics, nulls, and exact partial progress.
+- Give successfully emitted cleanup diagnostics one process-level
+  owner; preserve raw causes, writer failures, and nonzero exits.
+- Publish versioned first-party metadata outside Gemara, under
+  `.complytime/coordination/report-publications/`. Bind only the
+  operation's successfully closed, explicitly returned report paths
+  and hashes to its activity ID and single captured UTC start.
+  Metadata asserts report publication, not provider-file ownership.
+- Commit the manifest last for that successful report set while
+  existing shared scan access remains held through provider shutdown,
+  report/manifest publication, and activity completion. Preserve
+  concurrent scans and existing secondary-format warning/exit policy.
+  Failed secondary outputs remain unclaimed and subject to ordinary
+  fail-closed inventory checks; metadata cannot hide partial files.
+- Admit only validated zero-evaluation reports to scan-start aging.
+  Preserve all nonzero-evaluation age and reference checks, legacy
+  fail-closed behavior, SARIF refusal, and confinement safeguards.
+  Remove auxiliary metadata only after all group evidence/reports.
+- Keep evaluation relationships content-derived exactly as before.
+  Unreferenced recognized units remain independent under existing
+  inventory/collection-start rules. Do not infer operation ownership
+  by directory differences, census, filenames, or modification times.
+
+Design decision 8 and FR-022 through FR-027 define this follow-up.
+Website issue #987 already exists; no missing-issue claim or new issue
+is needed. Blog #988 and SARIF #992 remain separate work. Historical
+native verification tasks and all quality gates remain unchanged.
 
 Automatic cleanup, persistent retention settings, CLI-log expiry,
 external or renamed report-copy discovery, archival, compression,

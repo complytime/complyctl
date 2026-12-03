@@ -90,7 +90,7 @@ package. A common service owns policy and results, with build-tagged
 Linux and Darwin backends owning locking and filesystem primitives.
 Do not assume `os.Root` alone rejects symlinks or mount crossings.
 
-### 2. Build complete groups before applying collection-start age
+### 2. Build complete groups before applying age
 
 Accept only `[1-9][0-9]*[dhm]`: one positive decimal integer and one
 lowercase unit. Reject leading zeroes, fractions, signs, compounds,
@@ -133,7 +133,9 @@ Inventory reports before selecting any evaluation for deletion:
 
 Use report content and typed format adapters for these relationships;
 do not parse a rendered summary table as an ownership index. Existing
-data must work without a new manifest or a provider change. An
+data with provable evaluation ages must work without a new manifest
+or a provider change. Decision 8 adds only first-party publication
+bindings and the zero-evaluation age exception. An
 unprovable relationship is an explicit retained/blocked result, not
 permission to guess. Parse reports as untrusted local input, using
 bounded reads and existing YAML/JSON libraries.
@@ -167,7 +169,8 @@ age. Every evaluation in a group must have a valid collection-start
 timestamp strictly before the cutoff. One newer, future, or malformed
 timestamp keeps the entire group. Reports follow their connected
 evaluation ages rather than a separately inferred filename age. A
-report with no establishable evaluation age is retained.
+report with no establishable evaluation age is retained unless its
+strictly parsed zero-evaluation content satisfies decision 8.
 
 Incomplete or unreferenced evaluations can form standalone groups only
 after the complete managed inventory proves no report references them.
@@ -325,7 +328,8 @@ Concise execution example for a single too-new evaluation and report:
 ```text
 Workspace: /home/analyst/workspace
 Nothing to clean: no report/evaluation groups qualify for deletion.
-Kept: 1 report and 1 evaluation (evaluation newer than the 30-day cutoff).
+Retained (includes blocked): 1 report file, 1 evaluation directory.
+Reason: evaluation newer than the 30-day cutoff.
 ```
 
 The displayed reason MUST distinguish newer, equal-cutoff, and future
@@ -374,7 +378,8 @@ and failure, with UTC timestamps serialized as RFC 3339 strings:
 - `path_bytes`: always an object, `{}` when empty, carrying lossless
   path metadata under decision 5b; this is additive in version 1.
 
-Members MUST have `path`, `kind` (`report` or `evaluation`), `status`,
+Members MUST have `path`, `kind` (`report`, `evaluation`, or
+`metadata` under decision 8), `status`,
 `reasons`, `removed_paths`, and `error`. Group/member errors MUST use
 the top-level error shape, or null when no error applies.
 Group/member status values MUST be
@@ -501,10 +506,10 @@ or absence, exact pointer targets, standard base64, repeated/nested
 paths, unchanged valid UTF-8 strings, early-error nulls, and distinct
 invalid UTF-8 paths removed before an injected later failure. Metadata
 MUST preserve original bytes and exact partial-removal order without
-claiming failed removals succeeded. No eligibility, grouping, safety,
-deletion, coordination, exit, or native-verification gate changes are
-authorized. This specification MUST be published before implementation;
-source work still requires the parent's next authorization.
+claiming failed removals succeeded. This path-byte addition MUST NOT
+change eligibility, grouping, safety, deletion, coordination, exit,
+or native-verification gates. This specification MUST be reviewed,
+validated, committed, and published before implementation.
 
 ### 6. Confine removal and revalidate candidate identity
 
@@ -725,6 +730,286 @@ and baseline-filesystem runtime matrix, which remains open.
 
 [packit-tests]: https://packit.dev/docs/configuration/upstream/tests
 
+### 8. Proven report bindings and single-owner diagnostics
+
+This confirmed follow-up addresses the user's two failed scan reports
+(JSON and Markdown), successful reports, and orphan evaluations. It
+supersedes only the earlier evaluation-only eligibility restriction
+for strict zero-evaluation reports and repetitive presentation.
+Shared scan locking, startup preconditions, provider-file ownership,
+secondary-format exit behavior, native obligations, safety gates,
+and historical task states remain unchanged.
+
+#### Source findings and bounded integration
+
+`resolveReportEvidence` appends the no-age reason, and `preflightGroup`
+adds it again. Preflight MUST be the sole age-decision authority,
+using typed reason codes and path identity, not English comparisons.
+Use typed check identity plus exact affected paths to distinguish
+independent checks with the same broad code. Do not collapse distinct
+causes merely because both are `discovery_failure` for the same file.
+`observeInventory` copies a global failure into each group/member;
+`writeOutcome` eagerly builds text even for JSON. Both MUST change
+within this deduplication work. The separate unsupported-filesystem
+scaling-fixture advisory remains open unless a meaningful regression
+test requires its repair; no general fixture refactor is authorized.
+
+`main.go` logs then prints returned errors. Clean's renderer MUST mark
+an error already reported only after the selected output fully writes.
+A clean-scoped wrapper/query MUST retain `Unwrap` and `errors.Is/As`.
+The entrypoint MUST skip both duplicate sinks only for that marker,
+while still exiting nonzero. Unrendered errors, encoding failures,
+short writes, and failed writers MUST NOT gain that marker. Available
+progress/recovery MUST fall back to writable stderr without retries.
+Other commands MUST retain their current behavior. Cobra suppression
+alone cannot fix this entrypoint defect.
+
+Default text MUST use stable `[FAIL]` grouped actionable diagnostics,
+not recursive error-graph dumps. Each affected full path MUST appear
+once in the diagnostic listing, with concise distinct causes and
+recovery once. Assign stable local member/reason labels when several
+causes need the same path. Group labels MUST NOT repeat a path-derived
+group ID as another failure. Escape controls in all untrusted text.
+Workspace and preview notice remain visible. Routine age retention
+MUST have no path listing or warning label. Count report files and
+evaluation directories, never guessed scans or filename groups.
+
+Text MUST label retained totals as including blocked members; failure
+counts are overlapping diagnostics, not another disjoint outcome.
+Partially removed members MUST NOT count as wholly retained/deleted.
+Verbose MUST add ordered complete membership, cutoff/capture times,
+exclusions, exact removal progress, and distinct reasons/recovery at
+one owning level. It MUST NOT repeat group/member/top-level failures.
+Where membership and progress refer to the same path, local labels
+MAY avoid restating it. Default failures MUST preserve actionable
+paths and exact partial-removal order even when this needs more lines.
+
+Keep one complete global discovery error at envelope `error` only.
+Group/member `error` MUST be null for that shared failure unless a
+distinct local failure exists. Their bounded typed reasons MUST use
+`discovery_failure`, message `inventory incomplete; see /error`, and
+only their own affected paths. This references the existing envelope
+without a new wire reference field. Preserve all individual causes
+and paths in the global error and raw Go error chain. JSON MUST NOT
+render text first. Observation and encoding space MUST be linear in
+inventory size plus distinct error detail, not their product.
+
+#### Metadata location and exact version 1 schema
+
+Use `internal/reportpublication/` for pure shared types and validation.
+Keep filesystem persistence in narrow `workspacecoord.Access`
+capabilities, reusing its rooted coordination handles and identity
+checks rather than building a second confinement implementation.
+Cleanup retains its existing native mount/preflight/removal guards.
+No package cycle or general filesystem framework is needed.
+Persist one manifest per existing `withProviderOperation` scan interval
+at `.complytime/coordination/report-publications/<scan_id>.json`.
+One CLI invocation scanning several policies currently creates several
+such intervals; do not mislabel their count as a scan summary.
+Reuse the activity's random ID and single UTC `StartedAt` through a
+narrow typed accessor, retaining them on `providerOperation`. Do not
+parse `Activity.Path` or recapture scan time. The manifest is durable
+publication metadata, NOT an activity record. `CompleteNormal` MUST
+remove only the activity record, never the publication manifest.
+
+This location separates metadata from Gemara/CUE report discovery.
+Existing rooted coordination directory creation can be reused, but
+there is no existing publication capability API to reuse instead.
+Putting JSON under `.complytime/scan/` would currently classify it as
+an unknown managed report. Do not add Gemara extensions or repurpose
+`Metadata.Date`; it is not a typed scan-start field.
+
+All keys below are required, exact-case, and non-null:
+
+- `schema_version`: integer `1`, independent of cleanup's version.
+- `scan_id`: the activity's 32 lowercase hex random identifier;
+  the basename MUST match it exactly, with `.json` suffix.
+- `started_at`: nonzero UTC RFC 3339 timestamp with `Z`, preserving
+  captured fractional precision; this is scan start, not publish time.
+- `reports`: nonempty ordered array of objects, each containing only
+  `path`, `format`, and `sha256`.
+- Report `path`: exact workspace-relative slash path returned by the
+  writer, beneath `.complytime/scan/`, with recognized managed name.
+- Report `format`: `evaluation-log-json`, `evaluation-log-yaml`,
+  `markdown`, `oscal`, or `sarif`; adapter/name/content MUST agree.
+- Report `sha256`: exactly 64 lowercase hex characters for the entire
+  closed file's bytes, without an algorithm prefix.
+
+Reports retain actual successful publication order. There is no
+evaluation-unit field or assertion that no provider files were created.
+No policy/target filename inference, PID, environment, provider error
+prose, or secret belongs in metadata.
+SHA-256 detects changed bytes; it is NOT cryptographic authentication
+against a malicious workspace owner able to replace both files.
+
+#### Capture successful reports and publish last
+
+Keep existing shared scan/generation access and cleanup's exclusive
+access, with no new unresolved-activity startup precondition. Ordinary
+same-workspace scans MUST remain able to overlap. Hold existing scan
+protection through report and manifest publication, confirmed provider
+shutdown, and activity completion. Cleanup cannot enter during that
+interval. Platforms without workspace coordination retain existing
+scan behavior without cleanup-authorizing publication metadata.
+Random per-operation IDs and atomic no-clobber publication separate
+concurrent report sets without serializing scans. Do not perform a
+directory census/diff or claim provider allocation ownership.
+
+Pass one publication collector through report orchestration. Existing
+formatters return paths; narrow CLI wrappers MUST retain those paths
+instead of discarding them. Collect every successfully closed output
+across targets before committing ONE manifest for that actual report
+set, not the set of requested formats or targets. Include only exact
+successful writer returns; failed or partial outputs MUST NOT be
+listed. Every listed output MUST close successfully, validate its
+serialization, and hash through a pinned no-follow descriptor.
+Publication serialization validation is not cleanup eligibility:
+SARIF can publish successfully while its cleanup adapter still refuses.
+Report creation MUST refuse existing destinations rather than truncate
+an earlier publication, including same-second/concurrent collisions.
+Use a narrow no-clobber writer seam, not a formatter architecture
+rewrite. A collision follows that writer's existing error policy:
+mandatory output failure returns an error; secondary failure warns.
+
+Secondary format errors MUST keep existing best-effort warnings,
+remaining-format attempts, and exit behavior. This includes OSCAL's
+zero-evaluation conversion rejection. A failed secondary output MUST
+NOT prevent a manifest for other successfully closed outputs or turn
+its warning into a nonzero exit. Publication MUST leave any partial
+managed file unclaimed. Ordinary inventory MUST inspect it and fail
+closed on malformed/uncertain content as before; do not change legacy
+rules for unclaimed but valid content. A manifest MUST NOT suppress
+an inventory failure, bound its scope by assertion, or imply all
+requested outputs succeeded.
+SARIF may be recorded, but remains ineligible for cleanup.
+
+Mandatory report errors and provider operational errors retain their
+original nonzero semantics. Neither prevents a manifest for a nonempty
+set of already successful outputs after normal provider shutdown.
+If no output completed, do not create an empty manifest. Failure to
+validate/hash a listed candidate or persist metadata is a distinct
+metadata failure: commit no manifest for that set, return nonzero,
+and preserve any original error. Do not reclassify a failed secondary
+writer as a metadata failure solely because its path is unavailable.
+
+After provider shutdown, revalidate all collected successful
+report identities/bytes and publish metadata LAST: private same-dir
+temporary file, mode `0600`, directory `0700`, write/sync/close,
+atomic no-replace publication, then directory sync. Fail on an
+existing scan-ID destination. Do not expose partial JSON as committed
+metadata. On failure retain reports safely and return contextual
+errors; if directory sync fails after publication, report uncertain
+durability without claiming an incomplete set became valid. A crash
+before commit leaves zero-evaluation reports retained; nonzero reports
+still follow existing complete-inventory/reference checks. Interrupted
+activity still blocks cleanup. Uncommitted temp files MUST NOT become
+cleanup targets or silently certify completion. Keep access through
+manifest publication, activity completion, and teardown errors.
+
+#### Validate bindings before age, grouping, or removal
+
+Inventory MUST bound report plus metadata input together: reuse the
+8 MiB per-file, 256 MiB aggregate, 10,000 entry, and 64 nesting limits.
+Bound each manifest's reports array to 10,000 entries.
+Reject unknown versions/fields, duplicate or case-fold-equivalent
+keys, trailing documents, invalid types, null required values,
+unpaired JSON surrogate escapes,
+duplicate paths, duplicate scan IDs, and overlapping report
+claims across manifests. Shared report-derived evidence
+references remain legal transitive edges, not duplicate ownership.
+Reject invalid UTF-8, NUL, control characters,
+backslashes, absolute paths, empty/dot/parent components, repeated
+separators, and noncanonical spellings in manifest path values.
+Manifest paths are a strict new format; existing evidence filenames
+and cleanup `path_bytes` behavior MUST NOT be narrowed. Quote rejected
+raw paths safely and preserve byte diagnostics via `path_bytes`.
+
+Use existing reason categories: `discovery_failure` for schema,
+binding completeness/conflict, stale hashes, or missing zero-log age;
+`safety_failure` for unsafe paths, identities, aliases or mounts;
+`access_failure` for permissions; `coordination_failure` for activity;
+and `removal_failure` for failed unlinks. Valid newer/equal/future
+starts use `age_newer`, `age_at_cutoff`, and `age_future`. Existing
+invalid evaluation timestamps retain `age_invalid`; an invalid
+manifest timestamp is malformed metadata, not routine age retention.
+Keep distinct raw causes and typed check identities within categories.
+
+Validate all parents, metadata, and bound report identities
+with existing no-follow, no-hardlink/alias, same-filesystem and native
+mount checks. A manifest can bind only recognized managed reports,
+never evaluation units, arbitrary files or new deletion roots.
+Hash and parse the SAME pinned report bytes.
+Keep report semantics authoritative: unresolved/missing mappings,
+malformed evidence, missing required files, unsupported SARIF, and
+all other blockers remain blockers despite valid hashes.
+
+A validated manifest joins only its proven report set and metadata
+into the transitive group. Existing strict report references establish
+all evaluation edges exactly as before; union those edges with the
+report set, never replace or infer them from metadata. For a strictly
+parsed EvaluationLog with an explicitly empty `evaluations` array,
+or Markdown embedding that log, use manifest start as its age. A
+missing/null array is malformed, not zero evaluations. Zero resolved
+unit paths MUST NOT imply zero evaluations: assessments, evidence,
+ambiguous/missing/invalid references MUST NOT gain this fallback.
+Retain this distinction as typed parsed-report state, not the number
+of resolved unit paths. `Group.Eligible` currently requires evaluation
+members; permit a report-only group only when every report has this
+validated age authority and all other checks pass. Nonzero logs
+and their supported companions MUST still derive age from ALL relevant
+evaluation collection starts; the manifest supplies no fallback.
+All connected report/unit age sources MUST be strictly before cutoff.
+Newer, exact-cutoff, future, or invalid
+sources keep the entire group. Missing metadata on legacy zero logs
+remains an actionable no-age blocker, once; no retagging or backfill.
+Unreferenced recognized evaluations, including operational-failure
+orphans, remain independent groups under existing complete-inventory
+and unit collection-start rules. Never associate them to a manifest
+by timestamps, directory differences, naming, or presumed operation.
+
+Missing bound reports, stale hashes, conflicting claims, or malformed
+metadata MUST fail closed in preview and execution. Preserve the
+complete affected closure when independently validated paths bound
+it; an invalid manifest cannot itself prove an exhaustive scope.
+When relationships cannot be bounded, use existing global inventory
+refusal before mutation, not partial authorization. Absence of the
+metadata directory is normal for legacy inventory. No activity record
+is required to remain after successful publication.
+
+#### Auxiliary outcome category and removal
+
+Choose `OutcomeMember.kind = metadata` as an explicit additive value
+in cleanup schema version 1, retaining all existing member fields.
+No new total or scan-count field is needed. Totals MUST switch on
+kind explicitly and exclude metadata from reports/evaluations.
+`outcomeTotals` currently defaults every non-report kind to evaluation;
+replace that fallback with explicit kind dispatch. Metadata MUST NOT
+enter any report/evaluation artifact count or invented scan total.
+Kept includes wholly retained blocked members; failed MAY overlap
+kept for their diagnostics, as it already does. Document this rather
+than silently changing totals. Existing unknown/null meanings remain.
+
+Preflight metadata and every group member before any deletion. Pin
+metadata identity/content and all binding hashes; recheck identities,
+mount layout, and hashes before the first group unlink and each bound
+report unlink. Observed change stops affected removal. Retain the
+existing stable-namespace limitation; checks are not atomic protection
+against an arbitrary malicious writer.
+Recheck the manifest's own bytes/identity before its unlink without
+requiring already removed bound reports to remain present.
+Remove evaluations first, reports second, exact manifests last, in
+deterministic path order within each category. Never prune roots or
+remove a manifest when any associated evidence/report removal failed.
+A metadata unlink failure MUST return nonzero with real partial
+progress even if every report/evaluation was removed. Preserve the
+manifest on failure where it still exists; later missing bindings
+remain blocked, not automatic metadata garbage collection.
+Include actual metadata unlinks in member/group/top `removed_paths`
+and existing `path_bytes` coverage. Metadata MUST NOT masquerade as a
+report or evaluation to make totals look complete. Preview MUST use
+the same parsing, hashes, confinement and age checks without writes,
+logs, metadata repair, extra clock captures, or timestamp updates.
+
 ## Risks / Trade-offs
 
 - Independent callers ignore host locks → document the accepted support
@@ -752,8 +1037,8 @@ and baseline-filesystem runtime matrix, which remains open.
 1. Review the grouped-expiry specification. Preserve provenance that
    team-lead confirmation was relayed by the user; reconcile the Jira
    story's earlier report exclusion through the normal team process.
-2. Commit and publish spec artifacts before implementation, as required
-   by the repository. This session does not authorize publication.
+2. Review, strictly validate, commit, and publish spec artifacts before
+   implementation, as required by the repository.
 3. Implement and test host coordination before enabling deletion.
 4. Introduce report inventory and grouping without requiring changes
    to provider binaries, report formats, or existing evaluations.

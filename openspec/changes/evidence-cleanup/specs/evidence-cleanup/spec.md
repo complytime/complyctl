@@ -75,12 +75,11 @@ cutoff for the invocation.
 
 ### Requirement: FR-003 Collection-start age selection
 
-Cleanup MUST use the UTC collection-start timestamp encoded in each
-recognized evaluation directory name, not filesystem modification
-times. Every evaluation in a report group MUST start strictly before
-the cutoff. A malformed, future, exact-cutoff, or newer timestamp MUST
-preserve its entire group. Report eligibility MUST follow connected
-evaluation ages, not report modification times.
+Cleanup MUST age recognized evaluations by directory UTC collection
+start, not mtime. Every linked start MUST precede cutoff; invalid,
+future, equal, or newer starts MUST retain the group. Reports MUST
+follow connected evaluation ages, except FR-024's validated zero-log
+publication case. Nonzero reports MUST NOT gain a manifest fallback.
 
 #### Scenario: Boundary timestamps
 - **GIVEN** evaluations before, at, and after the cutoff
@@ -268,8 +267,9 @@ filesystems or failed coordination MUST cause refusal before deletion.
 ### Requirement: FR-011 Confined filesystem deletion
 
 Cleanup MUST stay within approved provider results roots and managed
-report files under `.complytime/scan/` in the selected workspace. It
-MUST NOT follow symlinks, cross mount boundaries, or remove replaced
+report files under `.complytime/scan/` and exact publication metadata
+under FR-025 in the selected workspace. It MUST NOT follow symlinks,
+cross mount boundaries, or remove replaced
 candidates without identity revalidation. A detected unsafe member
 MUST block its entire group. Path checks alone MUST NOT authorize
 unconfined deletion.
@@ -316,13 +316,18 @@ outcome detail.
 - **THEN** text MUST be the default format and follow these contracts
 
 Default output MUST identify the
-workspace and summarize unique report/evaluation deleted and kept
+workspace and summarize unique report-file/evaluation-directory
+deleted and retained
 counts, using would-delete counts for preview. It MUST explain
 ordinary age retention without calling it a `Blocker`. Fully deleted
 counts MUST NOT include partial members; partial/failed outcomes MUST
 be identified separately. Verbose text MUST add exact UTC captured
 time/cutoff, paths, stable group/member reasons, exclusions, and
-removal progress. JSON MUST retain full detail regardless of verbose.
+removal progress without repeating distinct failures across levels.
+Retained MUST explicitly include blocked members; failure totals are
+overlapping diagnostics, not independent disjoint outcomes. JSON MUST
+retain full detail regardless of verbose, subject to FR-023's shared
+global-error representation.
 
 Actionable safety, access, discovery, coordination, and partial-failure
 diagnostics MUST remain visible in nonverbose text and JSON error/group
@@ -476,14 +481,21 @@ MUST preserve known entries and mark incomplete totals unknown.
 
 Groups and members MUST expose typed statuses, stable reason codes,
 affected paths, and exact removal progress from service-owned data.
+Member kind MAY additionally be `metadata` under FR-025, excluded from
+report/evaluation totals. This is additive within schema version 1.
 Exclusions MUST expose structured outcomes. Renderers MUST NOT parse
 English messages to infer status, reason codes, or error categories.
 Structured errors MUST include code, message, paths, recovery steps,
-and causes where applicable. Exact removed paths MUST include actual
+and causes where applicable. Shared discovery errors MUST follow
+FR-023 instead of repeating the global graph per member.
+Exact removed paths MUST include actual
 contained-path removals before a member fails. JSON MUST NOT claim
-planned, remaining, or failed removals succeeded. These additions MUST
-NOT change grouping, eligibility, deletion order, coordination, or
-existing exit decisions.
+planned, remaining, or failed removals succeeded. The original output
+additions MUST NOT themselves change grouping, eligibility, deletion
+order, coordination, or existing exit decisions. FR-024 through FR-027
+explicitly permit only the later narrow publication-binding,
+zero-evaluation age, and metadata-removal changes. Existing safety and
+native-verification gates MUST remain unchanged.
 
 #### Scenario: One JSON document on success and service failure
 - **GIVEN** preview, successful execution, or partial deletion failure
@@ -710,3 +722,236 @@ and smoke tests MUST remain intact and select only their smoke plan.
   MUST NOT be part of this work
 - **AND** this narrower evidence MUST NOT complete task 5.4's broader
   Linux/Darwin, amd64/arm64, and baseline-filesystem runtime matrix
+
+### Requirement: FR-022 Concise single-owner cleanup diagnostics
+
+Text and process-level error ownership MUST follow decision 8,
+preserving FR-013 totals and FR-018 failure behavior. Default text
+MUST be concise and actionable; verbose MUST add distinct information.
+No filename heuristic MAY invent scan counts.
+
+#### Scenario: Complete diagnostics have one process owner
+- **GIVEN** cleanup has a typed service outcome to emit
+- **WHEN** it renders text or JSON through the real entrypoint
+- **THEN** the following single-owner contract MUST hold
+
+Clean MUST mark an error already reported only after its selected
+output fully writes. The actual entrypoint MUST suppress both logger
+and stderr duplication only for this clean-scoped marker. It MUST
+preserve nonzero exit and underlying `errors.Is/As` causes. Unrendered
+errors and writer failures MUST remain unsuppressed; other commands
+MUST remain unchanged. JSON MUST remain one stdout document, with
+only necessary stream diagnostics on stderr, not the graph again.
+
+#### Scenario: Two failed zero-evaluation report files
+- **GIVEN** a JSON log and Markdown report lack an establishable age
+- **WHEN** the built binary runs clean in default text and verbose
+- **THEN** default diagnostics list both full paths once and one
+  shared no-age cause without repeated group/member/top failures
+- **AND** verbose adds meaningful detail with each distinct cause once
+- **AND** both invocations return nonzero without entrypoint duplicates
+
+#### Scenario: Writer failure does not claim successful reporting
+- **GIVEN** cleanup failed with known removals and recovery steps
+- **WHEN** text or JSON output fails or short-writes
+- **THEN** both raw service and writer causes remain inspectable
+- **AND** available exact progress/recovery goes to writable stderr
+- **AND** exit stays nonzero without a second JSON or deletion retry
+
+### Requirement: FR-023 Typed bounded discovery observations
+
+Preflight MUST own the no-age decision once per affected report.
+Deduplication MUST use typed codes and path identity, not English
+error parsing. A global discovery failure MUST have one complete
+envelope error with all distinct path causes. Observed groups/members
+MUST have bounded typed reasons referencing `/error` as specified in
+decision 8, not copies of that global graph. Distinct local failures
+MUST remain available. JSON rendering MUST NOT eagerly render text.
+
+#### Scenario: Large global error with many observed reports
+- **GIVEN** many valid reports precede one large discovery error
+- **WHEN** preview or execution constructs text or JSON outcomes
+- **THEN** no deletion is authorized from the partial inventory
+- **AND** observed entries remain visible with unknown totals null
+- **AND** serialized/memory growth is linear in inventory plus distinct
+  error detail, not their product, without losing path causes
+
+### Requirement: FR-024 Narrow zero-evaluation age authority
+
+Only strictly parsed first-party zero-evaluation EvaluationLogs and
+their embedded-log Markdown reports MAY derive age from a valid
+FR-025 manifest's UTC scan start, subject to decision 8. Nonzero
+reports MUST retain existing evaluation-age and reference checks;
+metadata MUST NOT replace missing/unresolved evidence ages.
+
+#### Scenario: Select the complete group's age sources
+- **GIVEN** all report-set bindings validate
+- **WHEN** whole-group preflight selects age sources
+- **THEN** zero logs MUST have an explicitly empty evaluations array
+- **AND** every unit connected by existing strict report references
+  and each applicable zero-report scan start MUST precede cutoff
+- **AND** ownership, identity, reference, safety and access checks hold
+- **AND** Gemara date, report filenames, and mtime MUST NOT supply age
+
+#### Scenario: Expire a completed failed scan publication
+- **GIVEN** a provider operational failure produced zero evaluations
+- **AND** requested JSON/Markdown outputs and manifest completed
+- **AND** captured scan start and any reference-linked units are old
+- **WHEN** cleanup previews and then independently executes
+- **THEN** the entire validated publication can expire together
+- **AND** the scan's original operational exit remains nonzero
+
+#### Scenario: Zero-evaluation reports need no evaluation directory
+- **GIVEN** a strict zero-log/Markdown set has a valid manifest
+- **AND** its scan start predates cutoff and no evaluation units exist
+- **WHEN** all other group preflight checks pass
+- **THEN** the reports and metadata qualify without a unit-count gate
+
+#### Scenario: Zero resolved paths is not zero evaluations
+- **GIVEN** a log has assessment/evidence entries but no resolved units
+- **WHEN** references are ambiguous, missing, invalid, or unsafe
+- **THEN** a valid manifest MUST NOT supply a zero-evaluation fallback
+- **AND** all existing reference checks and refusal scope remain intact
+
+#### Scenario: Orphan evaluations remain independent
+- **GIVEN** a zero-log publication and unreferenced recognized units
+- **WHEN** complete managed inventory establishes their relationships
+- **THEN** metadata MUST NOT associate those units with the reports
+- **AND** each orphan follows existing independent grouping and age
+- **AND** a newer orphan does not age-block unrelated zero reports
+- **AND** unknown reference scope still refuses cleanup as before
+
+#### Scenario: Legacy, boundary, or invalid evidence stays protected
+- **GIVEN** a zero log has no manifest or malformed/null evaluations
+- **OR** a bound start is future, newer, or exactly at cutoff
+- **OR** any member has invalid mappings, missing files, or SARIF
+- **WHEN** cleanup previews or executes
+- **THEN** the affected group remains unchanged with its typed reason
+- **AND** no backfill, retagging, or manifest bypass makes it eligible
+
+### Requirement: FR-025 Strict auxiliary publication manifest
+
+The host MUST use decision 8's exact version 1 schema, storage path,
+parser bounds, and confinement rules. Metadata MUST remain separate
+from activity and Gemara reports and bind only the proven successful
+report set, without any evaluation-unit field or ownership assertion.
+It MUST NOT authorize arbitrary files, new roots, remote access, or
+filename-based relationships.
+
+#### Scenario: Read metadata and bound report bytes safely
+- **GIVEN** publication metadata exists in the selected workspace
+- **WHEN** cleanup validates its bindings
+- **THEN** bounded reads, strict schema/key/path validation, descriptor
+  identity, no-symlink/hardlink/alias rules, native mount checks, and
+  content hashes MUST cover metadata and bound reports
+- **AND** hashes MUST NOT be described as authentication against a
+  malicious workspace owner
+
+#### Scenario: Invalid publication binding
+- **GIVEN** missing, malformed, conflicting, overlapping, duplicate,
+  unknown-schema, stale-hash, or unsafe-path metadata or bindings
+- **WHEN** preview or execution inventories publications
+- **THEN** it preserves the independently bounded affected closure
+- **AND** unbounded uncertainty refuses all mutation as before
+- **AND** a localized failure does not poison unrelated known groups
+
+#### Scenario: Metadata has its own outcome category
+- **GIVEN** a validated manifest joins a report/evaluation group
+- **WHEN** the service emits version 1 outcomes
+- **THEN** its member kind is `metadata`, not `report` or `evaluation`
+- **AND** it is excluded from report/evaluation and scan counts
+- **AND** its paths/errors/progress retain normal `path_bytes` coverage
+
+### Requirement: FR-026 Crash-safe successful report publication
+
+Scan MUST preserve existing shared access, concurrent scans, startup
+preconditions and secondary-format exit policy. It MUST follow
+decision 8's single activity identity/start, direct successful writer
+paths and crash-safe metadata commit. No provider allocation census,
+directory diff, Gemara/provider API or dependency change is allowed.
+
+#### Scenario: Publish proven reports, not guessed operation ownership
+- **GIVEN** the host runs one protected scan operation
+- **WHEN** it collects and commits publication metadata
+- **THEN** the following publication contract MUST hold
+
+The manifest MUST commit last by atomic no-replace publication after
+all listed report bytes close, validate and hash and provider shutdown
+is confirmed. Report destinations MUST NOT overwrite earlier outputs.
+Report paths MUST come directly from successful writer returns, never
+directory diffs or timestamps. Partial/failed outputs MUST NOT be
+listed, nor may metadata claim all requested formats/targets succeeded
+or that no other provider files were created. One typed activity ID
+and captured UTC start MUST serve the whole protected interval.
+Existing shared access MUST cover report/manifest publication and
+provider shutdown through activity completion, without lock upgrade
+or new unresolved-activity startup checks. Validation/hash failures
+for listed candidates and metadata persistence failures MUST return
+nonzero without committing an invalid manifest, preserving raw causes.
+
+#### Scenario: Successful reports despite provider error
+- **GIVEN** unchanged providers return operational errors and orphans
+- **WHEN** reports close successfully and shutdown is confirmed
+- **THEN** one manifest binds only the successful report set
+- **AND** normal activity completion preserves that manifest
+- **AND** the original operational failure remains nonzero
+- **AND** orphan units retain existing independent inventory rules
+
+#### Scenario: Secondary formatter failure remains best effort
+- **GIVEN** an EvaluationLog successfully closes
+- **AND** a secondary formatter fails, including zero-evaluation OSCAL
+- **WHEN** remaining requested formats are attempted
+- **THEN** existing warning/exit behavior MUST remain unchanged
+- **AND** a manifest MAY commit the nonempty successful report set
+- **AND** failed/partial files MUST remain unclaimed, not certified
+- **AND** ordinary inventory MUST still reject any malformed partial
+  report, even when another report has a valid manifest
+
+#### Scenario: Warning alone does not change a successful scan exit
+- **GIVEN** an otherwise successful nonzero-evaluation scan
+- **WHEN** a secondary writer fails but its EvaluationLog closes
+- **THEN** the formatter warning alone MUST NOT cause nonzero exit
+- **AND** metadata MAY bind the successful reports, not the failed one
+
+#### Scenario: Crash, collision, or metadata failure
+- **GIVEN** publication crashes, collides, or fails to persist metadata
+- **WHEN** no valid manifest commit can be established
+- **THEN** no partial/invalid manifest certifies reports
+- **AND** existing destinations MUST NOT be overwritten
+- **AND** a report collision follows its writer's existing error policy
+- **AND** metadata failure returns nonzero, preserving original errors
+- **AND** interrupted activity still requires its existing recovery
+
+#### Scenario: Concurrent scans and cleanup exclusion
+- **GIVEN** two ordinary scans use the same workspace
+- **WHEN** both hold their existing shared protected intervals
+- **THEN** both MUST be allowed to run without added serialization
+- **AND** each reuses its own captured activity ID/start for metadata
+- **AND** collisions MUST NOT clobber reports or another manifest
+- **AND** cleanup cannot acquire exclusive access until both finish
+  report/manifest publication, provider shutdown and activity
+  completion
+
+### Requirement: FR-027 Evidence then reports then metadata
+
+Cleanup MUST follow decision 8's whole-group preflight, identity/hash
+revalidation, and evidence/report/metadata removal order. Failures
+MUST stop the group with exact progress and nonzero exit, not rollback.
+Preview MUST run the same checks read-only with one cleanup clock
+capture, no file logs, repair, publication, or timestamp changes.
+
+#### Scenario: Metadata is last and its failure is real
+- **GIVEN** a fully preflighted publication group
+- **WHEN** evidence or report removal fails
+- **THEN** its manifest is not removed and ordered progress is exact
+- **WHEN** instead only the final metadata unlink fails
+- **THEN** report/evaluation totals describe their actual removals
+- **AND** the metadata member/group failure and nonzero exit remain
+- **AND** retry does not silently discard now-incomplete metadata
+
+#### Scenario: Hash or mount changes and preview parity
+- **GIVEN** a bound member changes after inventory or preflight
+- **WHEN** its identity/hash/mount is rechecked before removal
+- **THEN** cleanup stops affected removal and reports exact progress
+- **AND** default/verbose/JSON/debug previews leave workspace snapshots
+  unchanged while applying the same manifest eligibility checks
