@@ -30,7 +30,10 @@ Epic: <https://redhat.atlassian.net/browse/GRCAUTO-283>.
   or newer, using one captured UTC time per invocation.
 - Default to concise report/evaluation deleted and kept summaries.
   Add `--verbose` for paths, membership, reasons, and removal progress,
-  and `--format text|json` with text as the default. JSON MUST provide
+  and `--format human|text|json`. Match doctor's default resolution:
+  human unless `NO_COLOR` is nonempty; explicit format wins. Human
+  adds success/failure indicators; explicit text stays emoji-free.
+  Both prose formats use correct singular/plural counts. JSON retains
   one versioned stdout document, including readable-format validation
   errors, structured service outcomes, and exact partial progress.
   Actionable failures MUST remain visible without verbose output.
@@ -133,6 +136,29 @@ Design decision 8 and FR-022 through FR-027 define this follow-up.
 Website issue #987 already exists; no missing-issue claim or new issue
 is needed. Blog #988 and SARIF #992 remain separate work. Historical
 native verification tasks and all quality gates remain unchanged.
+
+### Human status and grammatical summaries
+
+The user requested a green success tick, red failure cross, and
+correct singular/plural summaries after manual acceptance testing.
+Decision 9 and FR-028 through FR-030 add only this presentation scope.
+Human output reuses doctor's shared status glyphs and format/default
+conventions without inventing ANSI styling, flags, or environment
+variables. It adds one brief aggregate heading, not repeated icons
+or another error graph. Plain text and JSON remain explicit choices.
+
+Success means a completed preview/execution, including an empty or
+age-only retained result; it does not assert that deletion occurred.
+Errors, refusal, partial loss, and output failure MUST NOT become
+successful because report/evaluation counts are zero. Existing count
+semantics, labels, progress, error ownership, and metadata stay intact.
+
+This amendment MUST be reviewed, strictly validated, committed, and
+published before its implementation. When local implementation is
+unpublished, spec-only publication MUST use an isolated origin-based
+worktree with only the approved artifacts, without publishing local
+implementation commits. Integrate the published amendment before
+source work; implementation push requires separate confirmation.
 
 Automatic cleanup, persistent retention settings, CLI-log expiry,
 external or renamed report-copy discovery, archival, compression,

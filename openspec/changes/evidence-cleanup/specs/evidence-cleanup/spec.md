@@ -313,7 +313,8 @@ outcome detail.
 #### Scenario: Default summary and detailed outcome presentation
 - **GIVEN** cleanup has service outcomes to render
 - **WHEN** the user selects text output
-- **THEN** text MUST be the default format and follow these contracts
+- **THEN** human/text MUST follow these shared prose contracts
+- **AND** FR-028 MUST select the default presentation
 
 Default output MUST identify the
 workspace and summarize unique report-file/evaluation-directory
@@ -342,7 +343,7 @@ successful output.
 
 #### Scenario: Concise ordinary age retention
 - **GIVEN** one report references one evaluation newer than `30d`
-- **WHEN** execution uses default text output
+- **WHEN** execution uses explicit `--format text`
 - **THEN** stdout shows the resolved workspace first
 - **AND** it says no report/evaluation groups qualify for deletion
 - **AND** it summarizes one kept report and one kept evaluation
@@ -457,7 +458,8 @@ files MUST NOT be required or promised.
 
 ### Requirement: FR-017 Versioned structured cleanup output
 
-`--format` MUST accept only `text` or `json`, defaulting to `text`.
+`--format` MUST accept `human`, `text`, or `json`, using FR-028's
+doctor-compatible default resolution.
 JSON MUST emit one stdout document and newline on success or failure
 when stdout is writable. Diagnostics MUST go to stderr only. JSON
 MUST NOT contain progress documents, banners, usage, or debug text.
@@ -725,14 +727,14 @@ and smoke tests MUST remain intact and select only their smoke plan.
 
 ### Requirement: FR-022 Concise single-owner cleanup diagnostics
 
-Text and process-level error ownership MUST follow decision 8,
+Prose and process-level error ownership MUST follow decisions 8/9,
 preserving FR-013 totals and FR-018 failure behavior. Default text
 MUST be concise and actionable; verbose MUST add distinct information.
 No filename heuristic MAY invent scan counts.
 
 #### Scenario: Complete diagnostics have one process owner
 - **GIVEN** cleanup has a typed service outcome to emit
-- **WHEN** it renders text or JSON through the real entrypoint
+- **WHEN** any output format renders through the real entrypoint
 - **THEN** the following single-owner contract MUST hold
 
 Clean MUST mark an error already reported only after its selected
@@ -745,7 +747,7 @@ only necessary stream diagnostics on stderr, not the graph again.
 
 #### Scenario: Two failed zero-evaluation report files
 - **GIVEN** a JSON log and Markdown report lack an establishable age
-- **WHEN** the built binary runs clean in default text and verbose
+- **WHEN** the binary uses nonverbose/verbose human or explicit text
 - **THEN** default diagnostics list both full paths once and one
   shared no-age cause without repeated group/member/top failures
 - **AND** verbose adds meaningful detail with each distinct cause once
@@ -753,7 +755,7 @@ only necessary stream diagnostics on stderr, not the graph again.
 
 #### Scenario: Writer failure does not claim successful reporting
 - **GIVEN** cleanup failed with known removals and recovery steps
-- **WHEN** text or JSON output fails or short-writes
+- **WHEN** human, text, or JSON output fails or short-writes
 - **THEN** both raw service and writer causes remain inspectable
 - **AND** available exact progress/recovery goes to writable stderr
 - **AND** exit stays nonzero without a second JSON or deletion retry
@@ -955,3 +957,86 @@ capture, no file logs, repair, publication, or timestamp changes.
 - **THEN** cleanup stops affected removal and reports exact progress
 - **AND** default/verbose/JSON/debug previews leave workspace snapshots
   unchanged while applying the same manifest eligibility checks
+
+### Requirement: FR-028 Doctor-compatible human format selection
+
+Clean MUST accept `human|text|json` through its existing format flag.
+Omitted/empty format MUST select human unless `NO_COLOR` is nonempty,
+then text. Explicit valid values MUST win. There MUST NOT be a TTY
+heuristic, new flag/environment setting, or doctor/scan change.
+Help/completion MUST list all three formats; JSON MUST retain FR-017.
+
+#### Scenario: Default and explicit precedence
+- **GIVEN** format is omitted or empty
+- **WHEN** `NO_COLOR` is unset or empty
+- **THEN** human output MUST be selected even with redirected stdout
+- **WHEN** `NO_COLOR` has any nonempty value, including `0` or `false`
+- **THEN** text MUST be selected
+- **AND** explicit human/text/JSON MUST override that default
+- **AND** text/JSON MUST contain no generated emoji or ANSI styling
+
+#### Scenario: Preserve readable early JSON intent
+- **GIVEN** flag/argument/required-age parsing fails
+- **WHEN** the raw probe finds readable JSON intent before `--`
+- **THEN** one existing-schema stdout document MUST remain available
+- **AND** human/default handling MUST NOT prepend a status heading
+- **AND** last-format precedence and null unknowns MUST be preserved
+
+### Requirement: FR-029 Accurate single human outcome indicator
+
+Human MUST add one shared green-tick/red-cross aggregate heading
+under decision 9. It MUST follow the completed service verdict,
+not deletion counts. Text MUST remain emoji-free and retain its
+existing labels/layout. Human MUST preserve typed deduplication,
+exact progress, raw causes, nonzero exits, and FR-022 ownership.
+
+#### Scenario: Completed cleanup includes no-op and age retention
+- **GIVEN** preview or execution completes without error
+- **WHEN** human renders deletion, no matches, repeat, or age retention
+- **THEN** it MUST show one `✅` completion heading
+- **AND** preview MUST still say no deletion occurred
+- **AND** counters MUST NOT imply planned removals actually happened
+- **AND** verbose MUST add detail without another aggregate icon
+
+#### Scenario: Failure is not inferred from artifact counts
+- **GIVEN** refusal, partial loss, or a service/metadata failure
+- **WHEN** human renders the known outcome
+- **THEN** it MUST show one `❌` failure heading, never a green one
+- **AND** existing `[FAIL]` details remain actionable without emojis
+- **AND** retained/failed overlap and actual removal order stay intact
+- **AND** nonzero exit MUST remain even with zero failed artifacts
+
+#### Scenario: Early human errors have one process-level owner
+- **GIVEN** readable human intent or the automatic human default
+- **WHEN** validation fails before a service outcome is available
+- **THEN** stderr MUST show one red heading and sanitized cause
+- **AND** stdout stays empty and unknown context MUST NOT be invented
+- **AND** successful emission alone permits the reported-error marker
+- **AND** the real entrypoint MUST NOT repeat the rendered diagnostic
+- **AND** unreadable/invalid format MUST NOT guess a presentation
+
+#### Scenario: Output failure cannot borrow a green result heading
+- **GIVEN** selected output fails, short-writes, or hits a broken pipe
+- **WHEN** stderr remains writable
+- **THEN** human fallback MUST show a red output-failure heading
+- **AND** it MUST retain exact verbose progress/recovery without retry
+- **AND** it MUST NOT repeat a green service-completion heading
+- **AND** text/JSON fallback is plain and causes remain inspectable
+- **AND** failed emission MUST NOT gain the reported-error marker
+
+### Requirement: FR-030 Grammatical prose summary counts
+
+Human/text MUST use singular `report file` and `evaluation directory`
+for exactly one, plurals for zero/many, in every summary count.
+Deleted/would-delete, retained, partial, and failed counters MUST
+keep existing service values, labels and overlap semantics. JSON and
+metadata counts MUST remain unchanged; unknown totals stay unknown.
+
+#### Scenario: Independently format mixed singular and plural totals
+- **GIVEN** known summary totals containing zero, one, and many
+- **WHEN** human/text renders every counter with/without verbose
+- **THEN** `1 report file` and `1 evaluation directory` are singular
+- **AND** zero/many use `report files` and `evaluation directories`
+- **AND** `Retained (includes blocked)` and `failed (overlapping)` stay
+- **AND** unknown totals MUST NOT become zeroes or success authority
+- **AND** JSON keys, numbers, nulls and member statuses MUST NOT change

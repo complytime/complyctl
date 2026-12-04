@@ -504,24 +504,24 @@ remain separate. Do not create issues or request new native machines.
   remove allocation accounting and scan-concurrency changes. Validate
   strictly and check the diff. Commit and publish only specification
   artifacts before implementation, separately from source commits.
-- [ ] 11.2 After 11.1, centralize the
+- [x] 11.2 After 11.1, centralize the
   no-age decision in typed preflight. Deduplicate codes/path identities
   without English parsing; retain all distinct blockers (FR-023).
-- [ ] 11.3 Bound incomplete-inventory observations to one global error
+- [x] 11.3 Bound incomplete-inventory observations to one global error
   plus local typed references. Select JSON before rendering any text.
   Test many observed entries plus one large error with linear output
   growth, all path causes, null totals, and no mutation (FR-023).
-- [ ] 11.4 Implement concise `[FAIL]` grouping and meaningful verbose
+- [x] 11.4 Implement concise `[FAIL]` grouping and meaningful verbose
   detail with each actionable path/cause/recovery once. Label retained
   as including blocked, failures as overlapping, and counts as report
   files/evaluation directories; preserve partial order (FR-022).
-- [ ] 11.5 Add the successful-output-only clean error marker and narrow
+- [x] 11.5 Add the successful-output-only clean error marker and narrow
   actual `main.go` handling for both duplicate sinks. Verify raw
   causes via `errors.Is/As`, nonzero exits, early unrendered errors,
   writer failures/stderr fallback, and unchanged unrelated commands.
   Exercise the built binary's real entrypoint, not a Cobra-only fake
   attributed to main (FR-018, FR-022).
-- [ ] 11.6 Implement pure publication types/validation and narrow
+- [x] 11.6 Implement pure publication types/validation and narrow
   persistence capabilities on existing workspacecoord access. Reuse
   activity ID/start via a typed accessor, without recapturing time or
   generating another ID. Preserve shared scan/generation access and
@@ -530,7 +530,7 @@ remain separate. Do not create issues or request new native machines.
   report/manifest publication, provider shutdown and activity
   completion. No allocation census/diff or provider ownership ledger
   is permitted (FR-025, FR-026).
-- [ ] 11.7 Collect report paths directly from all writer returns;
+- [x] 11.7 Collect report paths directly from all writer returns;
   refuse clobbering existing outputs. Keep secondary-format warnings,
   remaining attempts and exits unchanged. Collect only successfully
   closed reports, validate/hash bytes, then commit metadata last after
@@ -544,7 +544,7 @@ remain separate. Do not create issues or request new native machines.
   successful evaluated scan's exit zero; do not use a zero-evaluation
   operational error to mask this exit regression.
   Do not add provider/Gemara fields or dependencies (FR-026).
-- [ ] 11.8 Integrate manifest inventory and proven-report-set grouping.
+- [x] 11.8 Integrate manifest inventory and proven-report-set grouping.
   Implement only the strict zero-evaluation scan-start age exception.
   Verify equal/future/newer/expired starts, report-reference-linked
   unit ages, independent newer/old orphan groups, metadata-free legacy
@@ -554,13 +554,13 @@ remain separate. Do not create issues or request new native machines.
   Valid manifests MUST NOT bypass assessments/evidence with bad
   mappings, missing files, malformed evidence or unsupported SARIF
   (FR-024, FR-025).
-- [ ] 11.9 Test bounds, missing/unknown/duplicate/case-fold keys,
+- [x] 11.9 Test bounds, missing/unknown/duplicate/case-fold keys,
   nulls, trailing data, overlap/conflicts, stale hashes, missing bound
   reports, invalid/control/byte paths, aliases, symlinks,
   hardlinks and native mount/identity changes. Verify bounded local
   refusal versus unknown-scope global refusal in preview and run.
   Preserve legacy valid path-byte behavior (FR-025, FR-027).
-- [ ] 11.10 Add explicit metadata outcome/removal support, excluded
+- [x] 11.10 Add explicit metadata outcome/removal support, excluded
   from existing totals, with evidence/report/manifest ordering.
   Replace the non-report-to-evaluation totals fallback with explicit
   kind dispatch; assert metadata enters no artifact count.
@@ -568,7 +568,7 @@ remain separate. Do not create issues or request new native machines.
   assert exact ordered progress, nonzero, retained metadata, no
   rollback/retry, and independent group execution. Assert JSON keys,
   nulls, kind and path-byte pointers independently (FR-017, FR-027).
-- [ ] 11.11 Reproduce the user's two failed zero-evaluation JSON and
+- [x] 11.11 Reproduce the user's two failed zero-evaluation JSON and
   Markdown files alongside successful reports and orphan units. Test
   concise/verbose and real binary stdout/stderr single ownership.
   Exercise actual scan publication with an unchanged test provider's
@@ -587,3 +587,246 @@ remain separate. Do not create issues or request new native machines.
   confirmation before pushing implementation. Leave prior native
   tasks and maintainer verification open; do not treat this follow-up
   as website/blog/SARIF delivery.
+
+### Section 11 implementation verification (updated 2026-12-04)
+
+The implementation follows published specification `f2cffba1` and
+requires a fresh council review before publication. No implementation
+push or GitHub mutation occurred. Tasks 11.2 through 11.11 passed
+their local checks;
+11.12 remains open for the quality/tooling limitations below, and
+11.13 remains pending. Historical task states remain unchanged.
+
+- Runtime Go 1.26.11 matches `go.mod`. Build scratch uses
+  `/tmp/opencode`; runtime fixtures use `/dev/shm` through the test
+  execution wrapper, not as an executable build directory.
+- Full `make test-unit` passed with race detection and coverage:
+  1,228 top-level plus 950 nested test PASS records total 2,178 passes.
+  Two existing
+  case-equivalence cases skipped on case-sensitive tmpfs. Command:
+  `TMPDIR=/tmp/opencode GOTMPDIR=/tmp/opencode` plus
+  `GOFLAGS="'-exec=env TMPDIR=/dev/shm GOTMPDIR=/dev/shm' -count=1"`.
+  Final log: `/tmp/opencode/section11-diagnostic-full-unit.log`.
+  The earlier lifecycle run is retained separately in
+  `/tmp/opencode/section11-unit-complete.log`.
+- `make build build-test-provider lint vet test-e2e test-integration`
+  passed before the focused diagnostic identity/scaling fix below.
+  These lifecycle results are retained, not claimed as a new E2E or
+  integration rerun after that fix. E2E recorded 19 top-level and
+  23 nested passes, with its
+  unsupported-storage cleanup fixture skipped under ordinary `/tmp`.
+  Integration recorded 26 passed, zero failed. Log:
+  `/tmp/opencode/section11-parity-complete.log`.
+- The focused E2E actual-binary cleanup test passed separately using
+  `go test -tags=e2e -mod=vendor` with the same `-exec` fixture wrapper,
+  `-run TestE2E_CleanActualBinarySingleOwner -v -count=1 -timeout 120s`.
+  It verifies one-owner text/JSON and a real broken stdout pipe after
+  actual orphan removal, with progress preserved on stderr. The
+  broken-pipe test failed before cleanup-scoped SIGPIPE handling and
+  passed afterward. Other commands retain their signal behavior.
+  Log: `/tmp/opencode/section11-binary-complete.log`.
+- The generation-freshness E2E fixture archives its prior private
+  report/publication directories before rescans. Its generation
+  assertions remain intact without depending on same-second report
+  overwrites or adding timing sleeps. Dedicated no-clobber tests
+  require collisions to fail while preserving earlier report bytes.
+- `make test-cross-repo-evidence` passed: 64 evidence, 13 harness, and
+  three generation-index fixture checks. `make api-compatibility`
+  passed its three regression suites and release-baseline analysis
+  against `v1.2.0` (`f10c1426`). Logs:
+  `/tmp/opencode/section11-evidence-api.log` and
+  `/tmp/opencode/section11-api2.log`.
+- Gaze CRAP comparison still fails on the same 36 pre-existing
+  regression identifiers as the prior retained report. It reports
+  zero new-function violations at the unchanged threshold of 30.
+  No baseline or gate changed. Contract coverage was not computed.
+  Final report: `/tmp/opencode/section11-diagnostic-crap.json`.
+- `make man` could not run because pandoc is absent. Both man source
+  and roff were updated; `groff -man -Tutf8` rendered the roff without
+  diagnostics. CUE validation was not run because `cue` is absent.
+  This is not a pandoc-regeneration or CUE-validation pass claim.
+- CGO-disabled builds passed for Darwin amd64/arm64 and Linux amd64.
+  These were compilation checks only. No new native mount/platform
+  matrix completion or maintainer verification is claimed.
+- An intermediate full run hit the unchanged cache context-deadline
+  fixture's one-second transfer-start timeout under concurrent builds.
+  Its isolated three-run recheck and subsequent full race runs passed;
+  the timeout and its gate were not changed.
+- Strict OpenSpec validation and `git diff --check` passed. Existing
+  evidence/man/changelog guidance and AGENTS structure were updated.
+  README assessment found no general CLI-description or flag change
+  requiring an additional README edit. The separate scaling-fixture
+  advisory remains unchanged; no broad fixture refactor was made.
+- Final accepted diagnostic fixes preserve independent same-path/code
+  causes through typed, process-local ownership identities, without
+  changing JSON fields or parsing English for ownership. A real
+  preflight fixture and independent same-scope error remain visible
+  in default/verbose output; genuine reason/error mirrors occur once.
+  The renderer builds one path matcher per render and uses ordered
+  set membership. Benchmarks cover 100, 1,000, and 10,000 distinct
+  and shared causes; the structural regression checks one matcher
+  build, not an arbitrary elapsed-time threshold. Logs:
+  `/tmp/opencode/section11-diagnostic-bench-before.log` and
+  `/tmp/opencode/section11-diagnostic-bench-final.log`.
+- Final affected cleanup/service race tests and `make lint vet`
+  passed after those fixes. Lint reported zero issues. Logs:
+  `/tmp/opencode/section11-diagnostic-service-race.log`,
+  `/tmp/opencode/section11-diagnostic-clean-race.log`, and
+  `/tmp/opencode/section11-diagnostic-lint-vet-final.log`.
+  An intermediate broad CLI trace hit slow DNS in untouched registry
+  tests; the final complete race run passed without changing network
+  behavior, test exclusions, or timeout gates.
+
+### Section 11 council iteration 1 follow-up (2026-12-04)
+
+The cumulative project council at `c8d999e9` returned
+APPROVE WITH ADVISORIES, artifact
+`.uf/artifacts/dispatch/89807f78-d2cb-4fc6-9850-51c08352bd18.json`.
+The following fixes address three independently verified advisories;
+they do not extend that verdict to a later source head or complete
+task 11.13. No implementation push or GitHub mutation occurred.
+
+- `planGroup` now computes eligibility once while its input group is
+  immutable. The report-only test builds a publication graph with
+  10,000 reports, checks every planned report/metadata status and path,
+  and confirms a final report lacking age authority retains the whole
+  group. The positive case exercises the full report-only branch.
+- Report-only planning benchmarks cover 100, 1,000, and 10,000 reports.
+  Three-iteration local measurements at 10,000 reports changed from
+  about 386 ms/op to 0.75 ms/op; allocation counts stayed unchanged.
+  These are measurements, not a new elapsed-time quality threshold.
+  Logs: `/tmp/opencode/section11-council1-report-only-before.log` and
+  `/tmp/opencode/section11-council1-report-only-after.log`.
+- The concurrent regression now writes real JSON and Markdown through
+  both collectors. Barriers surround real metadata commits while
+  shared access remains held. It verifies distinct activity IDs,
+  reused activity starts, exact writer-returned paths and hashes, isolated
+  manifest membership, and cleanup-busy before/between/after commits
+  until both protected intervals finish. Workers return errors to the
+  test goroutine; deadlines only guard hangs, with no timing sleeps.
+  Ten race runs passed. Log:
+  `/tmp/opencode/section11-council1-concurrent-publication-final.log`.
+- The report-only race regression, entire cleanup service race suite,
+  and CLI publication/cleanup race selection passed. The broader
+  selections cover the shared planner and publication commit seam,
+  without rerunning unrelated network-dependent module tests. Logs:
+  `/tmp/opencode/section11-council1-report-only-race.log`,
+  `/tmp/opencode/section11-council1-cleanup-race.log`, and
+  `/tmp/opencode/section11-council1-cli-race.log`.
+- `make lint vet` passed with zero lint issues. Log:
+  `/tmp/opencode/section11-council1-lint-vet-final.log`. Strict OpenSpec and
+  diff checks passed. The prior full-unit evidence above remains
+  qualified to the pre-fix source, not a fresh full-module rerun.
+- Testing Farm guidance and changelog now identify task 10.8's
+  verified historical `b8d6c80f` four-target/96-child evidence. Its
+  links remain intact. This does not certify the later/current head,
+  complete task 5.4, or replace task 10.9's human verification.
+- The old unsupported-temporary-filesystem scaling-fixture advisory
+  remains unchanged and open; it is not a new section 11 regression.
+  Task 11.12's tooling/Gaze limitations also remain open: the last raw
+  Gaze comparison failed on 36 pre-existing regressions with zero new
+  violations. No fresh Gaze pass or gate waiver is claimed here.
+
+### Authorized scaling-fixture follow-up (2026-12-04)
+
+The previously retained unsupported-temporary-filesystem advisory is
+now locally addressed by a fixture-only change. This supersedes its
+earlier open implementation status, not the requirement for fresh
+council review. Task 11.13 remains unchecked; no push or GitHub write
+occurred. No native/platform matrix completion is claimed.
+
+- The ordinary temporary directory is tried first. On Linux only,
+  production refusal as unsupported storage selects one private
+  `/dev/shm` directory, which production checks probe again. There
+  is no unbounded host search, mount, global environment mutation,
+  skip, or production allowlist change. No usable candidate fails
+  setup explicitly rather than bypassing scaling assertions.
+- Acquired access has registered cleanup before support probing or
+  a caller's fatal assertion. Idempotent release also runs before
+  returning, so fallback cannot retain the primary directory lock.
+  Allocation cleanup is registered immediately after creation.
+- Setup tests cover supported and unsupported candidates, unavailable
+  fallback, acquisition/allocation/probe/release errors, abort cleanup,
+  real lock reacquisition, and real Preview/Run unsupported-storage
+  refusal. A release failure never triggers fallback or hides an error.
+- The parent's exact overlay invocation now passes, with no runtime
+  environment override beyond its original command:
+  `TMPDIR=/tmp/opencode GOTMPDIR=/tmp/opencode go test -mod=vendor`
+  `-count=1 -timeout=90s -exec 'env TMPDIR=/var/tmp GOTMPDIR=/var/tmp'`
+  `./internal/evidencecleanup`
+  `-run '^TestOutcome_ActualBlockedServiceScaling$'`.
+  Log: `/tmp/opencode/section11-scaling-fixture-exact-overlay-final.log`.
+  The verbose evidence log confirms all four 64/10,000-report
+  preview/execution assertion sets and non-nil service errors:
+  `/tmp/opencode/section11-scaling-fixture-overlay.log`.
+- The supported tmpfs race invocation passed the same real scaling
+  assertions plus setup/resource tests. Log:
+  `/tmp/opencode/section11-scaling-fixture-tmpfs-race-final.log`.
+  The final setup suite additionally passed 4 top-level and 13 nested
+  cases under ordinary overlay runtime storage. Log:
+  `/tmp/opencode/section11-scaling-fixture-setup-final.log`.
+- Existing filesystem support/refusal tests and the real overlay
+  refusal branch passed unchanged; overlay remains unsupported for
+  production cleanup. Log:
+  `/tmp/opencode/section11-scaling-fixture-overlay-guards-race.log`.
+  Scaling-related CLI races passed 6 top-level plus 10 nested cases
+  on supported runtime storage. Log:
+  `/tmp/opencode/section11-scaling-fixture-cli-race.log`.
+- `make lint vet` passed with zero lint issues. Log:
+  `/tmp/opencode/section11-scaling-fixture-lint-vet-final.log`.
+  Strict OpenSpec and diff checks passed. Full-module, native-mount,
+  and Gaze checks were not rerun for this test-only fixture change;
+  previous results remain revision-qualified, not new pass claims.
+- One parallel verification attempt exhausted this host's 64 MiB
+  tmpfs while two 10,000-report fixtures ran simultaneously. Serial
+  verification passed without changing size/allocation assertions,
+  exclusions, or timeout gates. Earlier failure log retained:
+  `/tmp/opencode/section11-scaling-fixture-tmpfs-race.log`.
+
+## 12. Human cleanup status and grammatical summaries
+
+This is a presentation-only amendment after the user's new explicit
+request. No section 12 source work is complete. It MUST NOT alter
+publication metadata, eligibility, coordination, deletion order,
+progress, count semantics, quality gates, or native obligations.
+Prior manual/council results remain pinned to their tested revisions,
+not validation of this new presentation. Maintainer confirmation of
+published PR checks does not certify the later local source head.
+
+- [ ] 12.1 Review these four artifacts, strictly validate, and check
+  the exact diff. Publish only the approved spec amendment from an
+  isolated origin-based worktree before source work when local
+  implementation is unpublished. Do not publish implementation
+  commits as part of spec publication. Integrate the published
+  amendment without discarding those commits or user-owned files.
+- [ ] 12.2 Match doctor's human/text/JSON selection through existing
+  `--format`: explicit values win; omitted/empty uses text only for
+  nonempty `NO_COLOR`, otherwise human, including redirected output.
+  Update help/completion without adding a flag, alias or env setting.
+  Keep readable JSON early intent, `--` and precedence (FR-028).
+- [ ] 12.3 Share existing prose rendering and add one human aggregate
+  heading with shared green/red glyphs. Cover completed preview,
+  execution, no-op/repeat, age-only retention, refusal, partial loss,
+  and metadata-only failure. Preserve labels, typed ownership,
+  bounded rendering, actual progress and nonzero exits (FR-029).
+- [ ] 12.4 Render effective-human early errors once on stderr, with
+  sanitized cause and no invented context. Keep plain-text routing
+  and one-document JSON intent. Preserve reported-marker rules and
+  raw causes; failed writer/encoding/broken-pipe fallback MUST show
+  failure, never copy a green aggregate heading (FR-028, FR-029).
+- [ ] 12.5 Correct singular/plural independently for 0/1/many deleted,
+  would-delete, retained, partial and failed counts in both prose
+  modes. Preserve retained/failed overlap, unknown totals, all JSON
+  fields/numbers and metadata exclusion (FR-030).
+- [ ] 12.6 Add isolated format/env/redirected-output tests, including
+  unset/empty/nonempty `NO_COLOR`, explicit human override, empty and
+  invalid formats, help/completion, early parse failures, mixed count
+  grammar, success/failure headings and unique diagnostic ownership.
+  Exercise real executable stdout/stderr and broken-pipe progress;
+  preserve preview snapshots and existing lifecycle regressions.
+- [ ] 12.7 Update existing help/man/evidence/changelog guidance during
+  implementation; assess README/AGENTS impact. Run affected races,
+  lint/vet, appropriate shared-code parity, strict spec/diff checks,
+  and fresh council before manual acceptance. Record limitations
+  honestly. Any implementation push requires separate confirmation;
+  do not complete older native/review tasks from these checks.
