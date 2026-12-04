@@ -18,12 +18,16 @@ type scanPublication struct {
 	workspace string
 	manifest  reportpublication.Manifest
 	paths     []string
+	// Keep the storage boundary injectable so tests can observe the protected
+	// interval around a real commit without sleeps or a second lock protocol.
+	commitManifest func(reportpublication.Manifest) error
 }
 
 func newScanPublication(access *workspacecoord.Access, workspace, id string, start time.Time) *scanPublication {
-	return &scanPublication{access: access, workspace: workspace, manifest: reportpublication.Manifest{
-		SchemaVersion: reportpublication.SchemaVersion, ScanID: id, StartedAt: start,
-	}}
+	return &scanPublication{access: access, workspace: workspace,
+		commitManifest: access.PublishReportManifest, manifest: reportpublication.Manifest{
+			SchemaVersion: reportpublication.SchemaVersion, ScanID: id, StartedAt: start,
+		}}
 }
 
 func recordScanReport(publications []*scanPublication, path string) {
@@ -75,7 +79,7 @@ func (p *scanPublication) publish() error {
 			return fmt.Errorf("publication report changed: %q", report.Path)
 		}
 	}
-	if err := p.access.PublishReportManifest(p.manifest); err != nil {
+	if err := p.commitManifest(p.manifest); err != nil {
 		return fmt.Errorf("publish report metadata: %w", err)
 	}
 	return nil

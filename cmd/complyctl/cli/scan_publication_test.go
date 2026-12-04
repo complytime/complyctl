@@ -5,8 +5,11 @@
 package cli
 
 import (
+	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,32 +114,200 @@ func TestScanPublication_RealProviderAndSingleActivityCapture(t *testing.T) {
 
 func TestScanPublication_SharedScansOverlapWithoutStartupRestriction(t *testing.T) {
 	workspace := t.TempDir()
-	firstReady := make(chan struct{})
-	release := make(chan struct{})
-	done := make(chan error, 1)
-	go func() {
-		done <- withProviderOperation(workspace, workspacecoord.OperationScan, func(op *providerOperation) error {
-			close(firstReady)
-			<-release
-			return nil
-		})
-	}()
-	<-firstReady
-	err := withProviderOperation(workspace, workspacecoord.OperationScan, func(op *providerOperation) error {
-		entries, err := os.ReadDir(coordRecords(workspace))
+	ctx, cancel := context.WithTimeout(context.Background(), coordTestTimeout)
+	defer cancel()
+	workers := []*publicationBarrier{newPublicationBarrier(), newPublicationBarrier()}
+	for i, worker := range workers {
+		go func() {
+			defer close(worker.exited)
+			worker.done <- concurrentReportPublication(ctx, workspace, fmt.Sprintf("scan-%d", i), worker)
+		}()
+	}
+	t.Cleanup(func() {
+		cancel()
+		for _, worker := range workers {
+			select {
+			case <-worker.exited:
+			case <-time.After(coordTestTimeout):
+				assert.Fail(t, "concurrent publication did not terminate after cancellation")
+			}
+		}
+	})
+	first := awaitPublicationStage(t, ctx, workers[0].atCommit, workers[0].done)
+	second := awaitPublicationStage(t, ctx, workers[1].atCommit, workers[1].done)
+	require.NotEqual(t, first.manifest.ScanID, second.manifest.ScanID)
+	assertPendingActivityIdentity(t, workspace, first)
+	assertPendingActivityIdentity(t, workspace, second)
+	assertConcurrentActivities(t, workspace, 2)
+	assertPublicationCleanupBusy(t, workspace)
+	assert.NoDirExists(t, filepath.Join(workspace, reportpublication.Directory), "both nonempty sets wait before commit")
+
+	close(workers[0].allowCommit)
+	awaitPublicationStage(t, ctx, workers[0].committed, workers[0].done)
+	firstManifest := assertConcurrentManifest(t, workspace, first)
+	assertConcurrentActivities(t, workspace, 2)
+	assertPublicationCleanupBusy(t, workspace)
+	close(workers[0].allowReturn)
+	require.NoError(t, awaitPublicationStage(t, ctx, workers[0].done, nil))
+	assertConcurrentActivities(t, workspace, 1)
+	assertPublicationCleanupBusy(t, workspace)
+
+	close(workers[1].allowCommit)
+	awaitPublicationStage(t, ctx, workers[1].committed, workers[1].done)
+	secondManifest := assertConcurrentManifest(t, workspace, second)
+	assert.Equal(t, firstManifest, assertConcurrentManifest(t, workspace, first),
+		"the second publication must not change the first committed report set")
+	for _, firstReport := range firstManifest.Reports {
+		for _, secondReport := range secondManifest.Reports {
+			assert.NotEqual(t, firstReport.Path, secondReport.Path, "publication membership stays isolated")
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(workspace, reportpublication.Directory))
+	require.NoError(t, err)
+	assert.Len(t, entries, 2, "both manifests committed without clobbering or mixing members")
+	assertConcurrentActivities(t, workspace, 1)
+	assertPublicationCleanupBusy(t, workspace)
+	close(workers[1].allowReturn)
+	require.NoError(t, awaitPublicationStage(t, ctx, workers[1].done, nil))
+	assertCoordResolved(t, workspace, false)
+	cleanup, err := workspacecoord.Acquire(workspacecoord.Options{Workspace: workspace, Mode: workspacecoord.Exclusive})
+	require.NoError(t, err, "cleanup enters only after both complete protected publication")
+	require.NoError(t, cleanup.CheckNoActivity())
+	require.NoError(t, cleanup.Close())
+}
+
+type pendingPublication struct {
+	manifest    reportpublication.Manifest
+	writerPaths []string
+}
+
+type publicationBarrier struct {
+	atCommit    chan pendingPublication
+	allowCommit chan struct{}
+	committed   chan struct{}
+	allowReturn chan struct{}
+	done        chan error
+	exited      chan struct{}
+}
+
+func newPublicationBarrier() *publicationBarrier {
+	return &publicationBarrier{atCommit: make(chan pendingPublication, 1), allowCommit: make(chan struct{}),
+		committed: make(chan struct{}), allowReturn: make(chan struct{}), done: make(chan error, 1), exited: make(chan struct{})}
+}
+
+// Workers return errors through channels; only the test goroutine makes assertions.
+func concurrentReportPublication(ctx context.Context, workspace, name string, barrier *publicationBarrier) error {
+	return withProviderOperation(workspace, workspacecoord.OperationScan, func(op *providerOperation) error {
+		eval := output.NewEvaluator(name, name, nil, nil, nil, nil)
+		dir := filepath.Join(workspace, ".complytime", "scan")
+		logPath, err := eval.Write(dir, complytime.EvalLogFormatJSON)
 		if err != nil {
 			return err
 		}
-		assert.Len(t, entries, 2, "a prior/live activity must not add a scan startup restriction")
-		cleanup, err := workspacecoord.Acquire(workspacecoord.Options{Workspace: workspace, Mode: workspacecoord.Exclusive})
-		assert.Nil(t, cleanup)
-		assert.ErrorIs(t, err, workspacecoord.ErrBusy)
+		markdown := output.NewMarkdown(name, eval.GemaraLog())
+		markdown.SetEmbedEvaluationLog(logPath)
+		markdownPath, err := markdown.Write(dir)
+		if err != nil {
+			return err
+		}
+		recordScanReport([]*scanPublication{op.publication}, logPath)
+		recordScanReport([]*scanPublication{op.publication}, markdownPath)
+		commit := op.publication.commitManifest
+		op.publication.commitManifest = func(manifest reportpublication.Manifest) error {
+			select {
+			case barrier.atCommit <- pendingPublication{manifest: manifest, writerPaths: []string{logPath, markdownPath}}:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			if err := waitPublicationRelease(ctx, barrier.allowCommit); err != nil {
+				return err
+			}
+			if err := commit(manifest); err != nil {
+				return err
+			}
+			close(barrier.committed)
+			return waitPublicationRelease(ctx, barrier.allowReturn)
+		}
 		return nil
 	})
-	close(release)
+}
+
+func waitPublicationRelease(ctx context.Context, release <-chan struct{}) error {
+	select {
+	case <-release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func awaitPublicationStage[T any](t *testing.T, ctx context.Context, stage <-chan T, done <-chan error) T {
+	t.Helper()
+	select {
+	case value := <-stage:
+		return value
+	case err := <-done:
+		require.NoError(t, err)
+		require.FailNow(t, "scan returned before the expected publication stage")
+	case <-ctx.Done():
+		require.NoError(t, ctx.Err(), "publication barrier deadline")
+	}
+	var zero T
+	return zero
+}
+
+func assertConcurrentActivities(t *testing.T, workspace string, count int) {
+	t.Helper()
+	entries, err := os.ReadDir(coordRecords(workspace))
 	require.NoError(t, err)
-	require.NoError(t, <-done)
-	assertCoordResolved(t, workspace, false)
+	assert.Len(t, entries, count)
+}
+
+func assertPendingActivityIdentity(t *testing.T, workspace string, pending pendingPublication) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(coordRecords(workspace), "operation-"+pending.manifest.ScanID+".json"))
+	require.NoError(t, err)
+	var activity struct {
+		ID        string    `json:"id"`
+		StartedAt time.Time `json:"started_at"`
+	}
+	require.NoError(t, json.Unmarshal(data, &activity))
+	assert.Equal(t, activity.ID, pending.manifest.ScanID)
+	assert.Equal(t, activity.StartedAt, pending.manifest.StartedAt)
+}
+
+func assertPublicationCleanupBusy(t *testing.T, workspace string) {
+	t.Helper()
+	cleanup, err := workspacecoord.Acquire(workspacecoord.Options{Workspace: workspace, Mode: workspacecoord.Exclusive})
+	if cleanup != nil {
+		assert.NoError(t, cleanup.Close())
+	}
+	assert.ErrorIs(t, err, workspacecoord.ErrBusy)
+}
+
+func assertConcurrentManifest(t *testing.T, workspace string, pending pendingPublication) reportpublication.Manifest {
+	t.Helper()
+	path := filepath.Join(workspace, reportpublication.Directory, pending.manifest.ScanID+".json")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	manifest, err := reportpublication.Parse(data)
+	require.NoError(t, err)
+	assert.Equal(t, pending.manifest.ScanID, manifest.ScanID)
+	assert.Equal(t, pending.manifest.StartedAt, manifest.StartedAt)
+	require.Len(t, manifest.Reports, 2)
+	for i, writerPath := range pending.writerPaths {
+		relative, err := filepath.Rel(workspace, writerPath)
+		require.NoError(t, err)
+		data, err := os.ReadFile(writerPath)
+		require.NoError(t, err)
+		sum := sha256.Sum256(data)
+		format := reportpublication.FormatJSON
+		if i == 1 {
+			format = reportpublication.FormatMarkdown
+		}
+		assert.Equal(t, reportpublication.Report{Path: relative, Format: format, SHA256: fmt.Sprintf("%x", sum)}, manifest.Reports[i])
+	}
+	return *manifest
 }
 
 func TestScanPublication_SecondaryWarningAndMetadataFailurePolicies(t *testing.T) {

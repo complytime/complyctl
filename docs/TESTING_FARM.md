@@ -74,14 +74,19 @@ FILESYSTEM_BUILD_TMPDIR=/tmp FILESYSTEM_TMPDIR=/dev/shm make test-filesystem
 Ordinary `make test-unit` remains unchanged. It includes the deterministic
 unavailable-facility tests; only the real nested-mount test is opt-in.
 
-## Native evidence still required
+## Historical native evidence and remaining requirements
 
 Configuration validation and local passes do not certify Testing Farm runs.
-Task 10.8 remains open until retained native results prove all 12 cases in
-both modes on each of Fedora 43, 44, 45, and rawhide x86_64. Task 10.9 requires
-maintainers to verify the actual checks and four-target evidence before merge.
-This does not complete task 5.4's broader Linux/macOS, amd64/arm64, and baseline
-filesystem matrix. Missing external runs remain missing verification.
+Task 10.8 is historically verified at
+`b8d6c80f34f9ce585f31b00a0769b0ed91a5b427`: retained Fedora 43, 44, 45,
+and rawhide x86_64 results cover all 12 cases in both modes, including
+96 child transcripts. The recorded artifact links and verification details
+remain in [the task evidence](../openspec/changes/evidence-cleanup/tasks.md).
+Those results certify that historical revision, not subsequent source changes
+or the current head. Task 10.9 still requires human maintainer verification
+of the actual checks and retained evidence before merge. Task 5.4's broader
+Linux/macOS, amd64/arm64, and baseline-filesystem matrix remains open;
+the historical four-target results do not complete it.
 
 See [contributor guidance](CONTRIBUTING.md) and
 [cleanup scope and recovery](EVIDENCE.md#cleanup-grouping-and-preview).

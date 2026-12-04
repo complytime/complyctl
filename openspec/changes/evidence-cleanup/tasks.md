@@ -676,3 +676,53 @@ their local checks;
   An intermediate broad CLI trace hit slow DNS in untouched registry
   tests; the final complete race run passed without changing network
   behavior, test exclusions, or timeout gates.
+
+### Section 11 council iteration 1 follow-up (2026-12-04)
+
+The cumulative project council at `c8d999e9` returned
+APPROVE WITH ADVISORIES, artifact
+`.uf/artifacts/dispatch/89807f78-d2cb-4fc6-9850-51c08352bd18.json`.
+The following fixes address three independently verified advisories;
+they do not extend that verdict to a later source head or complete
+task 11.13. No implementation push or GitHub mutation occurred.
+
+- `planGroup` now computes eligibility once while its input group is
+  immutable. The report-only test builds a publication graph with
+  10,000 reports, checks every planned report/metadata status and path,
+  and confirms a final report lacking age authority retains the whole
+  group. The positive case exercises the full report-only branch.
+- Report-only planning benchmarks cover 100, 1,000, and 10,000 reports.
+  Three-iteration local measurements at 10,000 reports changed from
+  about 386 ms/op to 0.75 ms/op; allocation counts stayed unchanged.
+  These are measurements, not a new elapsed-time quality threshold.
+  Logs: `/tmp/opencode/section11-council1-report-only-before.log` and
+  `/tmp/opencode/section11-council1-report-only-after.log`.
+- The concurrent regression now writes real JSON and Markdown through
+  both collectors. Barriers surround real metadata commits while
+  shared access remains held. It verifies distinct activity IDs,
+  reused activity starts, exact writer-returned paths and hashes, isolated
+  manifest membership, and cleanup-busy before/between/after commits
+  until both protected intervals finish. Workers return errors to the
+  test goroutine; deadlines only guard hangs, with no timing sleeps.
+  Ten race runs passed. Log:
+  `/tmp/opencode/section11-council1-concurrent-publication-final.log`.
+- The report-only race regression, entire cleanup service race suite,
+  and CLI publication/cleanup race selection passed. The broader
+  selections cover the shared planner and publication commit seam,
+  without rerunning unrelated network-dependent module tests. Logs:
+  `/tmp/opencode/section11-council1-report-only-race.log`,
+  `/tmp/opencode/section11-council1-cleanup-race.log`, and
+  `/tmp/opencode/section11-council1-cli-race.log`.
+- `make lint vet` passed with zero lint issues. Log:
+  `/tmp/opencode/section11-council1-lint-vet-final.log`. Strict OpenSpec and
+  diff checks passed. The prior full-unit evidence above remains
+  qualified to the pre-fix source, not a fresh full-module rerun.
+- Testing Farm guidance and changelog now identify task 10.8's
+  verified historical `b8d6c80f` four-target/96-child evidence. Its
+  links remain intact. This does not certify the later/current head,
+  complete task 5.4, or replace task 10.9's human verification.
+- The old unsupported-temporary-filesystem scaling-fixture advisory
+  remains unchanged and open; it is not a new section 11 regression.
+  Task 11.12's tooling/Gaze limitations also remain open: the last raw
+  Gaze comparison failed on 36 pre-existing regressions with zero new
+  violations. No fresh Gaze pass or gate waiver is claimed here.

@@ -187,17 +187,20 @@ func planGroup(group Group) PlannedGroup {
 			cmp.Compare(boolOrder(a.AgeExclusion), boolOrder(b.AgeExclusion)))
 	})
 	byMember := indexBlockers(planned.Blockers)
+	// Report-only eligibility inspects every report. The group is immutable
+	// throughout planning, so qualify it once rather than once per member.
+	eligible := group.Eligible()
 	for _, evaluation := range group.Evaluations {
 		planned.Members = append(planned.Members,
-			planMember(evaluation.Path, MemberEvaluation, group.Eligible(), byMember[evaluation.Path]))
+			planMember(evaluation.Path, MemberEvaluation, eligible, byMember[evaluation.Path]))
 	}
 	for _, report := range group.Reports {
 		planned.Members = append(planned.Members,
-			planMember(report.Path, MemberReport, group.Eligible(), byMember[report.Path]))
+			planMember(report.Path, MemberReport, eligible, byMember[report.Path]))
 	}
 	for _, publication := range group.Publications {
 		planned.Members = append(planned.Members,
-			planMember(publication.Path, MemberMetadata, group.Eligible(), byMember[publication.Path]))
+			planMember(publication.Path, MemberMetadata, eligible, byMember[publication.Path]))
 	}
 	slices.SortFunc(planned.Members, func(a, b PlannedMember) int {
 		return cmp.Compare(a.Path, b.Path)
