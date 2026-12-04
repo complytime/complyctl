@@ -726,3 +726,59 @@ task 11.13. No implementation push or GitHub mutation occurred.
   Task 11.12's tooling/Gaze limitations also remain open: the last raw
   Gaze comparison failed on 36 pre-existing regressions with zero new
   violations. No fresh Gaze pass or gate waiver is claimed here.
+
+### Authorized scaling-fixture follow-up (2026-12-04)
+
+The previously retained unsupported-temporary-filesystem advisory is
+now locally addressed by a fixture-only change. This supersedes its
+earlier open implementation status, not the requirement for fresh
+council review. Task 11.13 remains unchecked; no push or GitHub write
+occurred. No native/platform matrix completion is claimed.
+
+- The ordinary temporary directory is tried first. On Linux only,
+  production refusal as unsupported storage selects one private
+  `/dev/shm` directory, which production checks probe again. There
+  is no unbounded host search, mount, global environment mutation,
+  skip, or production allowlist change. No usable candidate fails
+  setup explicitly rather than bypassing scaling assertions.
+- Acquired access has registered cleanup before support probing or
+  a caller's fatal assertion. Idempotent release also runs before
+  returning, so fallback cannot retain the primary directory lock.
+  Allocation cleanup is registered immediately after creation.
+- Setup tests cover supported and unsupported candidates, unavailable
+  fallback, acquisition/allocation/probe/release errors, abort cleanup,
+  real lock reacquisition, and real Preview/Run unsupported-storage
+  refusal. A release failure never triggers fallback or hides an error.
+- The parent's exact overlay invocation now passes, with no runtime
+  environment override beyond its original command:
+  `TMPDIR=/tmp/opencode GOTMPDIR=/tmp/opencode go test -mod=vendor`
+  `-count=1 -timeout=90s -exec 'env TMPDIR=/var/tmp GOTMPDIR=/var/tmp'`
+  `./internal/evidencecleanup`
+  `-run '^TestOutcome_ActualBlockedServiceScaling$'`.
+  Log: `/tmp/opencode/section11-scaling-fixture-exact-overlay-final.log`.
+  The verbose evidence log confirms all four 64/10,000-report
+  preview/execution assertion sets and non-nil service errors:
+  `/tmp/opencode/section11-scaling-fixture-overlay.log`.
+- The supported tmpfs race invocation passed the same real scaling
+  assertions plus setup/resource tests. Log:
+  `/tmp/opencode/section11-scaling-fixture-tmpfs-race-final.log`.
+  The final setup suite additionally passed 4 top-level and 13 nested
+  cases under ordinary overlay runtime storage. Log:
+  `/tmp/opencode/section11-scaling-fixture-setup-final.log`.
+- Existing filesystem support/refusal tests and the real overlay
+  refusal branch passed unchanged; overlay remains unsupported for
+  production cleanup. Log:
+  `/tmp/opencode/section11-scaling-fixture-overlay-guards-race.log`.
+  Scaling-related CLI races passed 6 top-level plus 10 nested cases
+  on supported runtime storage. Log:
+  `/tmp/opencode/section11-scaling-fixture-cli-race.log`.
+- `make lint vet` passed with zero lint issues. Log:
+  `/tmp/opencode/section11-scaling-fixture-lint-vet-final.log`.
+  Strict OpenSpec and diff checks passed. Full-module, native-mount,
+  and Gaze checks were not rerun for this test-only fixture change;
+  previous results remain revision-qualified, not new pass claims.
+- One parallel verification attempt exhausted this host's 64 MiB
+  tmpfs while two 10,000-report fixtures ran simultaneously. Serial
+  verification passed without changing size/allocation assertions,
+  exclusions, or timeout gates. Earlier failure log retained:
+  `/tmp/opencode/section11-scaling-fixture-tmpfs-race.log`.

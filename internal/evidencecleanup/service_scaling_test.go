@@ -16,8 +16,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/complytime/complyctl/internal/workspacecoord"
 )
 
 // Use actual small managed reports, all referencing a missing contained file
@@ -25,11 +23,7 @@ import (
 // the top-level failure graph, and the files stay below inventory limits.
 func blockedServiceFixture(t testing.TB, count int) (string, []string) {
 	t.Helper()
-	workspace := t.TempDir()
-	access, err := workspacecoord.Acquire(workspacecoord.Options{Workspace: workspace, Mode: workspacecoord.Exclusive})
-	require.NoError(t, err)
-	require.NoError(t, access.CheckCleanupSupport())
-	require.NoError(t, access.Close())
+	workspace := scalingFixtureWorkspace(t)
 	unit := filepath.Join(managedDirectory, "ampel", resultsDirectory, "policy", "target", fixtureUnit)
 	require.NoError(t, os.MkdirAll(filepath.Join(workspace, unit), 0o700))
 	dir := filepath.Join(workspace, reportDirectory)

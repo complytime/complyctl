@@ -74,6 +74,17 @@ FILESYSTEM_BUILD_TMPDIR=/tmp FILESYSTEM_TMPDIR=/dev/shm make test-filesystem
 Ordinary `make test-unit` remains unchanged. It includes the deterministic
 unavailable-facility tests; only the real nested-mount test is opt-in.
 
+The blocked-service scaling regression runs its real 64/10,000-report
+assertions even when the ordinary temporary directory is overlay-backed.
+It first probes its per-test directory with production cleanup checks.
+On Linux, an unsupported result selects one private runtime directory
+under `/dev/shm` and checks it again. Access and directories have registered
+cleanup; no mounts, global environment changes, or skips are introduced.
+If neither location is usable, fixture setup fails explicitly rather than
+reporting a scaling pass. This affects only that fixture, not production
+filesystem support or the separate unavailable-facility refusal tests.
+Executable build scratch stays outside the runtime fallback directory.
+
 ## Historical native evidence and remaining requirements
 
 Configuration validation and local passes do not certify Testing Farm runs.
