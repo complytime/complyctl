@@ -1,6 +1,6 @@
 % COMPLYCTL(1) Complyctl Manual
 % Marcus Burghardt <maburgha@redhat.com>
-% September 2026
+% November 2026
 
 # NAME
 
@@ -157,6 +157,189 @@ complyctl scan --policy-id my-policy --log-format json
 : EvaluationLog serialization format: **yaml**, **json**
   (default: **yaml**). Can also be set via **COMPLYTIME_LOG_FORMAT**.
 
+## clean
+
+Expire managed report/evaluation groups beneath **.complytime/** in the
+selected workspace. Successful expiry permanently removes both the
+reports and their supporting evaluation directories, including all
+contained outputs. Save anything needed for audit elsewhere and preview
+before deleting:
+
+```bash
+complyctl clean --older-than 30d --dry-run
+complyctl clean --older-than 30d
+```
+
+**--older-than** *duration*
+: Required positive integer followed by lowercase **d**, **h**, or **m**;
+  no default. Days are exactly 24 hours, hours 60 minutes, minutes 60
+  seconds. Maximum counts are **106751d**, **2562047h**, **153722867m**.
+  Rejects zero, leading zeroes, signs, fractions, compounds, whitespace,
+  unsupported units, and overflow before multiplication.
+
+**--dry-run**
+: Preview complete groups without changing workspace files (default:
+  **false**). Does not create configuration, lock files, activity records,
+  reports, evidence, or debug logs. Preview releases access when done;
+  later cleanup independently repeats discovery and preflight.
+
+**--verbose**
+: Include exact UTC capture time/cutoff, group/member paths and reasons,
+  exclusions, and actual removal progress (default: **false**).
+
+**--format** *text|json*
+: Output format (default: **text**). Text summarizes unique reports and
+  evaluations deleted/kept, or would-delete/kept for preview. Ordinary age
+  reasons do not use a **Blocker** label. Actionable safety/access and
+  partial failures remain visible without verbose. JSON always retains
+  full detail, regardless of **--verbose**.
+
+No positional arguments are accepted. Workspace precedence is
+**--workspace** (or **-w**), then **COMPLYTIME_WORKSPACE**, then the
+current directory. Select the existing project root containing
+**.complytime/**. Cleanup does not initialize a missing workspace or
+require configuration, registry credentials, policy resolution, or
+provider installation. Results use stdout; diagnostics use stderr even
+with **--debug**, without creating or modifying the workspace log file.
+
+### Scope and expiry
+
+Cleanup recognizes retained-layout evaluation directories beneath only
+**.complytime/ampel/results/**, **.complytime/opa/results/**, and
+**.complytime/openscap/results/**. Valid intermediate labels contain
+1–80 ASCII letters, digits, underscores, or hyphens. Evaluation names use
+**evaluation-**, a UTC collection-start timestamp in **20060102T150405Z**
+format, a hyphen, and exactly 32 lowercase hexadecimal characters.
+Flat legacy files and unrecognized layouts remain untouched.
+
+Managed reports live directly under **.complytime/scan/**: YAML/JSON
+EvaluationLogs, Markdown with an embedded EvaluationLog, OSCAL, and
+SARIF variants. Validated content establishes relationships; filenames
+alone never prove ownership. Reports sharing any evaluation join one
+group transitively, even when they cite different files within it.
+An unreferenced or incomplete evaluation can qualify only after a
+complete managed-report inventory establishes no report references it.
+
+Every evaluation in a group must start strictly before one captured UTC
+cutoff. Age uses collection start, not modification times, report
+filenames, or optional metadata. A newer, exact-cutoff, future, or
+invalid start retains the whole group. Reports follow their connected
+evaluations' ages. Reports without an establishable evaluation age stay.
+
+Cleanup preserves CLI logs, configuration, scan inputs, working clones,
+generation state, caches, unrelated files, and other workspaces. It does
+not prune labels or managed roots, fetch remote evidence, or expand its
+scope through evidence references. External or renamed report copies
+are outside managed scope; cleanup cannot guarantee their references
+remain valid. Renaming is not an override: unknown report-like files
+inside the report root can block cleanup.
+
+Current SARIF output lacks originating-log and evidence provenance.
+Cleanup therefore refuses workspace planning when a managed SARIF
+report is present, including an empty all-passing report. It never
+guesses associations from a matching filename or silently skips SARIF.
+Unbounded report ambiguity
+likewise refuses the workspace before deletion.
+
+### Safety, support, and failures
+
+Whole-group preflight retains every member unchanged if any member has
+a detectable safety or access failure. Confined traversal refuses
+symlinks, special files, replaced candidates, and mount crossings.
+Eligible groups lose all evidence before report removal begins.
+Unexpected removal failures stop the affected group, retain what
+remains, print exact progress, and return nonzero; independent safe
+groups can continue. An evidence failure leaves all group reports,
+possibly referencing already removed evidence. A report failure can
+leave some reports after all evidence is gone. There is no rollback.
+
+Cleanup and preview require exclusive workspace access. Updated hosts
+coordinate scan/generation, relevant **get** artifact removal, and
+**init**; conflicting access fails promptly. Scan protection extends
+through report publication and normal provider teardown. Normal RPC
+completion and teardown allow removal of the invocation's own activity
+record, including handled application errors. Host interruption, forced
+or abnormal termination, transport failure, or uncertain cancellation
+leaves unresolved activity that blocks cleanup even after lock release.
+Normal completion is not proof that arbitrary descendant tools exited.
+
+Cleanup targets Linux and macOS on amd64 and arm64. Allowed local
+filesystems are ext4, XFS, Btrfs, and tmpfs on Linux, and APFS on macOS.
+Other filesystems, including network, FUSE, overlay, and HFS+, are
+refused. OS support and filesystem support are separate; unavailable
+locking/confinement or unsafe mount layouts also cause refusal. These
+targets do not imply completed native runtime verification on every
+platform. Windows is outside the cleanup support boundary.
+
+Stop older hosts, direct provider callers, and independent writers before
+cleanup: host locks do not stop them. Keep directory and mount layouts
+stable. Unchanged provider binaries work under updated hosts, but
+provider availability does not limit cleanup of existing evidence.
+
+Unresolved activity errors identify exact record paths under
+**.complytime/coordination/operations/**. Pause new scans and stop all
+writers, including provider-launched tools. If shutdown is uncertain,
+restart the complete writer machine/VM or stop its complete isolated
+container environment, prevent job restarts, and stop writers in other
+environments too. Restarting a terminal or complyctl alone is
+insufficient. Only then manually remove the exact identified records,
+not the coordination directory or unrelated files. Records and PIDs are
+diagnostic hints, not authority to kill processes. There is no force or
+automatic stale-record override. Rerun preview; record removal never
+bypasses a live host lock. See the evidence guide's
+[Interrupted-Scan Recovery](https://github.com/complytime/complyctl/blob/main/docs/EVIDENCE.md#interrupted-scan-recovery)
+for the full procedure.
+
+JSON emits exactly one stdout document and newline. Schema version **1**
+contains **schema_version**, **mode**, **workspace**, **captured_time**,
+**cutoff**, **totals**, **groups**, **exclusions**, **removed_paths**,
+**error**, and **path_bytes**. Unknown context/inventory/totals are **null**,
+known-empty arrays **[]**. Times use UTC RFC 3339. Report and evaluation totals each
+contain **deleted**, **kept**, **would_delete**, **partial**, and **failed**.
+Partial members never count as wholly deleted or kept.
+
+Groups retain **id**, **status**, **reasons**, **members**,
+**removed_paths**, and **error**. Members retain **path**, **kind**,
+**status**, **reasons**, **removed_paths**, and **error**. Statuses are
+**would_delete**, **deleted**, **kept**, **blocked**, **partial**, or
+**failed**; exclusions use **excluded** with **path** and **reasons**.
+Reasons have stable **code**, **message**, and **paths**. Errors contain
+**code**, **message**, **paths**, **recovery_steps**, and nested **causes**.
+Removed paths include contained removals before failure, in actual order.
+Incomplete discovery retains known entries but cannot authorize deletion.
+
+The additive **path_bytes** object is always present, **{}** when empty,
+including early errors. Its RFC 6901 JSON Pointer keys identify exact path
+string occurrences; values are original bytes in standard padded RFC 4648
+base64 (**+/** alphabet, no line breaks). When an entry exists, its decoded
+bytes are authoritative; otherwise use the existing string. Valid UTF-8
+paths remain unchanged, including literal U+FFFD. Invalid UTF-8 display
+strings can collide even when original filenames differ.
+
+Coverage includes **workspace**, path-derived group **id**, member and
+exclusion **path**, all reason/error **paths** including recursive
+**causes**, and top-level/group/member **removed_paths**. Each occurrence
+has its own pointer, such as **/groups/0/members/1/removed_paths/0**.
+Pointer tokens escape **~** as **~0** and **/** as **~1**; array indexes
+are zero-based. Filename bytes are values, not pointer tokens. Metadata
+keys use lexical order; removal arrays keep actual successful unlink
+order. Messages and non-path identifiers are not encoded. Eligibility
+and deletion behavior are unchanged.
+
+Early validation/flag errors use JSON when intent is readable. For error
+rendering only, the last explicit **--format=json** or **--format json**
+before literal **--** wins, including after bad arguments/flags. Invalid
+or unreadable final values use stderr text errors; a value starting with
+**--** is unreadable. Invalid **--dry-run** Boolean intent gives null mode.
+Early errors start no workspace hooks or service. If stdout fails, writable
+stderr receives exact available progress and recovery details; errors stay
+nonzero, without retrying deletion or emitting replacement JSON.
+
+No matches, normal age exclusions, and repeated successful cleanup exit
+zero. Invalid arguments, missing workspaces, coordination/inventory
+refusal, safety/access failures, removal errors, and output errors exit
+nonzero, even when independent groups succeeded.
+
 ## doctor
 
 Run pre-flight diagnostics on the workspace. Checks provider
@@ -212,11 +395,12 @@ complyctl completion fish
 These options apply to all commands.
 
 **-d**, **--debug**
-: Output debug logs to stderr and the workspace log file.
+: Output debug logs to stderr and the workspace log file. Exception:
+  **clean**, including preview, uses stderr only and leaves logs unchanged.
 
 **-w**, **--workspace** *directory*
-: Workspace directory. Defaults to the current directory. Can also be
-  set via **COMPLYTIME_WORKSPACE**.
+: Workspace directory. Takes precedence over **COMPLYTIME_WORKSPACE**;
+  otherwise defaults to the current directory.
 
 **-h**, **--help**
 : Show help for complyctl or any subcommand.
@@ -451,6 +635,12 @@ invalid configuration, or zero requirements assessed. Reports and
 summaries are written before the non-zero exit so partial results
 remain available.
 
+For **clean**, normal age exclusions, no matches, and repeated successful
+cleanup return **0**. Validation, coordination, discovery, preflight,
+removal, or output errors return **1**. Returned cleanup results are
+printed even on failure; workspace-wide refusal can provide no plan.
+JSON still includes the versioned envelope with unknown fields null.
+
 To gate a pipeline on compliance results, parse the scan output
 (SARIF, OSCAL) with your policy engine rather than relying on the exit
 code.
@@ -537,7 +727,16 @@ Filenames follow the pattern
 (e.g., **evaluation-log-pol-v1-web-20260729-143012.yaml**).
 
 **.complytime/complyctl.log**
-: Debug log file (created when **--debug** is used).
+: Debug log file (created when **--debug** is used, except by **clean**).
+
+**.complytime/{ampel,opa,openscap}/results/**
+: Provider results roots. Recognized evaluation directories and all their
+contents are indivisible evidence members for **clean**.
+
+**.complytime/coordination/operations/**
+: Host activity records persisted before provider startup. Unresolved
+records block cleanup and require the stopped-writer recovery procedure
+above; they are not age-based cleanup candidates.
 
 # SEE ALSO
 

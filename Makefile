@@ -246,6 +246,10 @@ clean:
 
 ##@ Testing
 
+test-pre-commit-scope: ## test hook scope (requires pytest, pre-commit, Go)
+	@python3 -m pytest tests/pre_commit_scope_test.py
+.PHONY: test-pre-commit-scope
+
 test-release-notes-preview: ## run offline release notes preview tests
 	@python3 -m unittest discover -s tests -p 'release_notes_preview_test.py' -v
 .PHONY: test-release-notes-preview
@@ -278,6 +282,14 @@ api-compatibility: test-api-compatibility api-compatibility-analysis ## run stri
 test-unit:
 	go test -race -v -coverprofile=coverage.out ./...
 .PHONY: test-unit
+
+test-filesystem: ## run real Linux mount tests in both CGO modes; retain execution evidence
+	python3 scripts/test-filesystem.py
+.PHONY: test-filesystem
+
+test-filesystem-runner: ## run offline filesystem runner regressions (Python stdlib)
+	python3 -m unittest discover -s tests -p 'filesystem_runner_test.py' -v
+.PHONY: test-filesystem-runner
 
 sanity: vendor format vet ## ensure code is ready for commit
 	git diff --exit-code

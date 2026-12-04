@@ -19,6 +19,32 @@
 
 ### Added
 
+- Linux cleanup mount-refusal tests have an opt-in `make test-filesystem`
+  target with all 12 scenarios in race/CGO=1 and CGO=0 modes, retained execution
+  evidence, and offline false-green regressions. An independent source-checkout
+  Testing Farm plan targets Fedora 43/44/45/rawhide x86_64; existing Fedora and
+  CentOS RPM smoke checks keep their own plan. Actual native four-target runs
+  and maintainer verification remain outstanding. See `docs/TESTING_FARM.md`.
+- `complyctl clean --older-than <duration>` expires workspace-local managed
+  reports and supporting evaluations as whole preflighted groups, with
+  `--dry-run` preview and host coordination to protect participating
+  scans. Cleanup removes evidence before reports; expiry is irreversible
+  and unexpected failures can leave partial deletion without rollback.
+  Thresholds accept strict positive integer `d`, `h`, or `m` units.
+  Default output summarizes report/evaluation counts; `--verbose` adds
+  paths and progress. `--format json` supplies a version 1 envelope on
+  success and readable-format errors, including exact partial removals.
+  Its additive `path_bytes` map preserves non-UTF-8 paths as base64 keyed
+  by JSON Pointer, so distinct filename bytes remain distinguishable even
+  after partial deletion. Empty metadata is always `{}`; eligibility is
+  unchanged. Retained-group details avoid quadratic blocker duplication,
+  and detected owner-permission restrictions use `access_failure` codes.
+  Linux allows local ext4, XFS, Btrfs, and tmpfs; macOS allows APFS.
+  Unresolved activity and unprovable report relationships fail closed;
+  current managed SARIF reports block cleanup because provenance is
+  missing. See [cleanup guidance](docs/EVIDENCE.md#cleanup-grouping-and-preview)
+  for scope, exclusions, and manual recovery.
+  Spec: `openspec/changes/evidence-cleanup/specs/evidence-cleanup/spec.md`.
 - Cross-repository validation follows the scan's mapped Ampel/Snappy
   evidence instead of filename globs, supports explicit prebuilt hosts via
   `COMPLYCTL_BIN_DIR`, and exports/schema-validates JSON and YAML logs.
@@ -85,6 +111,17 @@
 
 ### Fixed
 
+- Project hooks preserve upstream bytes and license notices by excluding
+  root `vendor/` from `trailing-whitespace`, `end-of-file-fixer`, `go-fmt`,
+  and `check-spdx`. Only the whitespace/EOF hooks additionally preserve
+  these exact scaffolded paths: `.opencode/commands/uf.review-council.md`,
+  `.opencode/commands/uf.review-pr.md`, and
+  `.opencode/commands/uf.address-feedback.md`. These exceptions are not
+  repairs; other commands and archived specs remain checked. Added
+  `make test-pre-commit-scope` for isolated real-hook regression coverage.
+  Spec: `openspec/changes/fix-pre-commit-vendor-scope/specs/project-hook-scope/spec.md`
+  (#972)
+
 - Acceptance-test lint findings resolved with request-local trust
   explanations for test registry access and owner-only configuration
   files. Standalone yamllint excludes vendored files and the generated
@@ -148,6 +185,32 @@
 
 ### Security
 
+- Bumped transitive `github.com/klauspost/compress` from v1.19.2 to
+  v1.20.5, fixing
+  [GO-2026-6865](https://pkg.go.dev/vuln/GO-2026-6865)
+  (CVE-2026-116591, panic on two-block frames in `fse`/`huff0`).
+  Unlike earlier module-level-only advisories, `govulncheck` reported
+  the vulnerable symbols as reachable: go-containerregistry's zstd
+  layer codec is linked in on `complyctl get`'s fetch and signature
+  verification path, so crafted zstd layers could panic the CLI.
+  This is a live fix, not dependency hygiene; the panic is remediated
+  in the upstream decoder and has no local reproduction test.
+- Bumped transitive `golang.org/x/crypto` from v0.58.0 to v0.59.0
+  (with the transitively required `x/mod` v0.42.0, `x/sync` v0.25.0,
+  `x/sys` v0.50.0, `x/term` v0.48.0, and `x/text` v0.44.0 floors),
+  moving the module past the
+  [GO-2026-5932](https://pkg.go.dev/vuln/GO-2026-5932) fixed version
+  (`v0.58.1-0.20261009181718-2f1f834330b2`; the split `openpgp`
+  module itself has no fixed version). The advisory's `openpgp`
+  packages no longer ship in `x/crypto`; `go mod tidy` now records
+  the standalone `golang.org/x/crypto/openpgp v0.1.0-deprecated`
+  module because dependency test closures import `rekor` v1.5.3 PGP
+  helper packages (`pkg/pki/pgp`, `pkg/util/e2eutil`) that complyctl
+  never imports. No `openpgp` package is vendored or in the build
+  graph and `govulncheck` reports no findings; the residual
+  module-level flag clears fully once the sigstore stack moves to
+  Go 1.27 (rekor >= v1.5.5, sigstore-go >= v1.4.0, already in
+  flight as #952).
 - Bumped transitive `golang.org/x/net` from v0.61.0 to v0.62.0,
   clearing two advisories in `golang.org/x/net/html`:
   [GO-2026-6866](https://pkg.go.dev/vuln/GO-2026-6866) (missed
@@ -158,11 +221,7 @@
   the build graph); this is dependency hygiene, not a live exploit
   path. v0.62.0 requires the same `x/crypto`, `x/sys`, `x/term`,
   and `x/text` pins already in place, so there is no transitive
-  drift. `golang.org/x/crypto/openpgp`
-  ([GO-2026-5932](https://pkg.go.dev/vuln/GO-2026-5932), unmaintained
-  by design, no fixed version) remains flagged at the module level
-  only; its packages are absent from the build graph and `govulncheck`
-  reports 0 reachable symbols, so no action is required.
+  drift.
 - Transitive `oras-go` bump via `go-gemara` v0.9.1 addresses
   CVE-2026-50163. (#813)
 

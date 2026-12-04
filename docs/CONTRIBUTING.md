@@ -20,6 +20,17 @@ All pull requests (PRs) must meet the following requirements before being merged
 2. Ensure all required tests pass.
 3. Receive **at least two approvals** from project maintainers or reviewers.
 
+## Linux filesystem tests
+
+Run `make test-filesystem` for the real cleanup mount-refusal tests on Linux.
+This opt-in check runs all 12 scenarios with race/CGO=1 and then CGO=0, retains
+both statuses and execution evidence, and fails when required facilities are
+unavailable. `make test-filesystem-runner` tests false-green prevention offline.
+The default unit suite keeps deterministic unavailable-facility coverage.
+See [Testing Farm guidance](TESTING_FARM.md) for prerequisites, temporary
+directory selection, evidence, and the separate native verification still
+required before merge. No CLI behavior or existing quality threshold changes.
+
 ## Provider API Compatibility
 
 Changes to provider-facing APIs must preserve compatibility with the latest
