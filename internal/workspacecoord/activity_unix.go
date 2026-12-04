@@ -44,7 +44,8 @@ func (a *Access) beginActivity(opts ActivityOptions,
 		return nil, fmt.Errorf("allocate activity identity: %w", err)
 	}
 	id := hex.EncodeToString(token[:])
-	op := &Activity{access: a, name: "operation-" + id + ".json"}
+	op := &Activity{access: a, name: "operation-" + id + ".json",
+		id: id, startedAt: opts.StartedAt.UTC()}
 	op.contents, err = a.activityContents(opts, id)
 	if err != nil {
 		return nil, err
@@ -204,6 +205,10 @@ func (a *Access) blockedActivity(path string, cause error) error {
 }
 
 func (a *Access) openActivityDirectories(create bool) (_ []*os.File, err error) {
+	return a.openCoordinationDirectories(operationsDirectory, create)
+}
+
+func (a *Access) openCoordinationDirectories(leaf string, create bool) (_ []*os.File, err error) {
 	if err := a.Validate(); err != nil {
 		return nil, err
 	}
@@ -214,7 +219,7 @@ func (a *Access) openActivityDirectories(create bool) (_ []*os.File, err error) 
 		}
 	}()
 	parent := a.file
-	for _, name := range []string{activityDirectory, coordinationDirectory, operationsDirectory} {
+	for _, name := range []string{activityDirectory, coordinationDirectory, leaf} {
 		path := filepath.Join(parent.Name(), name)
 		if create {
 			if err := mkdirActivityAt(parent, name); err != nil {
@@ -318,9 +323,13 @@ func (a *Activity) validateDirectories(dirs []*os.File) error {
 }
 
 func (a *Access) compareActivityDirectories(original []os.FileInfo, dirs []*os.File) error {
+	return a.compareCoordinationDirectories(original, dirs, operationsDirectory)
+}
+
+func (a *Access) compareCoordinationDirectories(original []os.FileInfo, dirs []*os.File, leaf string) error {
 	if len(original) != len(dirs) {
 		return a.blockedActivity(filepath.Join(a.path, activityDirectory,
-			coordinationDirectory, operationsDirectory), fmt.Errorf("activity directory layout changed"))
+			coordinationDirectory, leaf), fmt.Errorf("activity directory layout changed"))
 	}
 	for i, dir := range dirs {
 		info, err := dir.Stat()

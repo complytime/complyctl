@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/complytime/complyctl/internal/reportpublication"
 )
 
 // removal is a single-member filesystem primitive, not group authorization.
@@ -23,12 +25,13 @@ import (
 // opened identities until close trades descriptor use for confinement (SRP);
 // descriptor exhaustion fails preparation without deleting anything.
 type removal struct {
-	workspace *os.File
-	root      *removalEntry
-	opened    []*os.File
-	guard     func() error
-	unlink    func(*os.File, string, bool) error
-	removed   []string
+	expectedDigest string
+	workspace      *os.File
+	root           *removalEntry
+	opened         []*os.File
+	guard          func() error
+	unlink         func(*os.File, string, bool) error
+	removed        []string
 }
 
 type removalEntry struct {
@@ -78,6 +81,11 @@ func validateRemovalPath(path string, identity os.FileInfo) error {
 		if format != "" {
 			return nil
 		}
+	}
+	if identity.Mode().IsRegular() && filepath.Dir(path) == reportpublication.Directory &&
+		strings.HasSuffix(path, ".json") &&
+		reportpublication.ValidID(strings.TrimSuffix(filepath.Base(path), ".json")) {
+		return nil
 	}
 	return validateRemovalEvaluationPath(path, identity)
 }
@@ -231,6 +239,9 @@ func (r *removal) validate(node *removalEntry) (err error) {
 }
 
 func (r *removal) remove() error {
+	if err := r.verifyDigest(); err != nil {
+		return err
+	}
 	if err := r.guard(); err != nil {
 		return err
 	}
@@ -267,10 +278,29 @@ func (r *removal) removeEntry(node *removalEntry) error {
 	if err := r.revalidate(node); err != nil {
 		return err
 	}
+	if node == r.root {
+		if err := r.verifyDigest(); err != nil {
+			return err
+		}
+	}
 	if err := r.unlink(node.parent.file, node.name, node.identity.IsDir()); err != nil {
 		return fmt.Errorf("unlink member entry %q: %w", node.path, err)
 	}
 	r.removed = append(r.removed, node.path)
+	return nil
+}
+
+func (r *removal) verifyDigest() error {
+	if r.expectedDigest == "" {
+		return nil
+	}
+	data, err := io.ReadAll(io.NewSectionReader(r.root.file, 0, maxReportBytes+1))
+	if err != nil {
+		return fmt.Errorf("recheck bound member bytes: %w", err)
+	}
+	if len(data) > maxReportBytes || reportpublication.Digest(data) != r.expectedDigest {
+		return fmt.Errorf("bound member hash changed: %q", r.root.path)
+	}
 	return nil
 }
 

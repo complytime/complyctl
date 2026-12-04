@@ -98,5 +98,5 @@ func TestCleanOutput_EarlyErrorPathBytes(t *testing.T) {
 	options.errOut = &diagnostics
 	writeErr := errors.New("stdout failed")
 	require.ErrorIs(t, options.writeOutcome(&cleanFailureWriter{err: writeErr}, outcome, failure), writeErr)
-	assert.Contains(t, diagnostics.String(), `Actually removed: "unknown/\xff"`)
+	assert.Contains(t, diagnostics.String(), `removed "unknown/\xff"`)
 }

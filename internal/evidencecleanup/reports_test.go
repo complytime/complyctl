@@ -410,7 +410,12 @@ func TestInventoryReports_InlinePayloadAndUnrelatedFilesAreNotTargets(t *testing
 	require.NoError(t, err)
 	require.Len(t, result.Reports, 1)
 	assert.Empty(t, result.Reports[0].Evaluations)
-	assert.Equal(t, []string{"report has no establishable evaluation age"}, result.Reports[0].Reasons)
+	assert.Empty(t, result.Reports[0].Reasons, "discovery does not make age decisions")
+	group := Group{Reports: result.Reports}
+	preflightGroup(&group, AgeWindow{}, func(string, os.FileInfo) error { return nil })
+	require.Len(t, group.Blockers, 1, "preflight is the single no-age authority")
+	assert.Equal(t, CodeDiscovery, group.Blockers[0].Code)
+	assert.Equal(t, "report has no establishable evaluation age", group.Blockers[0].Reason)
 	assert.Contains(t, result.Exclusions, DiscoveryExclusion{
 		Path: filepath.Join(reportDirectory, "notes.txt"), Reason: "unrelated report-directory entry"})
 }

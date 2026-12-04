@@ -143,7 +143,10 @@ func TestOutcome_IncompleteInventoryPreservesKnownEntries(t *testing.T) {
 		paths := []string{}
 		for _, group := range outcome.Groups {
 			assert.Equal(t, OutcomeBlocked, group.Status)
-			assert.Equal(t, CodeDiscovery, group.Error.Code)
+			assert.Nil(t, group.Error, "global discovery detail belongs only to /error")
+			require.NotEmpty(t, group.Reasons)
+			assert.Equal(t, CodeDiscovery, group.Reasons[0].Code)
+			assert.Equal(t, "inventory incomplete; see /error", group.Reasons[0].Message)
 			for _, member := range group.Members {
 				paths = append(paths, member.Path)
 			}
@@ -387,7 +390,7 @@ func TestOutcome_OwnerModeAccessFailure(t *testing.T) {
 		assert.Equal(t, OutcomeBlocked, group.Status)
 		require.Len(t, group.Reasons, 1)
 		assert.Equal(t, CodeAccess, group.Reasons[0].Code)
-		assert.Equal(t, []string{unit}, group.Reasons[0].Paths)
+		assert.Equal(t, []string{unit, filepath.Join(unit, "nested")}, group.Reasons[0].Paths)
 		require.NotNil(t, group.Error)
 		assert.Equal(t, CodeAccess, group.Error.Code)
 		require.Len(t, group.Members, 2)

@@ -61,6 +61,7 @@ func cleanCmdWithOptions(o *cleanOptions) *cobra.Command {
 		Short: "Expire workspace reports and their supporting evidence",
 		Long: "Expire managed report/evaluation groups beneath .complytime in the selected workspace.\n" +
 			"Age uses evaluation collection-start time, strictly before the cutoff.\n" +
+			"Strict zero-evaluation reports can use validated first-party publication start.\n" +
 			"No configuration, registry credentials, policy resolution or providers are required.\n\n" +
 			cleanConsequences + "\nPreview first with --dry-run; it does not reserve a later cleanup.",
 		Example: "complyctl clean --older-than 30d --dry-run\n" +
@@ -140,7 +141,7 @@ func writeCleanText(out io.Writer, text string) error {
 	if text == "" {
 		return nil
 	}
-	n, err := io.WriteString(out, text)
+	n, err := writeCleanupString(out, text)
 	if err == nil && n != len(text) {
 		err = io.ErrShortWrite
 	}

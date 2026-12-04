@@ -73,7 +73,7 @@ func TestCleanCommands_CleanupFirstRefusesBeforeProviderStartup(t *testing.T) {
 	assertCleanWorkspaceUnchanged(t, workspace, before)
 	releaseCoordStage(t, conn)
 	require.NoError(t, clean.Wait(), cleanLogs.String())
-	assert.Contains(t, cleanLogs.String(), "Deleted: 1 reports and 1 evaluations.")
+	assert.Contains(t, cleanLogs.String(), "Deleted: 1 report files and 1 evaluation directories.")
 	assert.NoDirExists(t, filepath.Join(workspace, unit))
 	assert.NoFileExists(t, filepath.Join(workspace, report))
 	assertCoordResolved(t, workspace, false)
@@ -124,12 +124,12 @@ func assertCleanCoordExpired(t *testing.T, root, workspace, unit, report string,
 	t.Helper()
 	cmd, logs := startCoordHost(t, root, "clean-preview", "", "")
 	assertCleanCoordResult(t, cmd.Wait(), logs.String(), published)
-	assert.Contains(t, logs.String(), "Would delete: 1 reports and 1 evaluations.")
+	assert.Contains(t, logs.String(), "Would delete: 1 report files and 1 evaluation directories.")
 	assert.FileExists(t, filepath.Join(workspace, unit, "proof.json"))
 	assert.FileExists(t, filepath.Join(workspace, report))
 	cmd, logs = startCoordHost(t, root, "clean", "", "")
 	assertCleanCoordResult(t, cmd.Wait(), logs.String(), published)
-	assert.Contains(t, logs.String(), "Deleted: 1 reports and 1 evaluations.")
+	assert.Contains(t, logs.String(), "Deleted: 1 report files and 1 evaluation directories.")
 	assert.NoDirExists(t, filepath.Join(workspace, unit))
 	assert.NoFileExists(t, filepath.Join(workspace, report))
 }
@@ -142,7 +142,7 @@ func assertCleanCoordResult(t *testing.T, err error, text string, published bool
 		// that bounded group must not prevent expiry of the old independent group.
 		require.Error(t, err, text)
 		assert.Contains(t, text, "report has no establishable evaluation age")
-		assert.Contains(t, text, "Kept: 2 reports and 0 evaluations.")
+		assert.Contains(t, text, "Retained (includes blocked): 2 report files and 0 evaluation directories.")
 	} else {
 		require.NoError(t, err, text)
 	}

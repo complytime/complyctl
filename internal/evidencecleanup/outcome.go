@@ -69,19 +69,49 @@ type ReasonCode string
 
 // Reason identifies a stable decision and its affected workspace-relative paths.
 type Reason struct {
-	Code    ReasonCode `json:"code"`
-	Message string     `json:"message"`
-	Paths   []string   `json:"paths"`
+	// DiagnosticID identifies a check across its in-process projections only.
+	DiagnosticID DiagnosticID `json:"-"`
+	origin       error
+	// ErrorMirror delegates this reason's detail to the member error that the
+	// service constructed from the same failure, including independent joins.
+	ErrorMirror bool `json:"-"`
+	// SharedError points to the single envelope error; it is not a local cause.
+	SharedError bool       `json:"-"`
+	Code        ReasonCode `json:"code"`
+	Message     string     `json:"message"`
+	Paths       []string   `json:"paths"`
 }
 
 // OutcomeError preserves machine-readable failures and actionable recovery.
 // Causes are structured children, not strings requiring classification by a client.
 type OutcomeError struct {
+	// DiagnosticID links only proven projections of the same check/cause.
+	DiagnosticID DiagnosticID `json:"-"`
+	// ContextOnly carries structural paths/recovery, not an independent failure.
+	ContextOnly   bool `json:"-"`
+	origin        error
+	aggregate     bool
 	Code          ReasonCode      `json:"code"`
 	Message       string          `json:"message"`
 	Paths         []string        `json:"paths"`
 	RecoverySteps []string        `json:"recovery_steps"`
 	Causes        []*OutcomeError `json:"causes"`
+}
+
+// Details returns distinct contextual branches without recursively repeating
+// unary wrapping prose. The complete wire error graph remains unchanged.
+func (e *OutcomeError) Details() []*OutcomeError {
+	if e == nil {
+		return nil
+	}
+	if !e.aggregate {
+		return []*OutcomeError{e}
+	}
+	var details []*OutcomeError
+	for _, cause := range e.Causes {
+		details = append(details, cause.Details()...)
+	}
+	return details
 }
 
 // OutcomeMember describes one indivisible member, even after partial execution.
@@ -173,10 +203,18 @@ func blockerCode(blocker GroupBlocker) ReasonCode {
 func blockerReasons(blockers []GroupBlocker) []Reason {
 	reasons := []Reason{}
 	for _, blocker := range blockers {
-		reasons = append(reasons, Reason{Code: blockerCode(blocker), Message: blocker.Reason,
-			Paths: []string{blocker.Path}})
+		reasons = append(reasons, Reason{DiagnosticID: blocker.diagnosticID, origin: blocker.cause,
+			Code: blockerCode(blocker), Message: blocker.Reason,
+			Paths: blockerPaths(blocker)})
 	}
 	return reasons
+}
+
+func blockerPaths(blocker GroupBlocker) []string {
+	if len(blocker.Paths) > 0 {
+		return nonnil(blocker.Paths)
+	}
+	return []string{blocker.Path}
 }
 
 func preflightCode(err error) ReasonCode {
@@ -197,6 +235,7 @@ func outcomeExclusions(exclusions []DiscoveryExclusion) []OutcomeExclusion {
 }
 
 func plannedOutcome(group PlannedGroup) OutcomeGroup {
+	group.Blockers = identifyBlockers(group.Blockers)
 	result := OutcomeGroup{Status: OutcomeWouldDelete, Reasons: blockerReasons(group.Blockers),
 		Members: []OutcomeMember{}, RemovedPaths: []string{}}
 	if len(group.Blockers) > 0 {
@@ -206,7 +245,7 @@ func plannedOutcome(group PlannedGroup) OutcomeGroup {
 		if !blocker.AgeExclusion {
 			result.Status = OutcomeBlocked
 			result.Error = appendOutcomeError(result.Error,
-				DescribeError(ErrPreflightBlocked, blockerCode(blocker), blocker.Path))
+				blockerError(blocker, ErrPreflightBlocked))
 		}
 	}
 	byMember := indexBlockers(group.Blockers)
@@ -227,7 +266,7 @@ func PreviewOutcome(result *PreviewResult, err error) Outcome {
 	mode := ModePreview
 	outcome := observedOutcome(err, &mode)
 	if result == nil {
-		return FinalizeOutcome(outcome)
+		return finalizeDiagnosticOutcome(outcome)
 	}
 	setOutcomeContext(&outcome, result.Workspace, result.Age)
 	outcome.Groups = []OutcomeGroup{}
@@ -236,7 +275,7 @@ func PreviewOutcome(result *PreviewResult, err error) Outcome {
 	}
 	outcome.Exclusions = outcomeExclusions(result.Exclusions)
 	outcome.Totals = outcomeTotals(outcome.Groups)
-	return FinalizeOutcome(outcome)
+	return finalizeDiagnosticOutcome(outcome)
 }
 
 // ExecutionOutcome exposes exact observed progress, not attempted or planned unlinks.
@@ -244,7 +283,7 @@ func ExecutionOutcome(result *Result, err error) Outcome {
 	mode := ModeExecution
 	outcome := observedOutcome(err, &mode)
 	if result == nil {
-		return FinalizeOutcome(outcome)
+		return finalizeDiagnosticOutcome(outcome)
 	}
 	setOutcomeContext(&outcome, result.Workspace, result.Age)
 	outcome.Groups = []OutcomeGroup{}
@@ -255,10 +294,11 @@ func ExecutionOutcome(result *Result, err error) Outcome {
 	}
 	outcome.Exclusions = outcomeExclusions(result.Exclusions)
 	outcome.Totals = outcomeTotals(outcome.Groups)
-	return FinalizeOutcome(outcome)
+	return finalizeDiagnosticOutcome(outcome)
 }
 
 func executionOutcomeGroup(group GroupExecution) OutcomeGroup {
+	group.Blockers = identifyBlockers(group.Blockers)
 	result := OutcomeGroup{Status: OutcomeKept, Reasons: blockerReasons(group.Blockers),
 		Members: []OutcomeMember{}, RemovedPaths: nonnil(group.RemovedPaths)}
 	if len(group.Blockers) > 0 {
@@ -277,8 +317,12 @@ func executionOutcomeGroup(group GroupExecution) OutcomeGroup {
 		if result.Error == nil {
 			result.Error = DescribeError(errors.New(group.Failure), CodeRemoval)
 		}
+		message := "group stopped after failure; remaining members retained; no rollback"
+		if group.PartialLoss {
+			message = "Partial deletion; remaining members retained; no rollback."
+		}
 		result.Reasons = append(result.Reasons, Reason{Code: CodeRemoval,
-			Message: "group stopped after failure; remaining members retained; no rollback",
+			Message: message,
 			Paths:   []string{}})
 	}
 	byMember := indexBlockers(group.Blockers)
@@ -320,7 +364,7 @@ func executionOutcomeMember(member MemberResult, reasons []Reason) OutcomeMember
 		if item.Error == nil {
 			item.Error = DescribeError(errors.New(member.Failure), CodeRemoval, member.Path)
 		}
-		item.Reasons = append(item.Reasons, Reason{Code: CodeRemoval, Message: member.Failure,
+		item.Reasons = append(item.Reasons, Reason{ErrorMirror: true, Code: CodeRemoval, Message: member.Failure,
 			Paths: []string{member.Path}})
 	}
 	return item
@@ -335,9 +379,14 @@ func outcomeTotals(groups []OutcomeGroup) *OutcomeTotals {
 				continue
 			}
 			seen[member.Path] = true
-			counts := &totals.Evaluations
-			if member.Kind == MemberReport {
+			var counts *MemberTotals
+			switch member.Kind {
+			case MemberReport:
 				counts = &totals.Reports
+			case MemberEvaluation:
+				counts = &totals.Evaluations
+			default:
+				continue
 			}
 			countOutcome(counts, member)
 		}
@@ -376,9 +425,11 @@ type observationError struct {
 
 // failureContext records a service operation boundary without classifying prose.
 type failureContext struct {
-	cause error
-	code  ReasonCode
-	paths []string
+	diagnosticID    DiagnosticID
+	diagnosticCause error
+	cause           error
+	code            ReasonCode
+	paths           []string
 }
 
 func (e *failureContext) Error() string { return e.cause.Error() }
@@ -436,12 +487,12 @@ func observeInventory(err error, inventory *ReportInventory) error {
 		item := plannedOutcome(planGroup(group))
 		item.Status = OutcomeBlocked
 		item.Reasons = []Reason{{Code: CodeDiscovery,
-			Message: "inventory incomplete; no removal authorized", Paths: []string{item.ID}}}
-		item.Error = DescribeError(err, CodeDiscovery, item.ID)
+			Message: "inventory incomplete; see /error", Paths: []string{item.ID}, SharedError: true}}
+		item.Error = nil
 		for i := range item.Members {
 			item.Members[i].Status = OutcomeBlocked
-			item.Members[i].Reasons = nonnil(item.Reasons)
-			item.Members[i].Error = DescribeError(err, CodeDiscovery, item.Members[i].Path)
+			item.Members[i].Reasons = append(item.Members[i].Reasons, Reason{Code: CodeDiscovery,
+				Message: "inventory incomplete; see /error", Paths: []string{item.Members[i].Path}, SharedError: true})
 		}
 		outcome.Groups = append(outcome.Groups, item)
 	}
@@ -492,7 +543,7 @@ func appendOutcomeError(existing, next *OutcomeError) *OutcomeError {
 		existing.Causes = append(existing.Causes, next)
 		return existing
 	}
-	return &OutcomeError{Code: CodeCombined, Message: combinedCleanupMessage,
+	return &OutcomeError{aggregate: true, Code: CodeCombined, Message: combinedCleanupMessage,
 		Paths: append(nonnil(existing.Paths), next.Paths...), RecoverySteps: []string{},
 		Causes: []*OutcomeError{existing, next}}
 }
@@ -513,7 +564,7 @@ func memberBlockerError(path string, blockers []GroupBlocker) *OutcomeError {
 	for _, blocker := range blockers {
 		if blocker.Path == path && !blocker.AgeExclusion {
 			detail = appendOutcomeError(detail,
-				DescribeError(errors.New(blocker.Reason), blockerCode(blocker), path))
+				blockerError(blocker, errors.New(blocker.Reason)))
 		}
 	}
 	return detail

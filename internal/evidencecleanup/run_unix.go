@@ -92,6 +92,9 @@ func indexGroupsByMember(groups []Group) map[string]*Group {
 		for _, member := range group.Reports {
 			byMember[member.Path] = group
 		}
+		for _, member := range group.Publications {
+			byMember[member.Path] = group
+		}
 	}
 	return byMember
 }
@@ -121,6 +124,11 @@ func executeGroup(workspace *os.File, group Group, outcome *GroupExecution,
 		return err
 	}
 	for _, member := range prepared {
+		if err := errors.Join(member.guard(), member.validateTree(member.root), member.verifyDigest()); err != nil {
+			return fmt.Errorf("revalidate complete group before removal: %w", err)
+		}
+	}
+	for _, member := range prepared {
 		if err := removeGroupMember(member, outcome, validate); err != nil {
 			return fmt.Errorf("cleanup group stopped; partial deletion possible; no rollback: %w", err)
 		}
@@ -133,12 +141,18 @@ func prepareGroup(workspace *os.File, group Group, outcome *GroupExecution,
 	prepare removalPreparer,
 ) ([]*removal, error) {
 	var prepared []*removal
+	digests := groupBindingDigests(group)
 	prepareMember := func(path string, identity os.FileInfo) error {
 		member, err := prepare(workspace, path, identity)
+		if err == nil {
+			member.expectedDigest = digests[path]
+			prepared = append(prepared, member)
+			err = member.verifyDigest()
+		}
 		if err != nil {
 			reason := fmt.Sprintf("prepare removal: %v", err)
 			outcome.Blockers = append(outcome.Blockers, GroupBlocker{
-				Path: path, Reason: reason, Code: preflightCode(err)})
+				Path: path, Reason: reason, Code: preflightCode(err), cause: err})
 			for i := range outcome.Members {
 				outcome.Members[i].Reasons = []string{"entire group retained; see blocking members"}
 				if outcome.Members[i].Path == path {
@@ -149,7 +163,6 @@ func prepareGroup(workspace *os.File, group Group, outcome *GroupExecution,
 			}
 			return fmt.Errorf("%w: member %q: %w; entire group retained", ErrPreflightBlocked, path, err)
 		}
-		prepared = append(prepared, member)
 		return nil
 	}
 	// Evidence-first order is independent of the presentation's path order.
@@ -163,7 +176,23 @@ func prepareGroup(workspace *os.File, group Group, outcome *GroupExecution,
 			return prepared, err
 		}
 	}
+	for _, member := range group.Publications {
+		if err := prepareMember(member.Path, member.Identity); err != nil {
+			return prepared, err
+		}
+	}
 	return prepared, nil
+}
+
+func groupBindingDigests(group Group) map[string]string {
+	digests := make(map[string]string)
+	for _, report := range group.Reports {
+		digests[report.Path] = report.BoundDigest
+	}
+	for _, publication := range group.Publications {
+		digests[publication.Path] = publication.Digest
+	}
+	return digests
 }
 
 func removeGroupMember(member *removal, group *GroupExecution, validate func() error) error {
@@ -193,5 +222,7 @@ func removeGroupMember(member *removal, group *GroupExecution, validate func() e
 	for _, result := range group.Members {
 		group.PartialLoss = group.PartialLoss || len(result.RemovedPaths) > 0
 	}
-	return fmt.Errorf("remove member %q: %w", outcome.Path, err)
+	return &failureContext{code: CodeRemoval, paths: []string{outcome.Path},
+		diagnosticCause: err,
+		cause:           fmt.Errorf("remove member %q: %w", outcome.Path, err)}
 }

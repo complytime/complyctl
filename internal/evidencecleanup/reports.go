@@ -3,6 +3,7 @@
 package evidencecleanup
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,38 +11,50 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/complytime/complyctl/internal/reportpublication"
 )
 
 const (
-	reportDirectory   = ".complytime/scan"
-	maxReportBytes    = 8 << 20
-	maxInventoryBytes = 256 << 20
-	maxReportEntries  = 10000
+	reportDirectory   = reportpublication.ReportDirectory
+	maxReportBytes    = reportpublication.MaxBytes
+	maxInventoryBytes = reportpublication.MaxInventoryBytes
+	maxReportEntries  = reportpublication.MaxEntries
 	formatEvaluation  = "evaluation-log"
-	formatMarkdown    = "markdown"
-	formatOSCAL       = "oscal"
-	formatSARIF       = "sarif"
+	formatMarkdown    = reportpublication.FormatMarkdown
+	formatOSCAL       = reportpublication.FormatOSCAL
+	formatSARIF       = reportpublication.FormatSARIF
 )
 
 // ManagedReport records content-derived relationships, not deletion authority.
 // Paths are workspace-relative. Reasons retain this report and every connected
 // evaluation during later group preflight. Identity must be revalidated there.
 type ManagedReport struct {
-	Path        string
-	Format      string
-	PolicyID    string
-	TargetID    string
-	Evaluations []string
-	Reasons     []string
-	Identity    os.FileInfo
+	reasonDetails     []GroupBlocker
+	publicationFormat string
+	ZeroEvaluations   bool
+	PublicationStart  time.Time
+	Digest            string
+	BoundDigest       string
+	Path              string
+	Format            string
+	PolicyID          string
+	TargetID          string
+	Evaluations       []string
+	Reasons           []string
+	Identity          os.FileInfo
 }
 
 // ReportInventory is a complete managed inventory, including reportless units.
 // It contains no age selection, transitive groups, or removal authorization.
 type ReportInventory struct {
-	Evaluations []Evaluation
-	Reports     []ManagedReport
-	Exclusions  []DiscoveryExclusion
+	Evaluations  []Evaluation
+	Reports      []ManagedReport
+	Exclusions   []DiscoveryExclusion
+	Publications []ManagedPublication
+	bytes        int64
+	entries      int
 }
 
 // InventoryReports inventories existing evaluations and all managed reports.
@@ -78,6 +91,9 @@ func InventoryReports(opts DiscoveryOptions) (result *ReportInventory, err error
 	if err := inventoryReportDirectory(workspace, canonical, result); err != nil {
 		return nil, fmt.Errorf("inventory managed reports: %w", err)
 	}
+	if err := inventoryPublications(workspace, result); err != nil {
+		return nil, fmt.Errorf("inventory report publications: %w", err)
+	}
 	if err := validate(); err != nil {
 		return nil, fmt.Errorf("revalidate report workspace: %w", err)
 	}
@@ -100,6 +116,7 @@ func inventoryReportDirectory(workspace *os.File, canonical string, result *Repo
 		names, readErr := dir.Readdirnames(readDirectoryBatch)
 		for _, name := range names {
 			count++
+			result.entries++
 			if count > maxReportEntries {
 				return fmt.Errorf("report directory entry limit exceeded")
 			}
@@ -144,6 +161,7 @@ func inventoryReportEntry(workspace, dir *os.File, canonical, name string,
 		return err
 	}
 	*remaining -= int64(len(data))
+	result.bytes += int64(len(data))
 	if *remaining < 0 {
 		return fmt.Errorf("aggregate report byte limit exceeded")
 	}
@@ -152,7 +170,16 @@ func inventoryReportEntry(workspace, dir *os.File, canonical, name string,
 		return err
 	}
 	report := ManagedReport{Path: filepath.Join(reportDirectory, name), Format: format,
-		PolicyID: parsed.policy, TargetID: parsed.target, Identity: identity}
+		PolicyID: parsed.policy, TargetID: parsed.target, Identity: identity,
+		ZeroEvaluations: parsed.zeroEvaluations, Digest: reportpublication.Digest(data)}
+	// Legacy report names may contain bytes forbidden by the new manifest
+	// format. Keep their original inventory behavior without granting bindings.
+	if wireFormat, formatErr := reportpublication.ReportFormat(report.Path); formatErr == nil {
+		report.publicationFormat = wireFormat
+	}
+	if report.publicationFormat == reportpublication.FormatJSON && !json.Valid(data) {
+		report.publicationFormat = ""
+	}
 	if err := resolveReportEvidence(workspace, canonical, parsed, evaluations, &report); err != nil {
 		return err
 	}

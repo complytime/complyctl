@@ -1389,8 +1389,8 @@ func TestWriteFormatReports_MixedSuccess_OneFailsOtherSucceeds(t *testing.T) {
 	// Inject a SARIF failure while leaving OSCAL intact.
 	origSARIF := writeSARIFReport
 	t.Cleanup(func() { writeSARIFReport = origSARIF })
-	writeSARIFReport = func(_ *output.Evaluator, _ string) error {
-		return errors.New("simulated sarif failure")
+	writeSARIFReport = func(_ *output.Evaluator, _ string) (string, error) {
+		return "", errors.New("simulated sarif failure")
 	}
 
 	oldStderr := os.Stderr

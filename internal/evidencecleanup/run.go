@@ -163,6 +163,9 @@ func executionTotals(result *Result) ExecutionTotals {
 			totals.RetainedGroups++
 		}
 		for _, member := range group.Members {
+			if member.Kind != MemberReport && member.Kind != MemberEvaluation {
+				continue
+			}
 			switch member.Status {
 			case ExecutionDeleted:
 				totals.DeletedMembers++

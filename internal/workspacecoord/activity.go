@@ -45,6 +45,8 @@ type ActivityOptions struct {
 // deliberately no deferred Close that removes the record. Access.Close closes
 // its descriptor without clearing uncertainty.
 type Activity struct {
+	id          string
+	startedAt   time.Time
 	access      *Access
 	file        *os.File
 	name        string
@@ -52,6 +54,10 @@ type Activity struct {
 	directories []os.FileInfo
 	completed   bool
 }
+
+// Identity returns the existing operation identity/start without reading a
+// record, parsing a filename, recapturing time, or generating another token.
+func (a *Activity) Identity() (string, time.Time) { return a.id, a.startedAt }
 
 type activityRecord struct {
 	Version      int       `json:"version"`

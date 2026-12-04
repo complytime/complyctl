@@ -120,26 +120,32 @@ func (o *cleanOptions) writeOutcome(out io.Writer, outcome evidencecleanup.Outco
 	// Workspace fallback and early-error context can be added after the initial
 	// service result. Refresh through the service, never by walking paths here.
 	outcome = evidencecleanup.FinalizeOutcome(outcome)
-	text := cleanOutcomeText(outcome, o.verbose)
+	var text string
 	if o.format == complytime.OutputFormatJSON || cleanErrorJSON(o.rawArgs, serviceErr) {
 		data, err := json.Marshal(outcome)
 		if err != nil {
-			return errors.Join(serviceErr, fmt.Errorf("encode cleanup results: %w", err))
+			return o.failedOutcome(outcome, serviceErr, fmt.Errorf("encode cleanup results: %w", err))
 		}
 		text = string(data) + "\n"
+	} else {
+		text = cleanOutcomeText(outcome, o.verbose)
 	}
 	writeErr := writeCleanText(out, text)
 	if writeErr == nil {
-		return serviceErr
+		if serviceErr != nil {
+			return reportedCleanError{cause: serviceErr}
+		}
+		return nil
 	}
+	return o.failedOutcome(outcome, serviceErr, writeErr)
+}
+
+func (o *cleanOptions) failedOutcome(outcome evidencecleanup.Outcome, serviceErr, writeErr error) error {
 	// One attempted document, no deletion retry. Stderr gets the full observation
 	// even when default text normally hides routine paths.
 	var fallback strings.Builder
 	fmt.Fprintf(&fallback, "Cleanup output failed: %s\n", cleanDiagnosticText(writeErr.Error()))
 	fallback.WriteString(cleanOutcomeText(outcome, true))
-	for _, path := range outcome.RemovedPaths {
-		fmt.Fprintf(&fallback, "Actually removed: %q\n", path)
-	}
 	stderr := o.errOut
 	if stderr == nil {
 		stderr = io.Discard
@@ -171,18 +177,7 @@ func cleanOutcomeText(outcome evidencecleanup.Outcome, verbose bool) string {
 			fmt.Fprintf(&text, "Cutoff (UTC, exclusive): %s\n", outcome.Cutoff.Format(time.RFC3339Nano))
 		}
 	}
-	for _, group := range outcome.Groups {
-		cleanOutcomeGroupText(&text, group, verbose)
-	}
-	if verbose {
-		for _, exclusion := range outcome.Exclusions {
-			fmt.Fprintf(&text, "Excluded %q\n", exclusion.Path)
-			cleanReasonText(&text, exclusion.Reasons, true)
-		}
-	}
-	if outcome.Error != nil {
-		cleanOutcomeErrorText(&text, outcome.Error)
-	}
+	cleanDetailsText(&text, outcome, verbose)
 	return text.String()
 }
 
@@ -197,47 +192,15 @@ func cleanOutcomeSummary(text *strings.Builder, outcome evidencecleanup.Outcome,
 		verb = "Would delete"
 		deletedReports, deletedEvaluations = reports.WouldDelete, evaluations.WouldDelete
 	}
-	if *deletedReports == 0 && *deletedEvaluations == 0 && outcome.Error == nil {
+	if *deletedReports == 0 && *deletedEvaluations == 0 && outcome.Error == nil &&
+		*reports.Partial+*evaluations.Partial+*reports.Failed+*evaluations.Failed == 0 {
 		fmt.Fprintln(text, "Nothing to clean: no report/evaluation groups qualify for deletion.")
 	}
-	fmt.Fprintf(text, "%s: %d reports and %d evaluations.\nKept: %d reports and %d evaluations.\n",
+	fmt.Fprintf(text, "%s: %d report files and %d evaluation directories.\nRetained (includes blocked): %d report files and %d evaluation directories.\n",
 		verb, *deletedReports, *deletedEvaluations, *reports.Kept, *evaluations.Kept)
 	if *reports.Partial+*evaluations.Partial+*reports.Failed+*evaluations.Failed > 0 {
-		fmt.Fprintf(text, "Partial: %d reports and %d evaluations; failed: %d reports and %d evaluations.\n",
+		fmt.Fprintf(text, "Partial: %d reports and %d evaluations; failed (overlapping): %d reports and %d evaluations.\n",
 			*reports.Partial, *evaluations.Partial, *reports.Failed, *evaluations.Failed)
-	}
-}
-
-func cleanOutcomeGroupText(text *strings.Builder, group evidencecleanup.OutcomeGroup, verbose bool) {
-	actionable := group.Error != nil
-	for _, reason := range group.Reasons {
-		if !cleanAgeReason(reason.Code) {
-			actionable = true
-		}
-	}
-	if verbose || actionable {
-		fmt.Fprintf(text, "Group %q: %s\n", group.ID, group.Status)
-	}
-	cleanReasonText(text, group.Reasons, verbose || actionable)
-	if verbose || actionable {
-		for _, member := range group.Members {
-			fmt.Fprintf(text, "  %s %s %q\n", member.Status, member.Kind, member.Path)
-			if verbose {
-				cleanReasonText(text, member.Reasons, true)
-			}
-			for _, path := range member.RemovedPaths {
-				fmt.Fprintf(text, "    removed %q\n", path)
-			}
-			if member.Error != nil {
-				cleanOutcomeErrorText(text, member.Error)
-			}
-		}
-		if group.Status == evidencecleanup.OutcomePartial {
-			fmt.Fprintln(text, "Partial deletion; remaining members retained; no rollback.")
-		}
-		if group.Error != nil {
-			cleanOutcomeErrorText(text, group.Error)
-		}
 	}
 }
 
@@ -248,32 +211,5 @@ func cleanAgeReason(code evidencecleanup.ReasonCode) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-func cleanReasonText(text *strings.Builder, reasons []evidencecleanup.Reason, paths bool) {
-	for _, reason := range reasons {
-		fmt.Fprintf(text, "  %s", cleanDiagnosticText(reason.Message))
-		if paths {
-			for _, path := range reason.Paths {
-				fmt.Fprintf(text, " %q", path)
-			}
-		}
-		fmt.Fprintln(text)
-	}
-}
-
-func cleanOutcomeErrorText(text *strings.Builder, err *evidencecleanup.OutcomeError) {
-	fmt.Fprintf(text, "Error [%s]: %s\n", err.Code, cleanDiagnosticText(err.Message))
-	for _, path := range err.Paths {
-		fmt.Fprintf(text, "  Affected: %q\n", path)
-	}
-	for _, step := range err.RecoverySteps {
-		fmt.Fprintf(text, "  Recovery: %s\n", cleanDiagnosticText(step))
-	}
-	for _, cause := range err.Causes {
-		if cause != nil {
-			cleanOutcomeErrorText(text, cause)
-		}
 	}
 }

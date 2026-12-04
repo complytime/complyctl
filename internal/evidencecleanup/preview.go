@@ -23,6 +23,8 @@ const (
 	MemberEvaluation MemberKind = "evaluation"
 	// MemberReport identifies one managed report file.
 	MemberReport MemberKind = "report"
+	// MemberMetadata identifies auxiliary first-party publication metadata.
+	MemberMetadata MemberKind = "metadata"
 )
 
 // MemberStatus describes a preview decision, never a completed removal.
@@ -156,10 +158,10 @@ func planPreview(workspace string, age AgeWindow, groups *GroupResult) *PreviewR
 		result.Groups = append(result.Groups, planned)
 		if group.Eligible() {
 			result.Totals.WouldDeleteGroups++
-			result.Totals.WouldDeleteMembers += len(planned.Members)
+			result.Totals.WouldDeleteMembers += artifactMemberCount(planned.Members)
 		} else {
 			result.Totals.RetainedGroups++
-			result.Totals.RetainedMembers += len(planned.Members)
+			result.Totals.RetainedMembers += artifactMemberCount(planned.Members)
 		}
 	}
 	slices.SortFunc(result.Groups, func(a, b PlannedGroup) int {
@@ -168,8 +170,18 @@ func planPreview(workspace string, age AgeWindow, groups *GroupResult) *PreviewR
 	return result
 }
 
+func artifactMemberCount(members []PlannedMember) int {
+	count := 0
+	for _, member := range members {
+		if member.Kind == MemberReport || member.Kind == MemberEvaluation {
+			count++
+		}
+	}
+	return count
+}
+
 func planGroup(group Group) PlannedGroup {
-	planned := PlannedGroup{Blockers: slices.Clone(group.Blockers)}
+	planned := PlannedGroup{Blockers: identifyBlockers(group.Blockers)}
 	slices.SortFunc(planned.Blockers, func(a, b GroupBlocker) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Reason, b.Reason),
 			cmp.Compare(boolOrder(a.AgeExclusion), boolOrder(b.AgeExclusion)))
@@ -182,6 +194,10 @@ func planGroup(group Group) PlannedGroup {
 	for _, report := range group.Reports {
 		planned.Members = append(planned.Members,
 			planMember(report.Path, MemberReport, group.Eligible(), byMember[report.Path]))
+	}
+	for _, publication := range group.Publications {
+		planned.Members = append(planned.Members,
+			planMember(publication.Path, MemberMetadata, group.Eligible(), byMember[publication.Path]))
 	}
 	slices.SortFunc(planned.Members, func(a, b PlannedMember) int {
 		return cmp.Compare(a.Path, b.Path)
@@ -221,7 +237,8 @@ func previewBlockerError(result *PreviewResult) error {
 		for _, blocker := range group.Blockers {
 			if !blocker.AgeExclusion {
 				failures = append(failures, &failureContext{code: blockerCode(blocker),
-					paths: []string{blocker.Path},
+					diagnosticID: blocker.diagnosticID,
+					paths:        []string{blocker.Path},
 					cause: fmt.Errorf("%w in workspace %q: member %q: %s; entire group retained",
 						ErrPreflightBlocked, result.Workspace, blocker.Path, blocker.Reason)})
 			}

@@ -81,7 +81,7 @@ func coordHostMain() error {
 	}
 	if os.Getenv(coordModeEnv) == "late-publication" {
 		write := writePrettyReport
-		writePrettyReport = func(eval *output.Evaluator, logPath, outDir, repository string) error {
+		writePrettyReport = func(eval *output.Evaluator, logPath, outDir, repository string) (string, error) {
 			coordBarrier("publication")
 			return write(eval, logPath, outDir, repository)
 		}
@@ -170,6 +170,8 @@ func (coordTestProvider) Scan(ctx context.Context, _ *provider.ScanRequest) (*pr
 		return nil, ctx.Err()
 	case "scan-rpc":
 		return nil, status.Error(codes.Unavailable, "scan interrupted")
+	case "scan-zero-handled":
+		return &provider.ScanResponse{Errors: []string{"handled zero-evaluation scan failure"}}, nil
 	}
 	resp := &provider.ScanResponse{Assessments: []provider.AssessmentLog{{
 		PlanID: "coordination-plan", Steps: []provider.Step{{Result: provider.ResultPassed}},

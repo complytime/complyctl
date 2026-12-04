@@ -188,8 +188,12 @@ complyctl clean --older-than 30d
   exclusions, and actual removal progress (default: **false**).
 
 **--format** *text|json*
-: Output format (default: **text**). Text summarizes unique reports and
-  evaluations deleted/kept, or would-delete/kept for preview. Ordinary age
+: Output format (default: **text**). Text counts report files and evaluation
+  directories deleted/retained, or would-delete/retained for preview.
+  Retained includes blocked members; failure counts overlap. Grouped
+  **[FAIL]** diagnostics list each actionable path/cause once; verbose
+  adds detail through local path references without repeating errors.
+  Ordinary age
   reasons do not use a **Blocker** label. Actionable safety/access and
   partial failures remain visible without verbose. JSON always retains
   full detail, regardless of **--verbose**.
@@ -222,9 +226,30 @@ complete managed-report inventory establishes no report references it.
 
 Every evaluation in a group must start strictly before one captured UTC
 cutoff. Age uses collection start, not modification times, report
-filenames, or optional metadata. A newer, exact-cutoff, future, or
+filenames, or optional provider metadata. A newer, exact-cutoff, future, or
 invalid start retains the whole group. Reports follow their connected
-evaluations' ages. Reports without an establishable evaluation age stay.
+evaluations' ages. The only exception is a strictly parsed empty
+**evaluations** array in an EvaluationLog or embedded-log Markdown:
+validated publication metadata can supply its captured UTC scan start.
+Missing/null arrays, nonzero reports without valid references, and SARIF
+cannot use this fallback. Legacy zero-evaluation reports without metadata
+stay. Unreferenced evaluations remain independent under existing rules.
+
+First-party scans publish version 1 metadata under
+**.complytime/coordination/report-publications/**, named by the existing
+activity's random scan ID. Required fields are **schema_version**,
+**scan_id**, **started_at**, and **reports**; ordered report entries contain
+exact workspace-relative **path**, **format**, and full-file **sha256**.
+Hashes bind bytes, not trust against a malicious workspace owner. Metadata
+joins only its explicit successful report set, never provider allocations.
+It commits last after normal provider shutdown while shared scan access
+is held. Concurrent scans and secondary formatter warning exits remain
+unchanged; partial failed reports are unclaimed and still inventoried.
+Reports and manifests never overwrite prior publications. This metadata
+is not unresolved activity and survives normal activity completion.
+An existing primary report filename, including a same-second repeat,
+fails the scan; secondary collisions remain formatter warnings. There
+is no automatic scan retry.
 
 Cleanup preserves CLI logs, configuration, scan inputs, working clones,
 generation state, caches, unrelated files, and other workspaces. It does
@@ -247,6 +272,9 @@ Whole-group preflight retains every member unchanged if any member has
 a detectable safety or access failure. Confined traversal refuses
 symlinks, special files, replaced candidates, and mount crossings.
 Eligible groups lose all evidence before report removal begins.
+Exact publication manifests are removed last. Metadata unlink failure
+returns nonzero with actual progress, even if all reports/evidence are
+gone; remaining manifests are not automatically garbage-collected.
 Unexpected removal failures stop the affected group, retain what
 remains, print exact progress, and return nonzero; independent safe
 groups can continue. An evidence failure leaves all group reports,
@@ -303,10 +331,17 @@ Groups retain **id**, **status**, **reasons**, **members**,
 **status**, **reasons**, **removed_paths**, and **error**. Statuses are
 **would_delete**, **deleted**, **kept**, **blocked**, **partial**, or
 **failed**; exclusions use **excluded** with **path** and **reasons**.
+Member kind additionally accepts **metadata**, excluded from all report
+and evaluation totals. Retained totals include wholly blocked members;
+failure counts overlap rather than defining a separate disjoint result.
 Reasons have stable **code**, **message**, and **paths**. Errors contain
 **code**, **message**, **paths**, **recovery_steps**, and nested **causes**.
 Removed paths include contained removals before failure, in actual order.
 Incomplete discovery retains known entries but cannot authorize deletion.
+Its complete global failure appears once at **error**; bounded member
+reasons reference **/error** instead of copying the graph. Successful
+cleanup rendering owns diagnostics through the entrypoint; unrendered
+errors and failed output writers remain unsuppressed.
 
 The additive **path_bytes** object is always present, **{}** when empty,
 including early errors. Its RFC 6901 JSON Pointer keys identify exact path
@@ -737,6 +772,11 @@ contents are indivisible evidence members for **clean**.
 : Host activity records persisted before provider startup. Unresolved
 records block cleanup and require the stopped-writer recovery procedure
 above; they are not age-based cleanup candidates.
+
+**.complytime/coordination/report-publications/**
+: First-party version 1 report path/hash bindings and captured scan start,
+  separate from activity. Cleanup removes exact validated manifests last;
+  they do not count as reports or evaluation directories.
 
 # SEE ALSO
 

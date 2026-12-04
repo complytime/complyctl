@@ -411,7 +411,9 @@ inventory selects format adapters using these naming conventions:
 Names select an adapter; they never prove a report's relationship to
 evidence. The adapters read validated EvaluationLog content, the log
 embedded in Markdown, or typed OSCAL evidence properties and mapping
-references. No new sidecar or provider marker is required. Reports
+references. Existing nonzero reports need no new provider marker.
+Validated first-party publication metadata additionally joins its
+explicit report set, as described below. Reports
 with links to the same evaluation join one group, even when they cite
 different files inside it. Sharing merges groups transitively across
 reports and providers.
@@ -461,9 +463,11 @@ the cutoff is `2026-10-19T12:00:00Z`:
 | `20260230T120000Z`       | Retain group: invalid date.      |
 
 Every evaluation in a group must start **strictly before** the
-cutoff. Reports follow all connected evaluation ages; neither report
-filename timestamps nor modification times establish age. Optional
-metadata does not establish age, completion, or inactivity.
+cutoff. Reports with evaluations follow all connected evaluation ages;
+neither report filename timestamps nor modification times establish
+age. Optional provider metadata does not establish age, completion,
+or inactivity. Strictly empty-evaluation first-party logs have the
+publication-start exception below.
 
 For example, the shared-evidence fixtures have report A cite an old
 Ampel evaluation and `first.json` in a shared OPA evaluation. Report B
@@ -476,6 +480,63 @@ file, or unresolved mapping reference likewise blocks the whole
 connected group. Preflight leaves every member byte-for-byte unchanged
 and identifies the blocking member; it does not rewrite references.
 
+### Reports Without Evaluations and Publication Metadata
+
+New first-party scans can retain useful JSON/YAML EvaluationLogs and
+Markdown reports even when an operational failure leaves no evaluation
+entries. Cleanup can age those reports from the operation's captured
+UTC scan start only when the log strictly parses with an explicitly
+empty `evaluations` array and its publication bindings validate.
+Missing/null evaluations, nonzero assessments without resolvable
+evidence, malformed reports, or SARIF cannot use this fallback.
+Older zero-evaluation reports without metadata remain blocked; cleanup
+does not backfill metadata or guess age from Gemara metadata dates,
+filenames, or filesystem timestamps.
+
+The host writes one version 1 manifest per protected policy operation
+under `.complytime/coordination/report-publications/<scan_id>.json`.
+It reuses the activity's random ID and single UTC start. These are
+durable report-publication records, **not unresolved activity**; normal
+activity completion leaves them intact. The four required fields are:
+
+- `schema_version`: `1`.
+- `scan_id`: 32 lowercase hex characters matching the filename.
+- `started_at`: the captured UTC RFC 3339 start with `Z`.
+- `reports`: the ordered successful outputs, each containing exact
+  workspace-relative `path`, `format`, and full-file `sha256`.
+
+Formats are `evaluation-log-json`, `evaluation-log-yaml`, `markdown`,
+`oscal`, or `sarif`. Paths must name managed reports directly beneath
+`.complytime/scan/`; hashes contain 64 lowercase hex characters without
+a prefix. Hashes detect changed bytes, not a malicious workspace owner
+who can replace both metadata and reports. Strict parsing rejects
+unknown/duplicate fields, unsafe paths, and conflicting claims. Reads
+are bounded to 8 MiB per file, 256 MiB combined inventory, and 10,000
+report/publication entries.
+
+The manifest commits atomically last after listed bytes close and
+normal provider shutdown, while the existing shared scan access is
+still held. Concurrent scans remain allowed. Reports and metadata
+never overwrite an existing publication. Secondary formatter errors
+remain best-effort warnings; metadata may list the successful outputs
+without claiming every requested format succeeded. Partial failed
+files stay unclaimed and subject to ordinary fail-closed inventory.
+A metadata failure returns nonzero without certifying an invalid set.
+Provider operational errors retain their original nonzero exit but
+do not prevent publication of successfully written reports.
+
+An existing primary report filename, including a same-second repeat of
+the same policy/target, fails that writer instead of truncating the
+earlier report. Secondary report collisions remain formatter warnings.
+There is no automatic scan retry to hide a collision.
+
+Metadata joins its exact report set to the existing content-derived
+evaluation graph. Every connected evaluation age and applicable
+zero-report scan start must precede cutoff. A manifest never creates
+evaluation relationships or overrides missing evidence/reference
+checks. Unreferenced evaluations remain independent; there is no
+provider allocation ledger or inference from directory differences.
+
 ### Reportless Evaluations and Conservative Refusal
 
 A reportless (orphan) evaluation is not automatically disposable.
@@ -483,8 +544,9 @@ Only a complete managed-report inventory can establish that no
 managed report references it. An incomplete evaluation, including one
 without metadata or a completion marker, can then form a standalone
 group if its age, activity, access, and safety checks pass. A report
-with no establishable evaluation age is retained rather than aged
-from its filename. Labels and results/report roots are not expiry
+with no establishable age is retained unless its strict zero-evaluation
+content has validated publication metadata. Labels and results/report
+roots are not expiry
 members and are not candidates for pruning.
 
 When a problem has a known scope, cleanup retains the affected
@@ -540,12 +602,16 @@ descriptors or unavailable confinement facilities retain the group
 rather than reporting `would-delete`.
 
 Default text prints the resolved workspace and concise report/evaluation
-totals: deleted and kept for execution, would-delete and kept for preview.
+totals: deleted and retained for execution, would-delete and retained
+for preview. Retained explicitly includes blocked members; failure
+counts overlap rather than describing another disjoint outcome.
 Preview explicitly says no deletion occurred. Ordinary age retention has
 a plain reason distinguishing newer, exact-cutoff, future, and invalid
 timestamps, without a `Blocker` label. Safety, access, discovery, and
-partial-removal failures still identify affected groups and paths,
-including when age retention also applies.
+partial-removal failures use grouped `[FAIL]` diagnostics with each
+affected full path and distinct cause once, including when age
+retention also applies. Local `p1`, `p2` references avoid repeating
+paths across reasons, membership, and ordered removal progress.
 
 Use `--verbose` for exact UTC capture time and exclusive cutoff, stable
 group/member paths and reasons, exclusions, and exact removal progress.
@@ -598,8 +664,8 @@ check leaves the entire affected group unchanged and identifies the
 blocking member. This zero-change guarantee for blocked preflight
 does **not** guarantee future I/O success once removal begins.
 
-`Run` finishes removing all group evidence before it starts removing
-reports. An unexpected removal error stops that group immediately:
+`Run` removes group evidence, then reports, then exact publication
+manifests. An unexpected removal error stops that group immediately:
 
 - If evidence removal fails, all group reports remain unchanged.
   Earlier evaluations may already be gone, and the failing evaluation
@@ -609,6 +675,10 @@ reports. An unexpected removal error stops that group immediately:
 - If report removal fails, all group evidence is already gone.
   Earlier reports may also be gone; the failing and unattempted
   reports remain. The group is not reported as fully deleted.
+- If only metadata removal fails, reports/evidence may all be gone,
+  but cleanup still returns nonzero with actual ordered progress.
+  Remaining manifests stay in place; later missing bindings block
+  rather than triggering automatic metadata garbage collection.
 
 Inspect cleanup output even when it exits nonzero. Default text identifies
 actionable failures and partial loss; verbose text and JSON retain full
@@ -674,11 +744,20 @@ filename eligibility or authorize additional deletion roots.
 `totals.reports` and `totals.evaluations` each contain `deleted`, `kept`,
 `would_delete`, `partial`, and `failed` counts. Groups have `id`, `status`,
 `reasons`, `members`, `removed_paths`, and `error`. Members have `path`,
-`kind` (`report` or `evaluation`), `status`, `reasons`, `removed_paths`, and
+`kind` (`report`, `evaluation`, or additive `metadata`), `status`,
+`reasons`, `removed_paths`, and
 `error`. Group/member statuses are `would_delete`, `deleted`, `kept`,
 `blocked`, `partial`, or `failed`. Exclusions have `path`, status `excluded`,
 and `reasons`. Removed paths are workspace-relative and ordered by actual
 removal, not display order.
+
+Metadata members never count as reports, evaluations, or scans. Their
+errors, removal paths, and `path_bytes` retain the normal member shape.
+An incomplete inventory keeps the complete global error once at
+`error`; observed members use bounded `discovery_failure` reasons
+referencing `/error`, without copying that graph into each member.
+Successfully emitted cleanup diagnostics have one process-level owner;
+the entrypoint does not log and print the returned graph again.
 
 Each reason has a stable `code`, human `message`, and affected `paths`.
 Codes distinguish `age_newer`, `age_at_cutoff`, `age_future`, `age_invalid`,

@@ -22,6 +22,10 @@ type GroupOptions struct {
 // GroupBlocker names a member preventing the entire group from qualifying.
 // AgeExclusion distinguishes normal age retention from a failed safety check.
 type GroupBlocker struct {
+	diagnosticID DiagnosticID
+	cause        error
+	// Paths retains exact known evidence paths in addition to the owning member.
+	Paths        []string
 	Path         string
 	Reason       string
 	AgeExclusion bool
@@ -32,14 +36,29 @@ type GroupBlocker struct {
 // Blockers retain every member, including members which individually qualify.
 // A preflight result is not deletion authority or a guarantee of future I/O.
 type Group struct {
-	Evaluations []Evaluation
-	Reports     []ManagedReport
-	Blockers    []GroupBlocker
+	Evaluations  []Evaluation
+	Reports      []ManagedReport
+	Blockers     []GroupBlocker
+	Publications []ManagedPublication
 }
 
 // Eligible reports whether every member passed this invocation's preflight.
 func (g Group) Eligible() bool {
-	return len(g.Evaluations) > 0 && len(g.Blockers) == 0
+	if len(g.Blockers) != 0 {
+		return false
+	}
+	if len(g.Evaluations) > 0 {
+		return true
+	}
+	if len(g.Reports) == 0 {
+		return false
+	}
+	for _, report := range g.Reports {
+		if !report.ZeroEvaluations || report.PublicationStart.IsZero() {
+			return false
+		}
+	}
+	return true
 }
 
 // GroupResult contains preflighted groups, with no workspace mutations. Groups
@@ -95,6 +114,7 @@ func buildGroups(inventory *ReportInventory) []Group {
 	adjacent := make(map[string][]string)
 	evaluations := make(map[string]Evaluation)
 	reports := make(map[string]ManagedReport)
+	publications := make(map[string]ManagedPublication)
 	for _, evaluation := range inventory.Evaluations {
 		evaluations[evaluation.Path] = evaluation
 		adjacent[evaluation.Path] = nil
@@ -104,6 +124,17 @@ func buildGroups(inventory *ReportInventory) []Group {
 		adjacent[report.Path] = append([]string(nil), report.Evaluations...)
 		for _, path := range report.Evaluations {
 			adjacent[path] = append(adjacent[path], report.Path)
+		}
+	}
+	for _, publication := range inventory.Publications {
+		publications[publication.Path] = publication
+		adjacent[publication.Path] = nil
+		for _, report := range publication.Manifest.Reports {
+			if _, exists := reports[report.Path]; !exists {
+				continue
+			}
+			adjacent[publication.Path] = append(adjacent[publication.Path], report.Path)
+			adjacent[report.Path] = append(adjacent[report.Path], publication.Path)
 		}
 	}
 	paths := make([]string, 0, len(adjacent))
@@ -125,6 +156,8 @@ func buildGroups(inventory *ReportInventory) []Group {
 			queue = queue[1:]
 			if evaluation, ok := evaluations[current]; ok {
 				group.Evaluations = append(group.Evaluations, evaluation)
+			} else if publication, ok := publications[current]; ok {
+				group.Publications = append(group.Publications, publication)
 			} else {
 				group.Reports = append(group.Reports, reports[current])
 			}
@@ -137,6 +170,7 @@ func buildGroups(inventory *ReportInventory) []Group {
 		}
 		slices.SortFunc(group.Evaluations, func(a, b Evaluation) int { return strings.Compare(a.Path, b.Path) })
 		slices.SortFunc(group.Reports, func(a, b ManagedReport) int { return strings.Compare(a.Path, b.Path) })
+		slices.SortFunc(group.Publications, func(a, b ManagedPublication) int { return strings.Compare(a.Path, b.Path) })
 		groups = append(groups, group)
 	}
 	return groups
@@ -153,18 +187,48 @@ func preflightGroup(group *Group, age AgeWindow, check func(string, os.FileInfo)
 			block(evaluation.Path, reason, true, code)
 		}
 		if err := check(evaluation.Path, evaluation.Identity); err != nil {
-			block(evaluation.Path, err.Error(), false, preflightCode(err))
+			group.Blockers = append(group.Blockers, preflightBlocker(evaluation.Path, err))
 		}
 	}
 	for _, report := range group.Reports {
-		if len(report.Evaluations) == 0 {
+		if len(report.Evaluations) == 0 && (!report.ZeroEvaluations || report.PublicationStart.IsZero()) {
 			block(report.Path, "report has no establishable evaluation age", false, CodeDiscovery)
 		}
-		for _, reason := range report.Reasons {
-			block(report.Path, reason, false, CodeDiscovery)
+		if report.ZeroEvaluations && !report.PublicationStart.IsZero() && !age.IsOlder(report.PublicationStart) {
+			code, _ := ageBlocker(Evaluation{StartedAt: report.PublicationStart}, age)
+			reason := "report publication start is newer than the cutoff"
+			if code == CodeAgeCutoff {
+				reason = "report publication start equals the cutoff"
+			}
+			if code == CodeAgeFuture {
+				reason = "report publication start is in the future"
+			}
+			block(report.Path, reason, true, code)
+		}
+		if len(report.reasonDetails) > 0 {
+			group.Blockers = append(group.Blockers, report.reasonDetails...)
+		} else {
+			for _, reason := range report.Reasons {
+				block(report.Path, reason, false, CodeDiscovery)
+			}
 		}
 		if err := check(report.Path, report.Identity); err != nil {
-			block(report.Path, err.Error(), false, preflightCode(err))
+			group.Blockers = append(group.Blockers, preflightBlocker(report.Path, err))
 		}
 	}
+	for _, publication := range group.Publications {
+		group.Blockers = append(group.Blockers, publication.Blockers...)
+		if err := check(publication.Path, publication.Identity); err != nil {
+			group.Blockers = append(group.Blockers, preflightBlocker(publication.Path, err))
+		}
+	}
+}
+
+func preflightBlocker(path string, err error) GroupBlocker {
+	blocker := GroupBlocker{Path: path, Reason: err.Error(), Code: preflightCode(err)}
+	var entry *os.PathError
+	if errors.As(err, &entry) && entry.Path != path {
+		blocker.Paths = []string{path, entry.Path}
+	}
+	return blocker
 }

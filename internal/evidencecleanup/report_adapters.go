@@ -17,6 +17,8 @@ import (
 	"github.com/goccy/go-yaml/lexer"
 	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
+
+	"github.com/complytime/complyctl/internal/reportpublication"
 )
 
 const (
@@ -27,10 +29,11 @@ const (
 )
 
 type parsedReport struct {
-	policy     string
-	target     string
-	evidence   []gemara.Evidence
-	references []gemara.MappingReference
+	zeroEvaluations bool
+	policy          string
+	target          string
+	evidence        []gemara.Evidence
+	references      []gemara.MappingReference
 }
 
 // The writer replaces function-valued steps with strings. Do not decode into
@@ -93,13 +96,43 @@ func parseInventoryLog(data []byte) (*parsedReport, error) {
 		return nil, fmt.Errorf("EvaluationLog evaluations or result is missing/invalid")
 	}
 	result := &parsedReport{policy: log.Metadata.Id, target: log.Target.Id,
-		references: log.Metadata.MappingReferences}
+		references: log.Metadata.MappingReferences, zeroEvaluations: len(log.Evaluations) == 0}
 	for _, control := range log.Evaluations {
 		if err := collectControlEvidence(control, result); err != nil {
 			return nil, err
 		}
 	}
 	return result, nil
+}
+
+// ValidatePublicationReport validates closed writer output without granting
+// cleanup eligibility. SARIF serialization remains publishable, but its cleanup
+// adapter still refuses missing evidence provenance.
+func ValidatePublicationReport(format string, data []byte) error {
+	switch format {
+	case reportpublication.FormatJSON:
+		if !json.Valid(data) {
+			return fmt.Errorf("invalid EvaluationLog JSON")
+		}
+		_, err := parseInventoryLog(data)
+		return err
+	case reportpublication.FormatYAML:
+		_, err := parseInventoryLog(data)
+		return err
+	case reportpublication.FormatMarkdown:
+		_, err := parseInventoryMarkdown(data)
+		return err
+	case reportpublication.FormatOSCAL:
+		_, err := parseInventoryOSCAL(data)
+		return err
+	case reportpublication.FormatSARIF:
+		if !json.Valid(data) {
+			return fmt.Errorf("invalid SARIF JSON")
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown publication format %q", format)
+	}
 }
 
 func validReportResult(result *gemara.Result) bool {

@@ -49,7 +49,8 @@ func withWorkspaceMutation(baseDir string, work func() error) (err error) {
 }
 
 type providerOperation struct {
-	manager *provider.Manager
+	manager     *provider.Manager
+	publication *scanPublication
 }
 
 // withProviderOperation owns one access/record interval including nested
@@ -71,6 +72,10 @@ func withProviderOperation(baseDir, operation string, work func(*providerOperati
 		}
 	}
 	op := &providerOperation{}
+	if operation == workspacecoord.OperationScan && activity != nil {
+		id, start := activity.Identity()
+		op.publication = newScanPublication(access, baseDir, id, start)
+	}
 	returned := false
 	defer func() {
 		var shutdownErr error
@@ -87,6 +92,9 @@ func withProviderOperation(baseDir, operation string, work func(*providerOperati
 		}
 		if activity != nil {
 			if shutdownErr == nil {
+				if op.publication != nil && returned {
+					err = errors.Join(err, op.publication.publish())
+				}
 				err = errors.Join(err, activity.CompleteNormal())
 			} else {
 				err = errors.Join(err, fmt.Errorf("retaining uncertain activity record %q: %v",

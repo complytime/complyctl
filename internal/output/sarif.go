@@ -33,7 +33,7 @@ func ToSARIF(log *gemara.EvaluationLog, artifactURI, outDir string) (string, err
 	policyID := log.Metadata.Id
 	filename := BuildReportFilename("scan", policyID, log.Target.Id, "sarif.json")
 	path := filepath.Join(outDir, filename)
-	if err := os.WriteFile(path, sarifBytes, 0600); err != nil {
+	if err := writeReportFile(path, sarifBytes); err != nil {
 		return "", fmt.Errorf("failed to write SARIF file: %w", err)
 	}
 	return path, nil

@@ -210,8 +210,11 @@ exclusions, and actual removal progress (default: \f[B]false\f[R]).
 .TP
 \f[B]\[en]format\f[R] \f[I]text|json\f[R]
 Output format (default: \f[B]text\f[R]).
-Text summarizes unique reports and evaluations deleted/kept, or
-would-delete/kept for preview.
+Text counts report files and evaluation directories deleted/retained,
+or would-delete/retained for preview.
+Retained includes blocked members; failure counts overlap.
+Grouped \f[B][FAIL]\f[R] diagnostics list each actionable path/cause once;
+verbose adds detail through local path references without repeating errors.
 Ordinary age reasons do not use a \f[B]Blocker\f[R] label.
 Actionable safety/access and partial failures remain visible without
 verbose.
@@ -253,10 +256,37 @@ complete managed-report inventory establishes no report references it.
 Every evaluation in a group must start strictly before one captured UTC
 cutoff.
 Age uses collection start, not modification times, report filenames, or
-optional metadata.
+optional provider metadata.
 A newer, exact-cutoff, future, or invalid start retains the whole group.
 Reports follow their connected evaluations\[cq] ages.
-Reports without an establishable evaluation age stay.
+The only exception is a strictly parsed empty \f[B]evaluations\f[R]
+array in an EvaluationLog or embedded-log Markdown: validated publication
+metadata can supply its captured UTC scan start.
+Missing/null arrays, nonzero reports without valid references, and SARIF
+cannot use this fallback.
+Legacy zero-evaluation reports without metadata stay.
+Unreferenced evaluations remain independent under existing rules.
+.PP
+First-party scans publish version 1 metadata under
+\f[B].complytime/coordination/report-publications/\f[R], named by the
+existing activity\[cq]s random scan ID.
+Required fields are \f[B]schema_version\f[R], \f[B]scan_id\f[R],
+\f[B]started_at\f[R], and \f[B]reports\f[R]; ordered report entries contain
+exact workspace-relative \f[B]path\f[R], \f[B]format\f[R], and full-file
+\f[B]sha256\f[R].
+Hashes bind bytes, not trust against a malicious workspace owner.
+Metadata joins only its explicit successful report set, never provider
+allocations.
+It commits last after normal provider shutdown while shared scan access
+is held.
+Concurrent scans and secondary formatter warning exits remain unchanged;
+partial failed reports are unclaimed and still inventoried.
+Reports and manifests never overwrite prior publications.
+This metadata is not unresolved activity and survives normal activity
+completion.
+An existing primary report filename, including a same-second repeat,
+fails the scan; secondary collisions remain formatter warnings.
+There is no automatic scan retry.
 .PP
 Cleanup preserves CLI logs, configuration, scan inputs, working clones,
 generation state, caches, unrelated files, and other workspaces.
@@ -281,6 +311,10 @@ detectable safety or access failure.
 Confined traversal refuses symlinks, special files, replaced candidates,
 and mount crossings.
 Eligible groups lose all evidence before report removal begins.
+Exact publication manifests are removed last.
+Metadata unlink failure returns nonzero with actual progress, even if all
+reports/evidence are gone; remaining manifests are not automatically
+garbage-collected.
 Unexpected removal failures stop the affected group, retain what
 remains, print exact progress, and return nonzero; independent safe
 groups can continue.
@@ -355,6 +389,10 @@ Members retain \f[B]path\f[R], \f[B]kind\f[R], \f[B]status\f[R],
 Statuses are \f[B]would_delete\f[R], \f[B]deleted\f[R], \f[B]kept\f[R],
 \f[B]blocked\f[R], \f[B]partial\f[R], or \f[B]failed\f[R]; exclusions
 use \f[B]excluded\f[R] with \f[B]path\f[R] and \f[B]reasons\f[R].
+Member kind additionally accepts \f[B]metadata\f[R], excluded from all
+report and evaluation totals.
+Retained totals include wholly blocked members; failure counts overlap
+rather than defining a separate disjoint result.
 Reasons have stable \f[B]code\f[R], \f[B]message\f[R], and
 \f[B]paths\f[R].
 Errors contain \f[B]code\f[R], \f[B]message\f[R], \f[B]paths\f[R],
@@ -363,6 +401,10 @@ Removed paths include contained removals before failure, in actual
 order.
 Incomplete discovery retains known entries but cannot authorize
 deletion.
+Its complete global failure appears once at \f[B]error\f[R]; bounded
+member reasons reference \f[B]/error\f[R] instead of copying the graph.
+Successful cleanup rendering owns diagnostics through the entrypoint;
+unrendered errors and failed output writers remain unsuppressed.
 .PP
 The additive \f[B]path_bytes\f[R] object is always present,
 \f[B]{}\f[R] when empty, including early errors.
@@ -846,6 +888,12 @@ evidence members for \f[B]clean\f[R].
 Host activity records persisted before provider startup.
 Unresolved records block cleanup and require the stopped-writer recovery
 procedure above; they are not age-based cleanup candidates.
+.TP
+\f[B].complytime/coordination/report-publications/\f[R]
+First-party version 1 report path/hash bindings and captured scan start,
+separate from activity.
+Cleanup removes exact validated manifests last; they do not count as
+reports or evaluation directories.
 .SH SEE ALSO
 .PP
 Project repository: <https://github.com/complytime/complyctl>

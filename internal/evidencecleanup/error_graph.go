@@ -53,6 +53,8 @@ func (s errorScope) detail(code ReasonCode, paths []string) *OutcomeError {
 	}
 	if s.failure != nil {
 		detail.Code, detail.Paths = s.failure.code, nonnil(s.failure.paths)
+		detail.DiagnosticID = s.failure.diagnosticID
+		detail.origin = s.failure.diagnosticCause
 	}
 	if s.path != nil && len(detail.Paths) == 0 {
 		detail.Paths = []string{s.path.Path}
@@ -91,6 +93,7 @@ func describeErrorGraph(err error, code ReasonCode, paths []string) *OutcomeErro
 				if local.failure != nil || local.path != nil || local.activity != nil {
 					context := local.detail(code, nil)
 					context.Message = combinedCleanupMessage
+					context.ContextOnly = true
 					branches = append(branches, context)
 				}
 				children := joined.Unwrap()
@@ -109,6 +112,9 @@ func describeErrorGraph(err error, code ReasonCode, paths []string) *OutcomeErro
 				}
 			}
 			detail := local.detail(code, nil)
+			if detail.origin == nil && !detail.DiagnosticID.Valid() {
+				detail.origin = head
+			}
 			// Only unary, non-aggregate context reaches this point. Preserve its
 			// complete contextual message once, never a joined subtree's Error().
 			detail.Message = head.Error()
@@ -124,12 +130,14 @@ func describeErrorGraph(err error, code ReasonCode, paths []string) *OutcomeErro
 	detail := scope.detail(code, paths)
 	if !aggregated && len(branches) == 1 {
 		detail.Message, detail.Causes = branches[0].Message, branches[0].Causes
+		detail.DiagnosticID, detail.origin = branches[0].DiagnosticID, branches[0].origin
 		return detail
 	}
 	// Flatten joins, including joins underneath wrappers. Structural summaries
 	// carry no descendant prose; ordered branches retain every leaf and message.
 	// This bounds both wire depth and storage by the input graph (SRP).
 	detail.Message, detail.Causes = combinedCleanupMessage, branches
+	detail.aggregate = true
 	if len(paths) == 0 {
 		seen := make(map[string]bool)
 		allPaths := []string{}

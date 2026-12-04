@@ -175,6 +175,7 @@ internal/
 ├── output/          # report formatters (OSCAL, SARIF, Markdown)
 ├── policy/          # policy resolution and assessment
 ├── registry/        # OCI registry client
+├── reportpublication/ # pure first-party report manifest types and validation
 ├── terminal/        # TUI components (spinner, bubbles)
 ├── version/         # version info (injected via ldflags)
 └── workspacecoord/  # workspace locks and provider activity records
@@ -372,6 +373,15 @@ packages organized by domain responsibility.
 <!-- MANUAL ADDITIONS END -->
 
 ## Recent Changes
+- zero-evaluation report lifecycle: `internal/reportpublication/` defines strict
+  version 1 bindings for successful report paths/hashes and the existing activity
+  ID/start. `workspacecoord.Access` publishes metadata under
+  `.complytime/coordination/report-publications/`; shared scan access and secondary
+  formatter warning exits remain unchanged. Cleanup uses publication start only
+  for strictly empty-evaluation logs/embedded Markdown. Metadata is a separate
+  outcome member, excluded from artifact counts and removed after reports.
+  Concise diagnostics list paths/causes once; successful rendering owns cleanup
+  errors through the real entrypoint. No native matrix completion is implied.
 - evidence-cleanup PR #991 duration/output follow-up: `clean --older-than <duration>` accepts strict positive integer `d`/`h`/`m` units (maxima `106751d`, `2562047h`, `153722867m`). Default text summarizes unique report/evaluation outcomes; `--verbose` exposes details and `--format text|json` selects the version 1 service-owned outcome envelope. JSON covers readable-format early errors, unknown context as null, and exact ordered partial removals. Output errors preserve service causes and send available progress/recovery to stderr without retries. Grouping, removal safety, platform obligations, and gates remain unchanged.
 - evidence-cleanup: `complyctl clean --older-than <days>d [--dry-run]` delegates to `internal/evidencecleanup/` (`Preview` or `Run`); `internal/workspacecoord/` coordinates scan/generate, relevant get artifact removal, init, and cleanup with locks and activity records. Cleanup expires managed report/evaluation groups, removes evidence first, and reports partial failures without rollback. Diagnostics are stream-only, including debug; age is required and workspace selection uses flag, environment, then current directory. Linux cleanup allows local ext4/XFS/Btrfs/tmpfs; Darwin allows APFS, with amd64/arm64 backends. Current SARIF lacks provenance and blocks planning. See `docs/EVIDENCE.md` for managed scope, normal-completion versus forced/interrupted activity, and manual recovery; platform targets do not certify completed native runtime or live cross-repository validation.
 - resolve-cross-repo-evidence-mappings: Cross-repo harness follows invocation-specific JSON logs and mapped Ampel/Snappy evidence; `COMPLYCTL_BIN_DIR` selects both prebuilt hosts with harness-owned fixtures; `make test-cross-repo-evidence` runs offline regressions; export and CUE validation include JSON/YAML; live retained acceptance remains required before merge

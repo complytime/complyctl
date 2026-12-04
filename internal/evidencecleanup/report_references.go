@@ -22,9 +22,8 @@ func resolveReportEvidence(workspace *os.File, canonical string, parsed *parsedR
 	}
 	for _, evidence := range parsed.evidence {
 		if evidence.Source.ReferenceId != "" && !references[evidence.Source.ReferenceId] {
-			report.Reasons = append(report.Reasons,
-				fmt.Sprintf("evidence %q has an unresolved mapping-reference ID %q",
-					evidence.Id, evidence.Source.ReferenceId))
+			report.addReason(fmt.Sprintf("evidence %q has an unresolved mapping-reference ID %q",
+				evidence.Id, evidence.Source.ReferenceId))
 		}
 		if err := resolveEvidence(workspace, canonical, evidence, evaluations, report); err != nil {
 			return err
@@ -34,9 +33,6 @@ func resolveReportEvidence(workspace *os.File, canonical string, parsed *parsedR
 	report.Evaluations = slices.Compact(report.Evaluations)
 	slices.Sort(report.Reasons)
 	report.Reasons = slices.Compact(report.Reasons)
-	if len(report.Evaluations) == 0 {
-		report.Reasons = append(report.Reasons, "report has no establishable evaluation age")
-	}
 	return nil
 }
 
@@ -96,9 +92,15 @@ func resolveEvidence(workspace *os.File, canonical string, evidence gemara.Evide
 			return fmt.Errorf("evidence %q has unsafe or inaccessible scope; "+
 				"possible relationships are unbounded: %w", evidence.Id, err)
 		}
-		report.Reasons = append(report.Reasons, fmt.Sprintf("evidence %q (%q): %v", evidence.Id, path, err))
+		report.addReason(fmt.Sprintf("evidence %q (%q): %v", evidence.Id, path, err), path)
 	}
 	return nil
+}
+
+func (r *ManagedReport) addReason(message string, paths ...string) {
+	r.Reasons = append(r.Reasons, message)
+	r.reasonDetails = append(r.reasonDetails, GroupBlocker{Path: r.Path,
+		Paths: append([]string{r.Path}, paths...), Reason: message, Code: CodeDiscovery})
 }
 
 func localEvidencePath(workspace, coordinate string) (string, error) {

@@ -149,7 +149,7 @@ func TestPreview_CompleteStableGroupsWithoutConfigurationOrProviders(t *testing.
 	assert.Equal(t, MemberEvaluation, result.Groups[1].Members[0].Kind)
 	assert.Equal(t, MemberReport, result.Groups[1].Members[1].Kind)
 	assert.Equal(t, []GroupBlocker{{Path: newer, AgeExclusion: true, Code: CodeAgeCutoff,
-		Reason: "evaluation collection start equals the cutoff"}}, result.Groups[2].Blockers)
+		Reason: "evaluation collection start equals the cutoff"}}, blockersWithoutDiagnosticIDs(result.Groups[2].Blockers))
 	assert.Equal(t, PreviewTotals{WouldDeleteGroups: 2, RetainedGroups: 1,
 		WouldDeleteMembers: 6, RetainedMembers: 2, ExcludedEntries: 2}, result.Totals)
 	assert.Equal(t, []DiscoveryExclusion{
@@ -458,7 +458,7 @@ func TestPlanPreview_OrderDoesNotDependOnInventoryOrBlockerInsertion(t *testing.
 	assert.Equal(t, []GroupBlocker{
 		{Path: "b", Reason: "a"}, {Path: "b", Reason: "a", AgeExclusion: true},
 		{Path: "b", Reason: "b"}, {Path: "c", Reason: "z"},
-	}, result.Groups[0].Blockers)
+	}, blockersWithoutDiagnosticIDs(result.Groups[0].Blockers))
 	assert.Equal(t, []DiscoveryExclusion{
 		{Path: "a", Reason: "a"}, {Path: "a", Reason: "z"}, {Path: "z", Reason: "excluded"},
 	}, result.Exclusions)
@@ -477,6 +477,14 @@ func TestPlanPreview_OrderDoesNotDependOnInventoryOrBlockerInsertion(t *testing.
 	result.Exclusions[0].Reason = "caller edit"
 	assert.Equal(t, "a", input.Groups[0].Blockers[0].Reason)
 	assert.Equal(t, "a", input.Exclusions[0].Reason)
+}
+
+func blockersWithoutDiagnosticIDs(blockers []GroupBlocker) []GroupBlocker {
+	result := slices.Clone(blockers)
+	for i := range result {
+		result[i].diagnosticID = DiagnosticID{}
+	}
+	return result
 }
 
 func TestPreview_ChangedAliasDiscardsPlanAndReleasesOriginalAccess(t *testing.T) {

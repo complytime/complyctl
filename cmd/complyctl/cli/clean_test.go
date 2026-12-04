@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -242,8 +243,8 @@ func TestCleanCmd_WorkspacePrecedence(t *testing.T) {
 			require.NoError(t, err)
 			assert.Contains(t, text, "Workspace: ")
 			assert.Contains(t, text, selected)
-			assert.Contains(t, text, "Deleted: 0 reports and 1 evaluations.")
-			assert.Contains(t, text, "Kept: 0 reports and 0 evaluations.")
+			assert.Contains(t, text, "Deleted: 0 report files and 1 evaluation directories.")
+			assert.Contains(t, text, "Retained (includes blocked): 0 report files and 0 evaluation directories.")
 			for workspace, unit := range paths {
 				if workspace == selected {
 					assert.NoDirExists(t, filepath.Join(workspace, unit))
@@ -272,7 +273,7 @@ func TestCleanCmd_NoConfigProvidersOrRegistryAndRepeat(t *testing.T) {
 	report := addCleanReport(t, workspace, unit)
 	text, err := executeClean(t, "--workspace", workspace, "--older-than", "30d", "--dry-run")
 	require.NoError(t, err)
-	assert.Contains(t, text, "Would delete: 1 reports and 1 evaluations.")
+	assert.Contains(t, text, "Would delete: 1 report files and 1 evaluation directories.")
 	assert.Contains(t, text, "no deletion occurred")
 	assert.NotContains(t, text, unit)
 	assert.NotContains(t, text, report)
@@ -284,8 +285,8 @@ func TestCleanCmd_NoConfigProvidersOrRegistryAndRepeat(t *testing.T) {
 	require.NoError(t, os.WriteFile(config, []byte("invalid: ["), 0o600))
 	text, err = executeClean(t, "--workspace", workspace, "--older-than", "30d")
 	require.NoError(t, err)
-	assert.Contains(t, text, "Deleted: 1 reports and 1 evaluations.")
-	assert.Contains(t, text, "Kept: 0 reports and 0 evaluations.")
+	assert.Contains(t, text, "Deleted: 1 report files and 1 evaluation directories.")
+	assert.Contains(t, text, "Retained (includes blocked): 0 report files and 0 evaluation directories.")
 	assert.NoFileExists(t, filepath.Join(workspace, report))
 	assert.NoDirExists(t, filepath.Join(workspace, unit))
 	data, err := os.ReadFile(config)
@@ -293,7 +294,7 @@ func TestCleanCmd_NoConfigProvidersOrRegistryAndRepeat(t *testing.T) {
 	assert.Equal(t, "invalid: [", string(data))
 	text, err = executeClean(t, "--workspace", workspace, "--older-than", "30d")
 	require.NoError(t, err)
-	assert.Contains(t, text, "Deleted: 0 reports and 0 evaluations.")
+	assert.Contains(t, text, "Deleted: 0 report files and 0 evaluation directories.")
 	assert.Contains(t, text, "Nothing to clean")
 }
 
@@ -316,24 +317,23 @@ func TestCleanCmd_BlockedGroupAndIndependentDeletion(t *testing.T) {
 			text, err := executeClean(t, args...)
 			require.ErrorIs(t, err, evidencecleanup.ErrPreflightBlocked)
 			for _, member := range []string{old, blocked, report} {
-				assert.Contains(t, text, member)
-				assert.Contains(t, text, "blocked ")
+				assert.Equal(t, 1, strings.Count(text, strconv.Quote(member)))
 			}
-			assert.Contains(t, text, "blocked")
+			assert.Contains(t, text, "[FAIL]")
 			assert.Contains(t, text, "proof.json")
-			assert.Contains(t, text, "entire group retained")
+			assert.Contains(t, text, "Retained (includes blocked)")
 			after, err := os.ReadFile(filepath.Join(workspace, report))
 			require.NoError(t, err)
 			assert.Equal(t, before, after)
 			assert.FileExists(t, filepath.Join(workspace, old, "proof.json"))
 			if preview {
 				assert.FileExists(t, filepath.Join(workspace, independent, "proof.json"))
-				assert.Contains(t, text, "Would delete: 0 reports and 1 evaluations.")
+				assert.Contains(t, text, "Would delete: 0 report files and 1 evaluation directories.")
 			} else {
 				assert.NoDirExists(t, filepath.Join(workspace, independent))
-				assert.Contains(t, text, "Deleted: 0 reports and 1 evaluations.")
+				assert.Contains(t, text, "Deleted: 0 report files and 1 evaluation directories.")
 			}
-			assert.Contains(t, text, "Kept: 1 reports and 2 evaluations.")
+			assert.Contains(t, text, "Retained (includes blocked): 1 report files and 2 evaluation directories.")
 		})
 	}
 }
@@ -350,7 +350,7 @@ func TestCleanCmd_AgeExclusionAndUnrecognizedLayout(t *testing.T) {
 	assert.Contains(t, text, "collection start is in the future")
 	assert.Contains(t, text, "Excluded ")
 	assert.Contains(t, text, "unrecognized provider results layout")
-	assert.Contains(t, text, "Kept: 0 reports and 1 evaluations.")
+	assert.Contains(t, text, "Retained (includes blocked): 0 report files and 1 evaluation directories.")
 	assert.FileExists(t, legacy)
 	assert.FileExists(t, filepath.Join(workspace, unit, "proof.json"))
 }
@@ -390,8 +390,8 @@ func TestCleanOptions_PartialFailureStillPrintsProgress(t *testing.T) {
 	text := out.String()
 	for _, expected := range []string{"2026-10-25T12:00:00Z", "Partial deletion", "no rollback",
 		"partial evaluation", "kept report", "removed ", unit, report,
-		failure.Error(), "Deleted: 0 reports and 0 evaluations.",
-		"Partial: 0 reports and 1 evaluations; failed: 0 reports and 1 evaluations."} {
+		failure.Error(), "Deleted: 0 report files and 0 evaluation directories.",
+		"Partial: 0 reports and 1 evaluations; failed (overlapping): 0 reports and 1 evaluations."} {
 		assert.Contains(t, text, expected)
 	}
 	assert.FileExists(t, filepath.Join(workspace, report))
@@ -404,15 +404,20 @@ type cleanFailWriter struct{ err error }
 func TestCleanText_PreservesServiceOrderAndExactProgress(t *testing.T) {
 	outcome := evidencecleanup.ExecutionOutcome(&evidencecleanup.Result{
 		Groups: []evidencecleanup.GroupExecution{{PartialLoss: true, Failure: "unlink failed",
+			RemovedPaths: []string{"evaluation/a.json", "evaluation/b.json"},
 			Members: []evidencecleanup.MemberResult{{Path: "evaluation",
 				Kind: evidencecleanup.MemberEvaluation, Status: evidencecleanup.ExecutionPartial,
 				RemovedPaths: []string{"evaluation/a.json", "evaluation/b.json"}, Failure: "unlink failed"}}}},
 		Exclusions: []evidencecleanup.DiscoveryExclusion{{Path: "legacy.json", Reason: "unrecognized layout"}},
 	}, nil)
 	text := cleanOutcomeText(outcome, true)
-	assert.Contains(t, text, "partial evaluation \"evaluation\"")
-	assert.Contains(t, text, "    removed \"evaluation/a.json\"\n    removed \"evaluation/b.json\"\n")
-	assert.Contains(t, text, "Excluded \"legacy.json\"")
+	assert.Contains(t, text, "partial evaluation")
+	assert.Equal(t, 1, strings.Count(text, `"evaluation"`))
+	assert.Contains(t, text, `removed "evaluation/a.json"`)
+	assert.Contains(t, text, `removed "evaluation/b.json"`)
+	assert.Less(t, strings.Index(text, `removed "evaluation/a.json"`), strings.Index(text, `removed "evaluation/b.json"`))
+	assert.Contains(t, text, "Excluded")
+	assert.Equal(t, 1, strings.Count(text, `"legacy.json"`))
 	assert.Contains(t, text, "unlink failed")
 }
 

@@ -96,11 +96,11 @@ func preflightContents(dir *os.File, path string, depth int, remaining *int) err
 func preflightChild(parent *os.File, name, path string, depth int, remaining *int) (err error) {
 	entry, err := inspectDiscoveryEntry(parent, name)
 	if err != nil {
-		return fmt.Errorf("inspect evaluation content %q: %w", path, err)
+		return &os.PathError{Op: "inspect evaluation content", Path: path, Err: err}
 	}
 	child, err := openPreflightEntry(parent, name, entry.directory)
 	if err != nil {
-		return fmt.Errorf("preflight evaluation content %q: %w", path, err)
+		return &os.PathError{Op: "preflight evaluation content", Path: path, Err: err}
 	}
 	defer func() { err = errors.Join(err, child.Close()) }()
 	if err := entry.validate(child); err != nil {

@@ -19,6 +19,18 @@
 
 ### Added
 
+- First-party scan publication metadata lets cleanup expire strictly empty
+  EvaluationLogs and their embedded-log Markdown reports using the captured
+  UTC scan start, without changing Gemara schemas, provider APIs, concurrent
+  scans, or secondary formatter warning exits. Legacy zero-evaluation reports
+  without metadata remain protected. Metadata binds successful paths/hashes,
+  counts as neither reports nor evaluations, and is removed only after group
+  evidence and reports. Changed bindings and partial failures remain fail-closed.
+- Cleanup text now groups actionable `[FAIL]` diagnostics with each full path
+  and distinct cause once. Retained counts explicitly include blocked members;
+  verbose adds membership/progress without repeating the error graph. The
+  executable no longer logs and prints errors already successfully rendered by
+  cleanup. Writer failures retain their causes and stderr recovery/progress.
 - Linux cleanup mount-refusal tests have an opt-in `make test-filesystem`
   target with all 12 scenarios in race/CGO=1 and CGO=0 modes, retained execution
   evidence, and offline false-green regressions. An independent source-checkout

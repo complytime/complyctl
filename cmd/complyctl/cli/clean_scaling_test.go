@@ -64,10 +64,10 @@ func TestCleanOutput_ActualBlockedServicePipeline(t *testing.T) {
 						assert.Equal(t, map[string]string{}, outcome.PathBytes)
 					} else {
 						for _, path := range paths {
-							assert.Contains(t, out, "member "+strconv.Quote(path), "leaf error must remain actionable")
+							assert.Equal(t, 1, strings.Count(out, strconv.Quote(path)), "each affected report has one path listing")
 						}
 						assert.NotContains(t, out, "Nothing to clean")
-						assert.GreaterOrEqual(t, strings.Count(out, "entire group retained"), count)
+						assert.Equal(t, 1, strings.Count(out, "open contained evidence"), "distinct shared cause appears once")
 					}
 					assertCleanWorkspaceUnchanged(t, workspace, before)
 				})

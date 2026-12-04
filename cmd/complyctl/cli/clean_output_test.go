@@ -356,7 +356,7 @@ func TestCleanOutput_DefaultAgeAndVerboseReadOnly(t *testing.T) {
 			args := append([]string{"--workspace", workspace, "--older-than", "30d", "--dry-run"}, extra...)
 			out, _, err := executeCleanStreams(t, args...)
 			require.NoError(t, err)
-			assert.Contains(t, out, "Kept: 1 reports and 1 evaluations.")
+			assert.Contains(t, out, "Retained (includes blocked): 1 report files and 1 evaluation directories.")
 			assert.Contains(t, out, "newer than the 30-day cutoff")
 			assert.NotContains(t, out, "Blocker")
 			assert.NotContains(t, out, "irreversibly")
@@ -407,7 +407,7 @@ func TestCleanOutput_WriteFailurePreservesCausesAndProgress(t *testing.T) {
 				require.ErrorIs(t, err, io.ErrShortWrite)
 				assert.Equal(t, 1, writer.calls, "do not attempt a replacement JSON document")
 				assert.Equal(t, 1, calls, "never retry deletion")
-				assert.Contains(t, diagnostics.String(), `Actually removed: "evaluation/removed"`)
+				assert.Contains(t, diagnostics.String(), `removed "evaluation/removed"`)
 				if serviceFails {
 					assert.ErrorIs(t, err, os.ErrPermission)
 					var pathError *os.PathError
@@ -533,14 +533,18 @@ func TestCleanOutput_PartialJSONAndSummary(t *testing.T) {
 		options := &cleanOptions{format: complytime.OutputFormatJSON, verbose: verbose}
 		require.ErrorIs(t, options.writeOutcome(&stdout, outcome, serviceErr), serviceErr)
 		decoded := decodeCleanOutcome(t, stdout.String())
-		assert.Equal(t, outcome, decoded)
+		expectedWire, err := json.Marshal(outcome)
+		require.NoError(t, err)
+		decodedWire, err := json.Marshal(decoded)
+		require.NoError(t, err)
+		assert.JSONEq(t, string(expectedWire), string(decodedWire), "process-local ownership is not a wire field")
 		assert.Equal(t, 1, *decoded.Totals.Evaluations.Partial)
 		assert.Equal(t, 1, *decoded.Totals.Evaluations.Failed)
 		assert.Zero(t, *decoded.Totals.Evaluations.Kept)
 		assert.Zero(t, *decoded.Totals.Evaluations.Deleted)
 		assert.Equal(t, 1, *decoded.Totals.Reports.Kept)
 		text := cleanOutcomeText(decoded, verbose)
-		assert.Contains(t, text, "Partial: 0 reports and 1 evaluations; failed: 0 reports and 1 evaluations.")
+		assert.Contains(t, text, "Partial: 0 reports and 1 evaluations; failed (overlapping): 0 reports and 1 evaluations.")
 		assert.Contains(t, text, `removed "evaluation/removed"`)
 		assert.NotContains(t, text, "Nothing to clean")
 	}
