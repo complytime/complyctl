@@ -51,7 +51,7 @@ github.com/complytime/complypack/schemas/jsonschema
 # github.com/cyberphone/json-canonicalization v0.0.0-20241213102144-19d51d7fe467
 ## explicit
 github.com/cyberphone/json-canonicalization/go/src/webpki.org/jsoncanonicalizer
-# github.com/defenseunicorns/go-oscal v0.7.2
+# github.com/defenseunicorns/go-oscal v0.7.3
 ## explicit; go 1.22.3
 github.com/defenseunicorns/go-oscal/src/internal/schemas
 github.com/defenseunicorns/go-oscal/src/pkg/files
