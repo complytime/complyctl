@@ -76,8 +76,9 @@ Sources inspected during specification:
 ### 1. Keep the CLI thin
 
 Add `cmd/complyctl/cli/clean.go` for argument validation, workspace
-resolution, service invocation, and text/JSON output. Put candidate
-policy and deletion orchestration in `internal/evidencecleanup/`.
+resolution, service invocation, and human/text/JSON output. Put
+candidate policy and deletion orchestration in
+`internal/evidencecleanup/`.
 Put shared workspace protection in `internal/workspacecoord/` for scan,
 generate, get, and init where their lifetimes overlap managed storage.
 The names describe responsibilities rather than provider types.
@@ -311,7 +312,7 @@ debug diagnostics go to stderr. Cleanup does not load providers,
 resolve policies, contact registries, or require a valid policy config
 to remove otherwise recognized accumulated evidence.
 
-Default text MUST show the workspace and concise report/evaluation
+Human/plain text MUST show workspace and concise report/evaluation
 totals: deleted and kept for execution, would-delete and kept for
 preview. Preview MUST clearly say no deletion occurred. Ordinary age
 retention MUST use a plain age reason, never a `Blocker` label. Full
@@ -323,7 +324,7 @@ not repeated on successful runs. Help MUST retain irreversible
 report/evidence deletion and non-transactional failure warnings.
 Every invocation discovers its own candidates under exclusive access.
 
-Concise execution example for a single too-new evaluation and report:
+Explicit plain-text example for one too-new evaluation and report:
 
 ```text
 Workspace: /home/analyst/workspace
@@ -348,8 +349,9 @@ This is presentation of service findings, not a new preflight policy.
 
 ### 5a. Versioned output and command-local validation errors
 
-`--format` MUST accept only `text` and `json`, defaulting to `text`.
-`--verbose` MUST affect text detail only; it MUST NOT filter JSON
+`--format` MUST accept `human`, `text`, and `json`, with decision 9's
+doctor-compatible default resolution. `--verbose` affects human/text
+detail only; it MUST NOT filter JSON
 fields or change the schema or outcomes. The service MUST own typed
 statuses, reason codes, exclusions, and removal progress. Renderers
 MUST NOT infer outcomes by parsing English errors or reason strings.
@@ -764,7 +766,7 @@ progress/recovery MUST fall back to writable stderr without retries.
 Other commands MUST retain their current behavior. Cobra suppression
 alone cannot fix this entrypoint defect.
 
-Default text MUST use stable `[FAIL]` grouped actionable diagnostics,
+Nonverbose human/text MUST use stable `[FAIL]` actionable diagnostics,
 not recursive error-graph dumps. Each affected full path MUST appear
 once in the diagnostic listing, with concise distinct causes and
 recovery once. Assign stable local member/reason labels when several
@@ -1009,6 +1011,107 @@ and existing `path_bytes` coverage. Metadata MUST NOT masquerade as a
 report or evaluation to make totals look complete. Preview MUST use
 the same parsing, hashes, confinement and age checks without writes,
 logs, metadata repair, extra clock captures, or timestamp updates.
+
+### 9. Doctor-compatible human status and grammatical counters
+
+This amendment changes presentation only. It supersedes the earlier
+text-only default and two-value format set, not service selection,
+status/count semantics, publication metadata, coordination, age,
+progress, validation authority, logging, or exit decisions. Explicit
+text retains its labels/layout except count grammar; JSON version 1
+remains unchanged. Existing bounded typed-identity deduplication and
+single process-level diagnostic ownership MUST remain intact.
+
+#### Source findings and format resolution
+
+`doctor.go:resolveFormat` accepts `human`, `text`, and `json`. Explicit
+valid values win; an empty value selects text only when
+`os.Getenv("NO_COLOR") != ""`, otherwise human. Doctor does not test
+TTY status. Its human renderer uses the shared passed/failed status
+constants (`✅`/`❌`) without ANSI color sequences. Clean currently
+defaults to text, accepts only text/JSON, and emits static plural nouns
+in `cleanOutcomeSummary`, even for one member.
+
+Reuse that format-resolution contract for clean: unset/empty
+`NO_COLOR` gives human; any nonempty value, including `0` or `false`,
+gives text when format is omitted or empty. Explicit human wins even
+with nonempty `NO_COLOR`, just as doctor does. Explicit text/JSON win
+regardless of environment or redirection. No TTY-based switch, new
+format alias, new flag, new environment setting, ANSI styling, or
+doctor/scan behavior change is included. Extend existing format help
+and completion to list the three names.
+
+#### One aggregate human indicator
+
+Preserve the known workspace line first and the preview-only notice.
+Human then adds exactly one aggregate heading using the shared glyph:
+
+- `✅ Cleanup preview completed.` or `✅ Cleanup completed.`
+- `❌ Cleanup preview failed.` or `❌ Cleanup failed.`
+
+Use the generic failure heading when early mode intent is unknown.
+The heading MUST follow the completed service verdict, never a test
+for positive deletion counts. Successful no-op, repeat cleanup, and
+ordinary age retention remain successful. Any refusal, partial loss,
+service error, or auxiliary-metadata failure remains nonzero and
+selects failure even if artifact failure counts are zero.
+
+Keep `Retained (includes blocked)` and `failed (overlapping)`, existing
+`[FAIL]`/`[KEEP]` detail labels, reason codes, paths, and recovery.
+Do not add a second emoji to detail rows or repeat an aggregate
+`[FAIL]` label in the heading. Plain text adds no aggregate heading,
+emoji, or ANSI sequence. Verbose adds existing ordered detail only;
+it does not change status, icon multiplicity, counts, or JSON fields.
+
+#### Early errors and failed output
+
+Extend clean's raw intent probe to recognize human and automatic
+default selection without changing Cobra/pflag's validation. Preserve
+its readable last-format precedence, `--` boundary, and unknown-mode
+handling. Readable JSON intent MUST still emit exactly one stdout
+document for early errors; human selection MUST NOT intercept it.
+
+For effective human early errors, emit one sanitized failure heading
+and actionable cause on stderr, with no stdout result, guessed totals,
+workspace, or timestamps. Explicit/default text keeps existing early
+stderr routing. An invalid/unreadable format remains an authoritative
+validation error on stderr, without guessing a human or JSON choice.
+Help/completion are informational and MUST NOT emit outcome headings.
+
+Only a fully written selected diagnostic output may acquire the
+clean-scoped already-reported marker. Preserve `errors.Is/As` and
+nonzero exit; the real entrypoint MUST NOT repeat successfully emitted
+human early errors through both sinks. Writer/encoding failures stay
+unreported by that marker. Human stderr fallback MUST use one red
+`Cleanup output failed` heading plus the existing verbose body, never
+a green heading copied from an otherwise successful service result.
+Text/JSON fallback remains emoji-free; exact actual progress/recovery
+and the no-retry rule remain unchanged. A stream may partially write
+an attempted heading; it cannot promise transactional delivery.
+
+#### Grammar, implementation boundary, and verification
+
+In both prose formats, exactly one uses `report file` and `evaluation
+directory`; zero and larger counts use `report files` and `evaluation
+directories`. Apply this independently to deleted, would-delete,
+retained, partial, and failed counts. Keep unique service totals,
+unknown/null handling, metadata exclusion, and overlapping failures;
+do not invent a scan count. JSON numeric keys/values do not change.
+
+Share prose-summary/detail construction rather than duplicating the
+ownership or counting logic for human output. Test the format/env
+matrix, non-TTY behavior, every success/failure class, 0/1/many mixed
+counters, raw early intent, real binary stream ownership, and failed
+writers/broken pipes. Retain read-only preview snapshots and all
+metadata/lifecycle regressions; no new metadata implementation is
+part of this amendment.
+
+Spec publication MUST precede this source change. When local
+implementation is unpublished, publish only the reviewed spec
+artifacts from an isolated origin-based worktree. Do not publish
+local implementation commits to deliver a spec amendment. Integrate
+the published amendment before code; implementation publication
+requires separate confirmation.
 
 ## Risks / Trade-offs
 

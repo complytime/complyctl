@@ -782,3 +782,51 @@ occurred. No native/platform matrix completion is claimed.
   verification passed without changing size/allocation assertions,
   exclusions, or timeout gates. Earlier failure log retained:
   `/tmp/opencode/section11-scaling-fixture-tmpfs-race.log`.
+
+## 12. Human cleanup status and grammatical summaries
+
+This is a presentation-only amendment after the user's new explicit
+request. No section 12 source work is complete. It MUST NOT alter
+publication metadata, eligibility, coordination, deletion order,
+progress, count semantics, quality gates, or native obligations.
+Prior manual/council results remain pinned to their tested revisions,
+not validation of this new presentation. Maintainer confirmation of
+published PR checks does not certify the later local source head.
+
+- [ ] 12.1 Review these four artifacts, strictly validate, and check
+  the exact diff. Publish only the approved spec amendment from an
+  isolated origin-based worktree before source work when local
+  implementation is unpublished. Do not publish implementation
+  commits as part of spec publication. Integrate the published
+  amendment without discarding those commits or user-owned files.
+- [ ] 12.2 Match doctor's human/text/JSON selection through existing
+  `--format`: explicit values win; omitted/empty uses text only for
+  nonempty `NO_COLOR`, otherwise human, including redirected output.
+  Update help/completion without adding a flag, alias or env setting.
+  Keep readable JSON early intent, `--` and precedence (FR-028).
+- [ ] 12.3 Share existing prose rendering and add one human aggregate
+  heading with shared green/red glyphs. Cover completed preview,
+  execution, no-op/repeat, age-only retention, refusal, partial loss,
+  and metadata-only failure. Preserve labels, typed ownership,
+  bounded rendering, actual progress and nonzero exits (FR-029).
+- [ ] 12.4 Render effective-human early errors once on stderr, with
+  sanitized cause and no invented context. Keep plain-text routing
+  and one-document JSON intent. Preserve reported-marker rules and
+  raw causes; failed writer/encoding/broken-pipe fallback MUST show
+  failure, never copy a green aggregate heading (FR-028, FR-029).
+- [ ] 12.5 Correct singular/plural independently for 0/1/many deleted,
+  would-delete, retained, partial and failed counts in both prose
+  modes. Preserve retained/failed overlap, unknown totals, all JSON
+  fields/numbers and metadata exclusion (FR-030).
+- [ ] 12.6 Add isolated format/env/redirected-output tests, including
+  unset/empty/nonempty `NO_COLOR`, explicit human override, empty and
+  invalid formats, help/completion, early parse failures, mixed count
+  grammar, success/failure headings and unique diagnostic ownership.
+  Exercise real executable stdout/stderr and broken-pipe progress;
+  preserve preview snapshots and existing lifecycle regressions.
+- [ ] 12.7 Update existing help/man/evidence/changelog guidance during
+  implementation; assess README/AGENTS impact. Run affected races,
+  lint/vet, appropriate shared-code parity, strict spec/diff checks,
+  and fresh council before manual acceptance. Record limitations
+  honestly. Any implementation push requires separate confirmation;
+  do not complete older native/review tasks from these checks.
