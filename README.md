@@ -81,7 +81,7 @@ Providers are standalone executables that integrate complyctl with policy engine
 | `list` | List cached Gemara policies |
 | `generate` | Generate policy graph and invoke providers |
 | `scan` | Scan targets and produce compliance reports |
-| `clean --older-than <duration> [--dry-run]` | Expire managed reports and supporting evaluations; accepts integer `d`/`h`/`m`, `--verbose`, and `--format text\|json`; preview first ([scope and safety](./docs/EVIDENCE.md#cleanup-grouping-and-preview)) |
+| `clean --older-than <duration> [--dry-run]` | Expire managed reports and supporting evaluations; integer `d`/`h`/`m`, `--verbose`, and `--format human\|text\|json`; preview first ([formats, defaults, and safety](./docs/EVIDENCE.md#cleanup-grouping-and-preview)) |
 | `doctor` | Run pre-flight diagnostics on the workspace |
 | `providers` | List discovered scanning providers and their health status |
 | `version` | Print version |

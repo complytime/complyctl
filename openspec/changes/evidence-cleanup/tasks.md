@@ -824,7 +824,7 @@ published PR checks does not certify the later local source head.
   grammar, success/failure headings and unique diagnostic ownership.
   Exercise real executable stdout/stderr and broken-pipe progress;
   preserve preview snapshots and existing lifecycle regressions.
-- [ ] 12.7 Update existing help/man/evidence/changelog guidance during
+- [x] 12.7 Update existing help/man/evidence/changelog guidance during
   implementation; assess README/AGENTS impact. Run affected races,
   lint/vet, appropriate shared-code parity, strict spec/diff checks,
   and fresh council before manual acceptance. Record limitations
@@ -917,3 +917,37 @@ exact test failed with empty `NO_COLOR` and passed when nonempty.
   native/CUE/man limitations remain revision-qualified, not new pass
   claims. Task 12.7 stays unchecked for parent-run council after the
   fix; no implementation push or GitHub mutation occurred.
+
+### Section 12 final council and README correction (2026-12-07)
+
+Council iteration 2 reviewed
+`6a667624c5cba33e1eb04ff4393879a161259a4c` with six successful runs,
+zero blocking findings, and one LOW README format-list advisory.
+Artifact:
+`.uf/artifacts/dispatch/7ba52772-3ad1-4fa0-97b9-3c0d3ec79dd1.json`.
+Its payload verdict is APPROVE WITH ADVISORIES; the parent reports the
+canonical decision as ESCALATED. Neither the artifact nor that decision
+is rewritten or described as an unqualified approval.
+
+- The independently verified README row now lists human/text/JSON
+  and links the existing format/default/safety details, including
+  doctor's nonempty `NO_COLOR` precedence. Only that README row and
+  this task bookkeeping changed. The LOW item is addressed by this
+  docs-only commit, not retroactively removed from council findings.
+- The resulting local head is source-code-equivalent to reviewed
+  `6a667624`; no fresh council run is claimed at the docs-only SHA.
+  Task 12.7 records the completed checks, guidance and actual council
+  review. It does not complete native, quality, or publication gates.
+- Strict OpenSpec and diff checks passed. No code/unit rerun was
+  needed for this documentation-only correction. The full human-default
+  unit/race evidence above remains 2,268 passes and two existing skips,
+  pinned to the reviewed code. Raw Gaze FAIL, CUE/man limitations and
+  broader native obligations remain unchanged; no new pass is claimed.
+- User-reported Linux arm64/tmpfs manual checks and populated scan
+  dry-run snapshots passed and remain revision-qualified. Published
+  PR CI/human-maintainer acknowledgment applies only to its published
+  revision, not new native certification of the local docs-only head.
+  No manual workspace, original demo, user-untracked artifact or
+  secret was copied or modified by this documentation correction.
+- Implementation remains unpublished. Any push needs separate
+  confirmation; no push or GitHub mutation occurred.
