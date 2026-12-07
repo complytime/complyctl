@@ -37,9 +37,11 @@ func (o *cleanOptions) validate(cmd *cobra.Command, args []string) error {
 	if err := cmd.ValidateRequiredFlags(); err != nil {
 		return cleanError(o.earlyError(cmd, err))
 	}
-	if o.format != complytime.OutputFormatText && o.format != complytime.OutputFormatJSON {
-		return cleanError(o.earlyError(cmd, fmt.Errorf("invalid clean format %q: expected text or json", o.format)))
+	format, err := resolveCleanFormat(o.format)
+	if err != nil {
+		return cleanError(o.earlyError(cmd, err))
 	}
+	o.format = format
 	if _, err := evidencecleanup.ParseDays(o.olderThan); err != nil {
 		return cleanError(o.earlyError(cmd, fmt.Errorf("validate --%s: %w", cleanAgeFlag, err)))
 	}
@@ -49,7 +51,7 @@ func (o *cleanOptions) validate(cmd *cobra.Command, args []string) error {
 // This probe selects error presentation only. It deliberately scans past bad
 // tokens, but never past --, and never changes Cobra's authoritative parse error.
 func cleanIntent(args []string) (format string, mode *string) {
-	format = complytime.OutputFormatText
+	formatReadable := true
 	execution := evidencecleanup.ModeExecution
 	mode = &execution
 	modeReadable := true
@@ -60,13 +62,15 @@ func cleanIntent(args []string) (format string, mode *string) {
 		}
 		switch {
 		case token == "--format":
-			format = ""
+			formatReadable = false
 			if index+1 < len(args) && !strings.HasPrefix(args[index+1], "--") {
 				index++
 				format = args[index]
+				formatReadable = true
 			}
 		case strings.HasPrefix(token, "--format="):
 			format = strings.TrimPrefix(token, "--format=")
+			formatReadable = true
 		case token == "--dry-run":
 			preview := evidencecleanup.ModePreview
 			mode = &preview
@@ -78,6 +82,13 @@ func cleanIntent(args []string) (format string, mode *string) {
 	if !modeReadable {
 		mode = nil
 	}
+	if formatReadable {
+		resolved, err := resolveCleanFormat(format)
+		if err == nil {
+			return resolved, mode
+		}
+	}
+	format = "" // Unreadable/invalid intent, not the automatic human selection.
 	return format, mode
 }
 
@@ -95,17 +106,27 @@ func cleanBooleanMode(value string) *string {
 
 func (o *cleanOptions) earlyError(cmd *cobra.Command, err error) error {
 	format, mode := cleanIntent(o.rawArgs)
-	if format != complytime.OutputFormatJSON {
+	if format != complytime.OutputFormatJSON && format != complytime.OutputFormatHuman {
 		return err
 	}
+	o.format = format
 	outcome := evidencecleanup.NewOutcome(mode)
 	outcome.Error = evidencecleanup.DescribeError(err, evidencecleanup.CodeValidation)
-	return o.writeOutcome(cmd.OutOrStdout(), outcome, err)
+	out := cmd.OutOrStdout()
+	if format == complytime.OutputFormatHuman {
+		out = cmd.ErrOrStderr()
+	}
+	return o.writeOutcome(out, outcome, err)
 }
 
 func (o *cleanOptions) writeEarly(out io.Writer, err error, code evidencecleanup.ReasonCode) error {
-	if o.format != complytime.OutputFormatJSON {
+	format, formatErr := resolveCleanFormat(o.format)
+	if formatErr != nil || format == complytime.OutputFormatText {
 		return err
+	}
+	o.format = format
+	if format == complytime.OutputFormatHuman {
+		out = o.diagnosticsWriter()
 	}
 	mode := evidencecleanup.ModeExecution
 	if o.dryRun {
@@ -128,7 +149,15 @@ func (o *cleanOptions) writeOutcome(out io.Writer, outcome evidencecleanup.Outco
 		}
 		text = string(data) + "\n"
 	} else {
-		text = cleanOutcomeText(outcome, o.verbose)
+		format, err := resolveCleanFormat(o.format)
+		if err != nil {
+			return errors.Join(serviceErr, err)
+		}
+		if format == complytime.OutputFormatHuman {
+			text = cleanOutcomeProse(outcome, o.verbose, cleanHumanHeading(outcome, serviceErr != nil))
+		} else {
+			text = cleanOutcomeText(outcome, o.verbose)
+		}
 	}
 	writeErr := writeCleanText(out, text)
 	if writeErr == nil {
@@ -144,14 +173,21 @@ func (o *cleanOptions) failedOutcome(outcome evidencecleanup.Outcome, serviceErr
 	// One attempted document, no deletion retry. Stderr gets the full observation
 	// even when default text normally hides routine paths.
 	var fallback strings.Builder
+	format, err := resolveCleanFormat(o.format)
+	if err == nil && format == complytime.OutputFormatHuman && !cleanErrorJSON(o.rawArgs, serviceErr) {
+		fallback.WriteString(complytime.StatusFailed + " ")
+	}
 	fmt.Fprintf(&fallback, "Cleanup output failed: %s\n", cleanDiagnosticText(writeErr.Error()))
 	fallback.WriteString(cleanOutcomeText(outcome, true))
-	stderr := o.errOut
-	if stderr == nil {
-		stderr = io.Discard
-	}
-	fallbackErr := writeCleanText(stderr, fallback.String())
+	fallbackErr := writeCleanText(o.diagnosticsWriter(), fallback.String())
 	return errors.Join(serviceErr, writeErr, fallbackErr)
+}
+
+func (o *cleanOptions) diagnosticsWriter() io.Writer {
+	if o.errOut != nil {
+		return o.errOut
+	}
+	return io.Discard
 }
 
 func cleanErrorJSON(args []string, err error) bool {
@@ -160,6 +196,10 @@ func cleanErrorJSON(args []string, err error) bool {
 }
 
 func cleanOutcomeText(outcome evidencecleanup.Outcome, verbose bool) string {
+	return cleanOutcomeProse(outcome, verbose, "")
+}
+
+func cleanOutcomeProse(outcome evidencecleanup.Outcome, verbose bool, heading string) string {
 	var text strings.Builder
 	if outcome.Workspace != nil {
 		fmt.Fprintf(&text, "Workspace: %q\n", *outcome.Workspace)
@@ -167,6 +207,9 @@ func cleanOutcomeText(outcome evidencecleanup.Outcome, verbose bool) string {
 	preview := outcome.Mode != nil && *outcome.Mode == evidencecleanup.ModePreview
 	if preview {
 		fmt.Fprintln(&text, "Preview only; no deletion occurred.")
+	}
+	if heading != "" {
+		fmt.Fprintln(&text, heading)
 	}
 	cleanOutcomeSummary(&text, outcome, preview)
 	if verbose {
@@ -192,15 +235,15 @@ func cleanOutcomeSummary(text *strings.Builder, outcome evidencecleanup.Outcome,
 		verb = "Would delete"
 		deletedReports, deletedEvaluations = reports.WouldDelete, evaluations.WouldDelete
 	}
-	if *deletedReports == 0 && *deletedEvaluations == 0 && outcome.Error == nil &&
-		*reports.Partial+*evaluations.Partial+*reports.Failed+*evaluations.Failed == 0 {
+	if cleanCountsZero(deletedReports, deletedEvaluations, reports.Partial, evaluations.Partial,
+		reports.Failed, evaluations.Failed) && outcome.Error == nil {
 		fmt.Fprintln(text, "Nothing to clean: no report/evaluation groups qualify for deletion.")
 	}
-	fmt.Fprintf(text, "%s: %d report files and %d evaluation directories.\nRetained (includes blocked): %d report files and %d evaluation directories.\n",
-		verb, *deletedReports, *deletedEvaluations, *reports.Kept, *evaluations.Kept)
-	if *reports.Partial+*evaluations.Partial+*reports.Failed+*evaluations.Failed > 0 {
-		fmt.Fprintf(text, "Partial: %d reports and %d evaluations; failed (overlapping): %d reports and %d evaluations.\n",
-			*reports.Partial, *evaluations.Partial, *reports.Failed, *evaluations.Failed)
+	fmt.Fprintf(text, "%s: %s.\nRetained (includes blocked): %s.\n", verb,
+		cleanSummaryCounts(deletedReports, deletedEvaluations), cleanSummaryCounts(reports.Kept, evaluations.Kept))
+	if !cleanCountsZero(reports.Partial, evaluations.Partial, reports.Failed, evaluations.Failed) {
+		fmt.Fprintf(text, "Partial: %s; failed (overlapping): %s.\n",
+			cleanSummaryCounts(reports.Partial, evaluations.Partial), cleanSummaryCounts(reports.Failed, evaluations.Failed))
 	}
 }
 

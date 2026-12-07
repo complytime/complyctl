@@ -19,6 +19,12 @@
 
 ### Added
 
+- Cleanup now supports `--format human|text|json`, matching doctor's default
+  and `NO_COLOR` precedence. Human output adds one green/red status heading;
+  no-op and age-only retention are successful completions. Explicit text
+  stays emoji-free, JSON is unchanged, and every prose summary uses correct
+  singular/plural nouns. Early human errors have one stderr owner; failed
+  output retains progress without borrowing a green completion heading.
 - First-party scan publication metadata lets cleanup expire strictly empty
   EvaluationLogs and their embedded-log Markdown reports using the captured
   UTC scan start, without changing Gemara schemas, provider APIs, concurrent

@@ -786,39 +786,39 @@ occurred. No native/platform matrix completion is claimed.
 ## 12. Human cleanup status and grammatical summaries
 
 This is a presentation-only amendment after the user's new explicit
-request. No section 12 source work is complete. It MUST NOT alter
+request. Its implementation and verification MUST NOT alter
 publication metadata, eligibility, coordination, deletion order,
 progress, count semantics, quality gates, or native obligations.
 Prior manual/council results remain pinned to their tested revisions,
 not validation of this new presentation. Maintainer confirmation of
 published PR checks does not certify the later local source head.
 
-- [ ] 12.1 Review these four artifacts, strictly validate, and check
+- [x] 12.1 Review these four artifacts, strictly validate, and check
   the exact diff. Publish only the approved spec amendment from an
   isolated origin-based worktree before source work when local
   implementation is unpublished. Do not publish implementation
   commits as part of spec publication. Integrate the published
   amendment without discarding those commits or user-owned files.
-- [ ] 12.2 Match doctor's human/text/JSON selection through existing
+- [x] 12.2 Match doctor's human/text/JSON selection through existing
   `--format`: explicit values win; omitted/empty uses text only for
   nonempty `NO_COLOR`, otherwise human, including redirected output.
   Update help/completion without adding a flag, alias or env setting.
   Keep readable JSON early intent, `--` and precedence (FR-028).
-- [ ] 12.3 Share existing prose rendering and add one human aggregate
+- [x] 12.3 Share existing prose rendering and add one human aggregate
   heading with shared green/red glyphs. Cover completed preview,
   execution, no-op/repeat, age-only retention, refusal, partial loss,
   and metadata-only failure. Preserve labels, typed ownership,
   bounded rendering, actual progress and nonzero exits (FR-029).
-- [ ] 12.4 Render effective-human early errors once on stderr, with
+- [x] 12.4 Render effective-human early errors once on stderr, with
   sanitized cause and no invented context. Keep plain-text routing
   and one-document JSON intent. Preserve reported-marker rules and
   raw causes; failed writer/encoding/broken-pipe fallback MUST show
   failure, never copy a green aggregate heading (FR-028, FR-029).
-- [ ] 12.5 Correct singular/plural independently for 0/1/many deleted,
+- [x] 12.5 Correct singular/plural independently for 0/1/many deleted,
   would-delete, retained, partial and failed counts in both prose
   modes. Preserve retained/failed overlap, unknown totals, all JSON
   fields/numbers and metadata exclusion (FR-030).
-- [ ] 12.6 Add isolated format/env/redirected-output tests, including
+- [x] 12.6 Add isolated format/env/redirected-output tests, including
   unset/empty/nonempty `NO_COLOR`, explicit human override, empty and
   invalid formats, help/completion, early parse failures, mixed count
   grammar, success/failure headings and unique diagnostic ownership.
@@ -830,3 +830,49 @@ published PR checks does not certify the later local source head.
   and fresh council before manual acceptance. Record limitations
   honestly. Any implementation push requires separate confirmation;
   do not complete older native/review tasks from these checks.
+
+### Section 12 publication and implementation evidence (2026-12-07)
+
+- Spec-only commit `dcf3728d150c0669bbb972a057c0e844876c07dd` was
+  published from an isolated fresh origin-based worktree, with exactly
+  the four approved artifacts and no local implementation ancestors.
+  Remote publication was verified before this source work. Local
+  integration `07b18496bd9a598a699c9a5d2e7c8cc4e273db99` preserved all
+  implementation commits and historical task evidence; its tasks
+  conflict was resolved to the complete published artifact.
+- The latest prior council APPROVE at `77ab5450`, artifact
+  `3cf70ea2-29b9-47b5-9998-e9d925e84c99`, remains revision-qualified.
+  It does not approve this new presentation implementation. User
+  confirmation of published PR checks/manual results likewise does
+  not certify the new local source head. No manual acceptance
+  workspace or original demo was scanned, cleaned, or modified.
+- The shared doctor resolver supplies explicit-format precedence and
+  nonempty `NO_COLOR` defaults. Human uses the existing status glyphs
+  and shared prose rendering; explicit text has no aggregate heading.
+  Early human errors are stderr-owned, readable JSON errors remain
+  one stdout document, and failed output fallback never adds green.
+- Presentation, raw-intent, independent JSON-wire, unknown-count,
+  grammar, service-failure, metadata-failure, actual/repeat cleanup,
+  preview-snapshot, doctor-resolution and real-main race checks passed:
+  80 top-level plus 234 nested PASS records, zero skips. Log:
+  `/tmp/opencode/section12-presentation-race-verified.log`.
+- Focused built-binary E2E checks passed: 2 top-level plus 3 nested
+  PASS records, including real broken stdout pipes in human/text/JSON
+  after actual orphan removal. All fixtures are isolated. Log:
+  `/tmp/opencode/section12-actual-binary.log`. It also records actual
+  default/human/text/JSON no-op output samples with schema version 1.
+- Build/test-provider build, lint and vet passed; final lint has zero
+  issues. Logs: `/tmp/opencode/section12-build-lint-vet.log` and
+  `/tmp/opencode/section12-lint-vet-verified.log`. Integration passed
+  26 tests, zero failures, log `/tmp/opencode/section12-integration.log`.
+- Strict OpenSpec and diff checks passed. Man source and roff were
+  updated; groff rendered without diagnostics. Pandoc remains absent,
+  so no regenerated-man claim is made. Evidence/man/changelog and
+  AGENTS guidance were updated. README assessment found its existing
+  command overview/link still accurate; no new flag was added.
+- These affected/shared presentation checks replace no gates and do
+  not claim a fresh full-module, CUE, Gaze, or native-platform run.
+  The prior raw Gaze FAIL and other verification remain pinned to
+  their recorded revisions. Task 12.7 remains open for parent-run
+  council before manual acceptance. Implementation is local only;
+  implementation push still requires separate confirmation.

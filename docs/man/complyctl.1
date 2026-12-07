@@ -208,9 +208,17 @@ discovery and preflight.
 Include exact UTC capture time/cutoff, group/member paths and reasons,
 exclusions, and actual removal progress (default: \f[B]false\f[R]).
 .TP
-\f[B]\[en]format\f[R] \f[I]text|json\f[R]
-Output format (default: \f[B]text\f[R]).
-Text counts report files and evaluation directories deleted/retained,
+\f[B]\[en]format\f[R] \f[I]human|text|json\f[R]
+Output format (default: \f[B]human\f[R], or \f[B]text\f[R] when
+\f[B]NO_COLOR\f[R] is nonempty).
+Explicit values win, including \f[B]human\f[R] with \f[B]NO_COLOR\f[R];
+unset/empty \f[B]NO_COLOR\f[R] and redirected output do not force text.
+Human uses one green-tick/red-cross completion/failure heading, with no
+added ANSI styling.
+Text is emoji-free; JSON remains unchanged.
+No-op and age retention succeed; refusal, partial loss and metadata
+failure stay nonzero.
+Prose counts report files and evaluation directories deleted/retained,
 or would-delete/retained for preview.
 Retained includes blocked members; failure counts overlap.
 Grouped \f[B][FAIL]\f[R] diagnostics list each actionable path/cause once;
@@ -219,6 +227,8 @@ Ordinary age reasons do not use a \f[B]Blocker\f[R] label.
 Actionable safety/access and partial failures remain visible without
 verbose.
 JSON always retains full detail, regardless of \f[B]\[en]verbose\f[R].
+All summary counters use singular nouns for exactly one and plurals for
+zero/many, including retained, partial and overlapping failures.
 .PP
 No positional arguments are accepted.
 Workspace precedence is \f[B]\[en]workspace\f[R] (or \f[B]-w\f[R]), then
@@ -230,6 +240,12 @@ installation.
 Results use stdout; diagnostics use stderr even with
 \f[B]\[en]debug\f[R], without creating or modifying the workspace log
 file.
+.PP
+Early human validation errors render once on stderr without a stdout
+result or invented context.
+Readable early JSON intent still produces one stdout document.
+Human output-failure fallback uses a red heading, not a green completion
+heading, and retains exact available progress.
 .SS Scope and expiry
 .PP
 Cleanup recognizes retained-layout evaluation directories beneath only

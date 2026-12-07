@@ -356,7 +356,7 @@ func TestCleanOutput_DefaultAgeAndVerboseReadOnly(t *testing.T) {
 			args := append([]string{"--workspace", workspace, "--older-than", "30d", "--dry-run"}, extra...)
 			out, _, err := executeCleanStreams(t, args...)
 			require.NoError(t, err)
-			assert.Contains(t, out, "Retained (includes blocked): 1 report files and 1 evaluation directories.")
+			assert.Contains(t, out, "Retained (includes blocked): 1 report file and 1 evaluation directory.")
 			assert.Contains(t, out, "newer than the 30-day cutoff")
 			assert.NotContains(t, out, "Blocker")
 			assert.NotContains(t, out, "irreversibly")
@@ -379,7 +379,7 @@ type cleanShortWriter struct{ calls int }
 func (w *cleanShortWriter) Write(data []byte) (int, error) { w.calls++; return len(data) / 2, nil }
 
 func TestCleanOutput_WriteFailurePreservesCausesAndProgress(t *testing.T) {
-	for _, format := range []string{complytime.OutputFormatText, complytime.OutputFormatJSON} {
+	for _, format := range []string{complytime.OutputFormatHuman, complytime.OutputFormatText, complytime.OutputFormatJSON} {
 		for _, serviceFails := range []bool{false, true} {
 			t.Run(format+map[bool]string{true: "-partial", false: "-success"}[serviceFails], func(t *testing.T) {
 				workspace := t.TempDir()
@@ -487,7 +487,7 @@ type cleanFailureWriter struct {
 func (w *cleanFailureWriter) Write([]byte) (int, error) { w.calls++; return 0, w.err }
 
 func TestCleanOutput_WriteFailureBeforeRemovalRetainsRecovery(t *testing.T) {
-	for _, format := range []string{complytime.OutputFormatText, complytime.OutputFormatJSON} {
+	for _, format := range []string{complytime.OutputFormatHuman, complytime.OutputFormatText, complytime.OutputFormatJSON} {
 		for _, serviceFails := range []bool{false, true} {
 			t.Run(format+fmtCleanHookCase(serviceFails, false), func(t *testing.T) {
 				outputErr := errors.New("stdout unavailable")
@@ -544,7 +544,7 @@ func TestCleanOutput_PartialJSONAndSummary(t *testing.T) {
 		assert.Zero(t, *decoded.Totals.Evaluations.Deleted)
 		assert.Equal(t, 1, *decoded.Totals.Reports.Kept)
 		text := cleanOutcomeText(decoded, verbose)
-		assert.Contains(t, text, "Partial: 0 reports and 1 evaluations; failed (overlapping): 0 reports and 1 evaluations.")
+		assert.Contains(t, text, "Partial: 0 report files and 1 evaluation directory; failed (overlapping): 0 report files and 1 evaluation directory.")
 		assert.Contains(t, text, `removed "evaluation/removed"`)
 		assert.NotContains(t, text, "Nothing to clean")
 	}

@@ -71,7 +71,7 @@ func TestMain_CleanupDiagnosticsHaveOneOwner(t *testing.T) {
 			ReferenceID: "retained", Coordinate: coordinate}}}}})
 	_, err = success.Write(dir, "json")
 	require.NoError(t, err)
-	for _, format := range []string{"text", "json"} {
+	for _, format := range []string{"human", "text", "json"} {
 		for _, verbose := range []bool{false, true} {
 			exe, err := os.Executable()
 			require.NoError(t, err)
@@ -96,6 +96,12 @@ func TestMain_CleanupDiagnosticsHaveOneOwner(t *testing.T) {
 				var extra any
 				assert.ErrorIs(t, decoder.Decode(&extra), io.EOF)
 			} else {
+				if format == "human" {
+					assert.Equal(t, 1, strings.Count(stdout.String(), "❌"))
+					assert.NotContains(t, stdout.String(), "✅")
+				} else {
+					assert.NotContains(t, stdout.String(), "❌")
+				}
 				for _, path := range []string{log, md} {
 					relative, err := filepath.Rel(workspace, path)
 					require.NoError(t, err)
@@ -113,6 +119,26 @@ func TestMain_CleanupDiagnosticsHaveOneOwner(t *testing.T) {
 	proof, err := os.ReadFile(filepath.Join(workspace, coordinate))
 	require.NoError(t, err)
 	assert.Equal(t, "evidence", string(proof))
+}
+
+func TestMain_HumanEarlyFailuresHaveOneStderrOwner(t *testing.T) {
+	for _, args := range [][]string{nil, {"--format=human", "--unknown"}, {"--format=human", "--older-than", "0d"},
+		{"--format=human", "--older-than", "30d", "--workspace", "absent"}} {
+		exe, err := os.Executable()
+		require.NoError(t, err)
+		cmd := exec.Command(exe, append([]string{"clean"}, args...)...)
+		cmd.Dir = t.TempDir()
+		cmd.Env = append(os.Environ(), entrypointTestEnv+"=1", "HOME="+t.TempDir(), "NO_COLOR=")
+		var out, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &stderr
+		var exit *exec.ExitError
+		require.ErrorAs(t, cmd.Run(), &exit)
+		assert.Equal(t, 1, exit.ExitCode())
+		assert.Empty(t, out.String())
+		assert.Equal(t, 1, strings.Count(stderr.String(), "❌"), stderr.String())
+		assert.NotContains(t, stderr.String(), "✅")
+		assert.NotContains(t, stderr.String(), "Error:", "main must not repeat a successfully rendered early failure")
+	}
 }
 
 func TestMain_UnrenderedErrorsAreNotSuppressed(t *testing.T) {

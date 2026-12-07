@@ -601,7 +601,21 @@ then closes them without unlinking anything. Insufficient file
 descriptors or unavailable confinement facilities retain the group
 rather than reporting `would-delete`.
 
-Default text prints the resolved workspace and concise report/evaluation
+Cleanup accepts `--format human|text|json`. With format omitted or empty,
+the default is human unless `NO_COLOR` has a nonempty value. Explicit
+format wins, including `--format human` with `NO_COLOR` set. Redirection
+does not change that selection. Human output uses the same green tick
+and red cross as doctor, without added ANSI styling; explicit text is
+emoji-free, and JSON keeps its existing version 1 envelope.
+
+Human adds one brief `✅ Cleanup completed.` or `❌ Cleanup failed.`
+heading (with `preview` for a known preview). Success means the operation
+completed, not that it deleted anything: no matches, repeat cleanup, and
+ordinary age retention still succeed. Refusal, partial loss, and metadata
+failure remain nonzero, even when artifact failure counts are zero.
+Existing `[FAIL]`/`[KEEP]` detail labels do not gain additional emojis.
+
+Both prose modes print the resolved workspace and concise report/evaluation
 totals: deleted and retained for execution, would-delete and retained
 for preview. Retained explicitly includes blocked members; failure
 counts overlap rather than describing another disjoint outcome.
@@ -612,6 +626,13 @@ partial-removal failures use grouped `[FAIL]` diagnostics with each
 affected full path and distinct cause once, including when age
 retention also applies. Local `p1`, `p2` references avoid repeating
 paths across reasons, membership, and ordered removal progress.
+Every summary uses singular nouns for exactly one (`1 report file`,
+`1 evaluation directory`) and plurals for zero/many, including partial
+and overlapping failed counts. This changes no service or JSON totals.
+Human validation errors before cleanup render once on stderr, without
+inventing workspace/times/counts. Readable early JSON intent still emits
+one stdout document. Failed writers preserve available progress/recovery
+on stderr; human fallback shows output failure, never a green heading.
 
 Use `--verbose` for exact UTC capture time and exclusive cutoff, stable
 group/member paths and reasons, exclusions, and exact removal progress.
@@ -680,7 +701,7 @@ manifests. An unexpected removal error stops that group immediately:
   Remaining manifests stay in place; later missing bindings block
   rather than triggering automatic metadata garbage collection.
 
-Inspect cleanup output even when it exits nonzero. Default text identifies
+Inspect cleanup output even when it exits nonzero. Prose output identifies
 actionable failures and partial loss; verbose text and JSON retain full
 membership and progress. `deleted` means the complete member was removed;
 `partial` means some contained entries were removed but the member remains.

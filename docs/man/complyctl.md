@@ -187,8 +187,14 @@ complyctl clean --older-than 30d
 : Include exact UTC capture time/cutoff, group/member paths and reasons,
   exclusions, and actual removal progress (default: **false**).
 
-**--format** *text|json*
-: Output format (default: **text**). Text counts report files and evaluation
+**--format** *human|text|json*
+: Output format (default: **human**, or **text** when **NO_COLOR** is
+  nonempty). Explicit values win, including **human** with **NO_COLOR**;
+  unset/empty **NO_COLOR** and redirected output do not force text.
+  Human uses one green-tick/red-cross completion/failure heading, with
+  no added ANSI styling. Text is emoji-free; JSON remains unchanged.
+  No-op and age retention succeed; refusal, partial loss and metadata
+  failure stay nonzero. Prose counts report files and evaluation
   directories deleted/retained, or would-delete/retained for preview.
   Retained includes blocked members; failure counts overlap. Grouped
   **[FAIL]** diagnostics list each actionable path/cause once; verbose
@@ -197,6 +203,8 @@ complyctl clean --older-than 30d
   reasons do not use a **Blocker** label. Actionable safety/access and
   partial failures remain visible without verbose. JSON always retains
   full detail, regardless of **--verbose**.
+  All summary counters use singular nouns for exactly one and plurals
+  for zero/many, including retained, partial and overlapping failures.
 
 No positional arguments are accepted. Workspace precedence is
 **--workspace** (or **-w**), then **COMPLYTIME_WORKSPACE**, then the
@@ -205,6 +213,10 @@ current directory. Select the existing project root containing
 require configuration, registry credentials, policy resolution, or
 provider installation. Results use stdout; diagnostics use stderr even
 with **--debug**, without creating or modifying the workspace log file.
+Early human validation errors render once on stderr without a stdout
+result or invented context. Readable early JSON intent still produces
+one stdout document. Human output-failure fallback uses a red heading,
+not a green completion heading, and retains exact available progress.
 
 ### Scope and expiry
 

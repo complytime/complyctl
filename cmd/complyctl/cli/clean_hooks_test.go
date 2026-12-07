@@ -198,7 +198,7 @@ func TestCleanCmd_HookPreviewAliasesAndPrecedence(t *testing.T) {
 			text, err := executeCleanHook(t, true, args...)
 			require.NoError(t, err)
 			assert.Contains(t, text, selected)
-			assert.Contains(t, text, "Would delete: 1 report files and 1 evaluation directories.")
+			assert.Contains(t, text, "Would delete: 1 report file and 1 evaluation directory.")
 			assert.Contains(t, text, "Retained (includes blocked): 0 report files and 0 evaluation directories.")
 			assertCleanWorkspaceUnchanged(t, root, before)
 		})

@@ -56,7 +56,7 @@ func TestE2E_CleanActualBinarySingleOwner(t *testing.T) {
 	md.SetEmbedEvaluationLog(log)
 	markdown, err := md.Write(dir)
 	require.NoError(t, err)
-	for _, format := range []string{"text", "json"} {
+	for _, format := range []string{"human", "text", "json"} {
 		cmd := exec.Command(binary, "clean", "--workspace", workspace, "--older-than", "30d", "--dry-run", "--format", format)
 		cmd.Dir, cmd.Env = workspace, buildEnv(t.TempDir())
 		var stdout, stderr bytes.Buffer
@@ -65,7 +65,13 @@ func TestE2E_CleanActualBinarySingleOwner(t *testing.T) {
 		require.ErrorAs(t, cmd.Run(), &exit)
 		assert.Equal(t, 1, exit.ExitCode())
 		assert.Empty(t, stderr.String(), "the real main must not repeat rendered cleanup diagnostics")
-		if format == "text" {
+		if format != "json" {
+			if format == "human" {
+				assert.Equal(t, 1, strings.Count(stdout.String(), "❌"))
+				assert.NotContains(t, stdout.String(), "✅")
+			} else {
+				assert.NotContains(t, stdout.String(), "❌")
+			}
 			assert.Equal(t, 1, strings.Count(stdout.String(), "report has no establishable evaluation age"))
 			for _, path := range []string{log, markdown} {
 				relative, err := filepath.Rel(workspace, path)
@@ -79,27 +85,84 @@ func TestE2E_CleanActualBinarySingleOwner(t *testing.T) {
 			assert.NotEqual(t, "null", string(wire["error"]))
 		}
 	}
-	t.Run("broken-stdout-retains-actual-progress", func(t *testing.T) {
-		unit := filepath.Join(".complytime", "opa", "results", "orphan", "evaluation-20200101T000000Z-0123456789abcdef0123456789abcdef")
-		require.NoError(t, os.MkdirAll(filepath.Join(workspace, unit), 0o700))
-		proof := filepath.Join(unit, "proof.json")
-		require.NoError(t, os.WriteFile(filepath.Join(workspace, proof), []byte("proof"), 0o600))
-		read, write, err := os.Pipe()
-		require.NoError(t, err)
-		require.NoError(t, read.Close())
-		defer func() { require.NoError(t, write.Close()) }()
-		cmd := exec.Command(binary, "clean", "--workspace", workspace, "--older-than", "30d", "--format", "json")
-		cmd.Dir, cmd.Env = workspace, buildEnv(t.TempDir())
-		var stderr bytes.Buffer
-		cmd.Stdout, cmd.Stderr = write, &stderr
-		require.Error(t, cmd.Run())
-		assert.NoDirExists(t, filepath.Join(workspace, unit), "the independent old orphan really was removed")
-		assert.Contains(t, stderr.String(), "Cleanup output failed")
-		assert.Contains(t, stderr.String(), "broken pipe")
-		assert.Contains(t, stderr.String(), `removed `+fmt.Sprintf("%q", proof))
-		assert.FileExists(t, log)
-		assert.FileExists(t, markdown)
-	})
+	for _, format := range []string{"human", "text", "json"} {
+		t.Run("broken-stdout-retains-actual-progress-"+format, func(t *testing.T) {
+			unit := filepath.Join(".complytime", "opa", "results", "orphan", "evaluation-20200101T000000Z-0123456789abcdef0123456789abcdef")
+			require.NoError(t, os.MkdirAll(filepath.Join(workspace, unit), 0o700))
+			proof := filepath.Join(unit, "proof.json")
+			require.NoError(t, os.WriteFile(filepath.Join(workspace, proof), []byte("proof"), 0o600))
+			read, write, err := os.Pipe()
+			require.NoError(t, err)
+			require.NoError(t, read.Close())
+			defer func() { require.NoError(t, write.Close()) }()
+			cmd := exec.Command(binary, "clean", "--workspace", workspace, "--older-than", "30d", "--format", format)
+			cmd.Dir, cmd.Env = workspace, buildEnv(t.TempDir())
+			var stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = write, &stderr
+			require.Error(t, cmd.Run())
+			assert.NoDirExists(t, filepath.Join(workspace, unit), "the independent old orphan really was removed")
+			assert.Contains(t, stderr.String(), "Cleanup output failed")
+			assert.Contains(t, stderr.String(), "broken pipe")
+			assert.Contains(t, stderr.String(), `removed `+fmt.Sprintf("%q", proof))
+			assert.NotContains(t, stderr.String(), "✅")
+			if format == "human" {
+				assert.Equal(t, 1, strings.Count(stderr.String(), "❌"))
+			} else {
+				assert.NotContains(t, stderr.String(), "❌")
+			}
+			assert.FileExists(t, log)
+			assert.FileExists(t, markdown)
+		})
+	}
+}
+
+func TestE2E_CleanPresentationDefaultsAndNoop(t *testing.T) {
+	binary := locateBinary(t)
+	workspace := t.TempDir()
+	access, err := workspacecoord.Acquire(workspacecoord.Options{Workspace: workspace, Mode: workspacecoord.Exclusive})
+	require.NoError(t, err)
+	support := access.CheckCleanupSupport()
+	require.NoError(t, access.Close())
+	if support != nil {
+		require.ErrorIs(t, support, workspacecoord.ErrUnsupportedFilesystem)
+		t.Skip("requires cleanup-supported runtime fixture")
+	}
+	for _, format := range []string{"default", "human", "text", "json"} {
+		for _, preview := range []bool{false, true} {
+			args := []string{"clean", "--workspace", workspace, "--older-than", "30d"}
+			if format != "default" {
+				args = append(args, "--format", format)
+			}
+			if preview {
+				args = append(args, "--dry-run")
+			}
+			cmd := exec.Command(binary, args...)
+			cmd.Dir = workspace
+			cmd.Env = append(buildEnv(t.TempDir()), "NO_COLOR=")
+			var out, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &stderr
+			require.NoError(t, cmd.Run(), stderr.String())
+			assert.Empty(t, stderr.String())
+			if format == "default" || format == "human" {
+				assert.Equal(t, 1, strings.Count(out.String(), "✅"))
+				assert.NotContains(t, out.String(), "❌")
+			} else {
+				assert.NotContains(t, out.String(), "✅")
+				assert.NotContains(t, out.String(), "❌")
+			}
+			if format == "json" {
+				var wire map[string]json.RawMessage
+				require.NoError(t, json.Unmarshal(out.Bytes(), &wire))
+				assert.Equal(t, "1", string(wire["schema_version"]))
+				assert.Equal(t, "null", string(wire["error"]))
+			} else {
+				assert.Contains(t, out.String(), "Nothing to clean")
+			}
+			if !preview {
+				t.Logf("%s output:\n%s", format, out.String())
+			}
+		}
+	}
 }
 
 func TestE2E_ResolvedTreeGenerationFreshness(t *testing.T) {

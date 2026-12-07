@@ -243,7 +243,7 @@ func TestCleanCmd_WorkspacePrecedence(t *testing.T) {
 			require.NoError(t, err)
 			assert.Contains(t, text, "Workspace: ")
 			assert.Contains(t, text, selected)
-			assert.Contains(t, text, "Deleted: 0 report files and 1 evaluation directories.")
+			assert.Contains(t, text, "Deleted: 0 report files and 1 evaluation directory.")
 			assert.Contains(t, text, "Retained (includes blocked): 0 report files and 0 evaluation directories.")
 			for workspace, unit := range paths {
 				if workspace == selected {
@@ -258,7 +258,7 @@ func TestCleanCmd_WorkspacePrecedence(t *testing.T) {
 
 func TestCleanCmd_MissingWorkspace(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "absent")
-	text, err := executeClean(t, "--workspace", missing, "--older-than", "30d")
+	text, err := executeClean(t, "--workspace", missing, "--older-than", "30d", "--format", "text")
 	require.ErrorContains(t, err, "workspace directory does not exist")
 	assert.Empty(t, text)
 	assert.NoDirExists(t, missing)
@@ -273,7 +273,7 @@ func TestCleanCmd_NoConfigProvidersOrRegistryAndRepeat(t *testing.T) {
 	report := addCleanReport(t, workspace, unit)
 	text, err := executeClean(t, "--workspace", workspace, "--older-than", "30d", "--dry-run")
 	require.NoError(t, err)
-	assert.Contains(t, text, "Would delete: 1 report files and 1 evaluation directories.")
+	assert.Contains(t, text, "Would delete: 1 report file and 1 evaluation directory.")
 	assert.Contains(t, text, "no deletion occurred")
 	assert.NotContains(t, text, unit)
 	assert.NotContains(t, text, report)
@@ -285,7 +285,7 @@ func TestCleanCmd_NoConfigProvidersOrRegistryAndRepeat(t *testing.T) {
 	require.NoError(t, os.WriteFile(config, []byte("invalid: ["), 0o600))
 	text, err = executeClean(t, "--workspace", workspace, "--older-than", "30d")
 	require.NoError(t, err)
-	assert.Contains(t, text, "Deleted: 1 report files and 1 evaluation directories.")
+	assert.Contains(t, text, "Deleted: 1 report file and 1 evaluation directory.")
 	assert.Contains(t, text, "Retained (includes blocked): 0 report files and 0 evaluation directories.")
 	assert.NoFileExists(t, filepath.Join(workspace, report))
 	assert.NoDirExists(t, filepath.Join(workspace, unit))
@@ -328,12 +328,12 @@ func TestCleanCmd_BlockedGroupAndIndependentDeletion(t *testing.T) {
 			assert.FileExists(t, filepath.Join(workspace, old, "proof.json"))
 			if preview {
 				assert.FileExists(t, filepath.Join(workspace, independent, "proof.json"))
-				assert.Contains(t, text, "Would delete: 0 report files and 1 evaluation directories.")
+				assert.Contains(t, text, "Would delete: 0 report files and 1 evaluation directory.")
 			} else {
 				assert.NoDirExists(t, filepath.Join(workspace, independent))
-				assert.Contains(t, text, "Deleted: 0 report files and 1 evaluation directories.")
+				assert.Contains(t, text, "Deleted: 0 report files and 1 evaluation directory.")
 			}
-			assert.Contains(t, text, "Retained (includes blocked): 1 report files and 2 evaluation directories.")
+			assert.Contains(t, text, "Retained (includes blocked): 1 report file and 2 evaluation directories.")
 		})
 	}
 }
@@ -350,7 +350,7 @@ func TestCleanCmd_AgeExclusionAndUnrecognizedLayout(t *testing.T) {
 	assert.Contains(t, text, "collection start is in the future")
 	assert.Contains(t, text, "Excluded ")
 	assert.Contains(t, text, "unrecognized provider results layout")
-	assert.Contains(t, text, "Retained (includes blocked): 0 report files and 1 evaluation directories.")
+	assert.Contains(t, text, "Retained (includes blocked): 0 report files and 1 evaluation directory.")
 	assert.FileExists(t, legacy)
 	assert.FileExists(t, filepath.Join(workspace, unit, "proof.json"))
 }
@@ -391,7 +391,7 @@ func TestCleanOptions_PartialFailureStillPrintsProgress(t *testing.T) {
 	for _, expected := range []string{"2026-10-25T12:00:00Z", "Partial deletion", "no rollback",
 		"partial evaluation", "kept report", "removed ", unit, report,
 		failure.Error(), "Deleted: 0 report files and 0 evaluation directories.",
-		"Partial: 0 reports and 1 evaluations; failed (overlapping): 0 reports and 1 evaluations."} {
+		"Partial: 0 report files and 1 evaluation directory; failed (overlapping): 0 report files and 1 evaluation directory."} {
 		assert.Contains(t, text, expected)
 	}
 	assert.FileExists(t, filepath.Join(workspace, report))

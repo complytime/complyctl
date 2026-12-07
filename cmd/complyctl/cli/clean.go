@@ -57,7 +57,7 @@ func cleanCmd(common *Common) *cobra.Command {
 func cleanCmdWithOptions(o *cleanOptions) *cobra.Command {
 	common := o.Common
 	cmd := &cobra.Command{
-		Use:   "clean --older-than <duration> [--dry-run] [--verbose] [--format text|json]",
+		Use:   "clean --older-than <duration> [--dry-run] [--verbose] [--format human|text|json]",
 		Short: "Expire workspace reports and their supporting evidence",
 		Long: "Expire managed report/evaluation groups beneath .complytime in the selected workspace.\n" +
 			"Age uses evaluation collection-start time, strictly before the cutoff.\n" +
@@ -93,7 +93,12 @@ func cleanCmdWithOptions(o *cleanOptions) *cobra.Command {
 		"Required positive integer with d, h, or m, e.g. 30d, 24h, 60m (24 hours/day; no leading zeroes)")
 	cmd.Flags().BoolVar(&o.dryRun, "dry-run", false, "Preview complete groups without deleting them")
 	cmd.Flags().BoolVar(&o.verbose, "verbose", false, "Include paths, reasons, exclusions, and removal progress")
-	cmd.Flags().StringVar(&o.format, "format", complytime.OutputFormatText, "Output format: text or json")
+	cmd.Flags().StringVar(&o.format, "format", "", "Output format: human, text, json (default human; NO_COLOR selects text)")
+	if err := cmd.RegisterFlagCompletionFunc("format", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return []string{complytime.OutputFormatHuman, complytime.OutputFormatText, complytime.OutputFormatJSON}, cobra.ShellCompDirectiveNoFileComp
+	}); err != nil {
+		logger.Error("Failed to register cleanup format completion", "error", err)
+	}
 	if err := cmd.MarkFlagRequired(cleanAgeFlag); err != nil {
 		logger.Error("Failed to mark cleanup age flag required", "error", err)
 	}

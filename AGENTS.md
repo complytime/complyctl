@@ -373,6 +373,11 @@ packages organized by domain responsibility.
 <!-- MANUAL ADDITIONS END -->
 
 ## Recent Changes
+- clean-human-output: `clean --format human|text|json` shares doctor's
+  explicit-format and nonempty `NO_COLOR` precedence. Human uses one shared
+  status glyph and grammatical prose counters; explicit text remains plain,
+  version 1 JSON is unchanged, and early human errors are stderr-owned.
+  Formatting does not change cleanup eligibility or metadata lifecycles.
 - zero-evaluation report lifecycle: `internal/reportpublication/` defines strict
   version 1 bindings for successful report paths/hashes and the existing activity
   ID/start. `workspacecoord.Access` publishes metadata under
