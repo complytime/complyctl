@@ -71,6 +71,9 @@ EXIT CODES:
   # Scan all targets for a policy (backward compatible)
   complyctl scan --policy-id nist-800-53-r5
 
+  # Scan all targets for specific controls in a policy
+  complyctl scan --policy-id nist-800-53-r5 --control-id AC-2,AC-3
+  
   # Scan with a single output format
   complyctl scan --policy-id nist-800-53-r5 --format pretty
 
