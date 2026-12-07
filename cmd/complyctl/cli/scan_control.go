@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/complytime/complyctl/internal/policy"
+	"github.com/complytime/complyctl/pkg/provider"
+)
+
+const controlIDFlag = "control-id"
+
+func splitControlIDs(values []string) []string {
+	var ids []string
+	for _, value := range values {
+		ids = append(ids, strings.Split(value, ",")...)
+	}
+	return ids
+}
+
+func verifyScopedProviders(
+	ctx context.Context, lookup func(string) (*provider.LoadedProvider, error),
+	groups map[string]policy.EvaluatorGroup,
+) error {
+	for _, evaluatorID := range slices.Sorted(maps.Keys(groups)) {
+		if evaluatorID == "" {
+			return fmt.Errorf("--%s requires an explicit evaluator binding for each selected assessment",
+				controlIDFlag)
+		}
+		loaded, err := lookup(evaluatorID)
+		if err != nil {
+			return fmt.Errorf("cannot verify control filtering for evaluator %q: %w", evaluatorID, err)
+		}
+		description, err := loaded.Client.Describe(ctx, &provider.DescribeRequest{})
+		if err != nil {
+			return fmt.Errorf("cannot verify control filtering for evaluator %q: %w", evaluatorID, err)
+		}
+		if !description.Healthy || !supportsScopedGeneration(evaluatorID, description.Version) {
+			return fmt.Errorf("evaluator %q version %q is not verified to support --%s",
+				evaluatorID, description.Version, controlIDFlag)
+		}
+	}
+	return nil
+}
+
+func supportsScopedGeneration(evaluatorID, version string) bool {
+	switch evaluatorID {
+	case "ampel":
+		// This build rejects zero matches before Scan can reuse a prior bundle.
+		return version == "0.3.0-dev.g7ff0a37"
+	case "opa":
+		// Verified with Conftest 0.68.2 and an explicit workspace outside
+		// the working directory. The v0.3.0 release uses the working directory.
+		return version == "0.3.0-89-g6d934f8"
+	case "test":
+		return version == "test-v0.1.0"
+	default:
+		return false
+	}
+}
+
+func scopeScanOutput(out *scanOutput, selection *policy.ControlSelection) {
+	out.filtered = true
+	requirements := make(map[string]bool, len(selection.Configs))
+	for _, config := range selection.Configs {
+		requirements[config.RequirementID] = true
+	}
+	assessments := out.assessments[:0]
+	targets := out.assessmentTargets[:0]
+	for index, assessment := range out.assessments {
+		if requirements[assessment.RequirementID] {
+			assessments = append(assessments, assessment)
+			targets = append(targets, out.assessmentTargets[index])
+		}
+	}
+	out.assessments, out.assessmentTargets = assessments, targets
+}

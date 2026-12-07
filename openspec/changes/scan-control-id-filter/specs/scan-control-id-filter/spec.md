@@ -33,8 +33,10 @@ For a filtered scan the CLI MUST send only assessment configurations
 whose requirement IDs belong to selected controls. It MUST preserve
 every matching plan, its evaluator binding, and its parameters. It MUST
 apply the existing complypack lookup and MUST NOT invoke an evaluator
-with an empty selection. Providers invoked for a filtered scan MUST
-honor the selected scope. If any participating provider build lacks
+with an empty selection. Ampel and OPA MUST support filtered scans
+once their builds pass scoped-execution verification. Providers
+invoked for a filtered scan MUST honor the selected scope. If any
+participating provider build lacks
 verified scoped execution, the CLI MUST reject the request before
 Generate or Scan and identify the unsupported evaluator.
 
@@ -51,9 +53,9 @@ Generate or Scan and identify the unsupported evaluator.
 - **Given** every requested control exists but has no matching plans
 - **When** the user runs the filtered scan
 - **Then** no provider Generate or Scan RPCs MUST be invoked
-- **And** each target's EvaluationLog MUST record the requested
-  controls as `NotRun` and the command MUST exit nonzero with a
-  diagnostic that no assessment plans matched
+- **And** no new EvaluationLog MUST be written
+- **And** the command MUST exit nonzero with a diagnostic that no
+  assessment plans matched
 
 #### Scenario: An evaluator cannot establish a safe selection
 
@@ -67,13 +69,15 @@ Generate or Scan and identify the unsupported evaluator.
 
 ### Requirement: FR-003 Report only requested controls
 
-Every filtered EvaluationLog, in YAML or JSON, MUST contain exactly one
-entry per requested control per scanned target. Returned assessment
-IDs MUST be resolved using the Policy's plan and requirement mappings
-before output scoping. Only requirements in the selected plans MAY
-contribute results. A selected control with no such assessment MUST
-be `NotRun`, with an explanatory message and no invented
-assessment or evidence. Existing aggregate result rules, including
+Every filtered EvaluationLog, in YAML or JSON, MUST contain one entry
+for each requested control that has a returned in-scope assessment
+for that target. Returned assessment IDs MUST be resolved using the
+Policy's plan and requirement mappings before output scoping. Only
+requirements in the selected plans MAY contribute results. The log
+MUST omit controls without in-scope assessments. If a target has no
+in-scope assessments, the CLI MUST skip writing its EvaluationLog and
+derived reports and identify the target in a diagnostic. Existing
+aggregate result rules, including
 `NotApplicable` and errors, MUST apply to returned assessments.
 Unselected results MUST NOT affect the terminal summary, derived
 reports, or the zero-assessed exit check. Provider operational failures
@@ -84,13 +88,22 @@ MUST retain their existing effect on exit status.
 - **Given** `AC-2` passes, `AC-3` returns no results, `AC-4` returns
   `NotApplicable`, and an unselected assessment is returned
 - **When** the scan reports the results for `AC-2,AC-3,AC-4`
-- **Then** the EvaluationLog MUST contain only `AC-2` as passed,
-  `AC-3` as `NotRun`, and `AC-4` as `NotApplicable`
+- **Then** the EvaluationLog MUST contain only `AC-2` as passed and
+  `AC-4` as `NotApplicable`
 - **And** the unselected assessment MUST NOT appear in derived output
 
 #### Scenario: Only out-of-scope results are returned
 
 - **Given** none of the requested controls receive assessments
 - **When** the CLI receives only out-of-scope results
-- **Then** the EvaluationLog MUST mark the requested controls `NotRun`
+- **Then** no new EvaluationLog MUST be written for those targets
 - **And** the command MUST exit nonzero for zero assessed requirements
+
+#### Scenario: Only one target produces selected results
+
+- **Given** two targets and in-scope assessments for only one of them
+- **When** the CLI reports a filtered scan
+- **Then** only the target with in-scope assessments MUST have a
+  new EvaluationLog
+- **And** the diagnostic MUST identify the target with no report
+- **And** existing operational and zero-assessed exit rules MUST apply

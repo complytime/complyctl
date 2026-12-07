@@ -266,6 +266,8 @@ controls:
     title: Account Management
     assessment-requirements:
       - id: AC-2-req
+  - id: AC-3
+    title: Access Enforcement
 `),
 		},
 		{
