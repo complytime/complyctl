@@ -25,16 +25,17 @@ import (
 
 type scanOptions struct {
 	*Common
-	showPassing bool
-	target      string
-	policyID    string
-	controlIDs  []string
-	formats     []string
-	logFormat   string
-	timeout     time.Duration
-	cacheDir    string
-	dataDir     string
-	providerDir string
+	showPassing    bool
+	target         string
+	policyID       string
+	controlIDs     []string
+	filterControls bool
+	formats        []string
+	logFormat      string
+	timeout        time.Duration
+	cacheDir       string
+	dataDir        string
+	providerDir    string
 }
 
 // resolvedMappings groups the ID-resolution maps built during scan setup.
@@ -87,6 +88,7 @@ EXIT CODES:
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeTargetIDs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.filterControls = cmd.Flags().Changed(controlIDFlag)
 			if len(args) > 0 {
 				o.target = args[0]
 			}
@@ -121,7 +123,7 @@ EXIT CODES:
 	}
 	cmd.Flags().StringVarP(&o.policyID, "policy-id", "p", "", "Policy ID to scan (see complyctl list)")
 	cmd.Flags().StringSliceVarP(&o.formats, "format", "f", nil, "Output format(s): oscal, pretty, sarif, all (comma-separated or repeated)")
-	cmd.Flags().StringSliceVarP(&o.controlIDs, "control-id", "c", nil, "Control ID(s) to scan (comma-separated or repeated)")
+	cmd.Flags().StringArrayVarP(&o.controlIDs, controlIDFlag, "c", nil, "Gemara control IDs to scan (comma-separated or repeated)")
 	cmd.Flags().DurationVarP(&o.timeout, "timeout", "t", complytime.DefaultCommandTimeout, "Maximum time for the scan operation (e.g. 5m, 10m, 1h)")
 	cmd.Flags().BoolVar(&o.showPassing, "show-passing", true,
 		fmt.Sprintf("Include passing controls in scan summary table (env: %s)", complytime.ShowPassingEnvVar))
@@ -386,7 +388,22 @@ func (o *scanOptions) scanPolicy(ctx context.Context, cfg *complytime.WorkspaceC
 	fmt.Fprintf(os.Stderr, "Resolved %s version: %s\n", ref.Repository, version)
 
 	assessmentConfigs := policy.ExtractAssessmentConfigs(graph)
+	var selection *policy.ControlSelection
+	var requirementScope string
+	if o.filterControls {
+		resolved, err := policy.ResolveControlSelection(graph, splitControlIDs(o.controlIDs))
+		if err != nil {
+			return err
+		}
+		selection = &resolved
+		assessmentConfigs = resolved.Configs
+		requirementScope = resolved.ScopeDigest()
+	}
 	groups := policy.GroupByEvaluator(assessmentConfigs, graph)
+	policyTargets := filterTargetsForPolicy(cfg.Targets, eid)
+	if selection != nil && len(assessmentConfigs) == 0 {
+		return fmt.Errorf("no assessment plans matched the selected controls in policy %q", eid)
+	}
 
 	mgr, err := loadProviders(o.providerDir)
 	if err != nil {
@@ -394,13 +411,23 @@ func (o *scanOptions) scanPolicy(ctx context.Context, cfg *complytime.WorkspaceC
 	}
 	defer mgr.Cleanup()
 
-	policyTargets := filterTargetsForPolicy(cfg.Targets, eid)
+	if selection != nil {
+		if err := verifyScopedProviders(ctx, mgr.GetProvider, groups); err != nil {
+			return err
+		}
+	}
 	evaluatorIDs := evaluatorIDList(groups)
+
+	unlock, err := lockWorkspaceGeneration(ctx, baseDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	// Generation runs for ALL targets referencing the policy (per D7:
 	// generation freshness is policy-scoped, not target-scoped). Narrowing
 	// before generation would silently skip targets that were never generated.
-	if err := ensureGenerated(ctx, o.cacheDir, o.dataDir, baseDir, mgr, groups, policyTargets, cfg.Variables, ref.Repository, eid, evaluatorIDs, graph); err != nil {
+	if err := ensureGenerated(ctx, o.cacheDir, o.dataDir, baseDir, mgr, groups, policyTargets, cfg.Variables, ref.Repository, eid, evaluatorIDs, graph, requirementScope); err != nil {
 		return err
 	}
 
@@ -413,7 +440,7 @@ func (o *scanOptions) scanPolicy(ctx context.Context, cfg *complytime.WorkspaceC
 	fmt.Println(output.FormatPreScanSummary(len(assessmentConfigs), evaluatorIDs, targetIDs))
 
 	reqToComplypackRef := buildReqToComplypackRef(o.dataDir, groups)
-	return runScanAndReport(ctx, o.formats, o.logFormat, mgr, groups, reqToComplypackRef, policyTargets, ref.Repository, eid, graph, targetIDs, baseDir, o.showPassing)
+	return runScanAndReport(ctx, o.formats, o.logFormat, mgr, groups, reqToComplypackRef, policyTargets, ref.Repository, eid, graph, targetIDs, baseDir, o.showPassing, selection)
 }
 
 func resolveVersionAndGraph(cacheDir string, ref complytime.PolicyRef) (string, *policy.DependencyGraph, error) {
@@ -465,12 +492,14 @@ func targetIDList(targets []complytime.TargetConfig) []string {
 	return ids
 }
 
-func ensureGenerated(ctx context.Context, cacheDir, dataDir, baseDir string, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, policyTargets []complytime.TargetConfig, configVars map[string]string, repository, eid string, evaluatorIDs []string, graph *policy.DependencyGraph) error {
+func ensureGenerated(ctx context.Context, cacheDir, dataDir, baseDir string, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, policyTargets []complytime.TargetConfig, configVars map[string]string, repository, eid string, evaluatorIDs []string, graph *policy.DependencyGraph, requirementScope string) error {
 	treeDigest, err := policy.ResolvedTreeDigest(graph)
 	if err != nil {
 		return fmt.Errorf("failed to identify resolved policy tree: %w", err)
 	}
-	needsGenerate, policyDigest, cpDigests, err := checkGenerationFreshness(dataDir, baseDir, repository, eid, treeDigest)
+	needsGenerate, policyDigest, cpDigests, err := checkGenerationFreshness(
+		dataDir, baseDir, repository, eid, treeDigest, requirementScope, evaluatorIDs,
+	)
 	if err != nil {
 		return err
 	}
@@ -478,13 +507,13 @@ func ensureGenerated(ctx context.Context, cacheDir, dataDir, baseDir string, mgr
 		return nil
 	}
 	globalVars := complytime.WithWorkspaceVar(configVars, baseDir)
-	return runGeneration(ctx, cacheDir, dataDir, baseDir, mgr, groups, policyTargets, globalVars, repository, policyDigest, treeDigest, evaluatorIDs, cpDigests)
+	return runGeneration(ctx, cacheDir, dataDir, baseDir, mgr, groups, policyTargets, globalVars, repository, policyDigest, treeDigest, evaluatorIDs, cpDigests, requirementScope)
 }
 
 // runScanAndReport executes the scan across all targets and processes the
 // combined output (reports + error checking). It delegates post-scan handling
 // to processScanOutput.
-func runScanAndReport(ctx context.Context, formats []string, logFormat string, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, reqToComplypackRef map[string]string, policyTargets []complytime.TargetConfig, repository, eid string, graph *policy.DependencyGraph, targetIDs []string, baseDir string, showPassing bool) error {
+func runScanAndReport(ctx context.Context, formats []string, logFormat string, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, reqToComplypackRef map[string]string, policyTargets []complytime.TargetConfig, repository, eid string, graph *policy.DependencyGraph, targetIDs []string, baseDir string, showPassing bool, selection *policy.ControlSelection) error {
 	planToReq := extractPlanToReqMap(graph)
 	mappings := resolvedMappings{
 		reqToControl:       extractReqToControlMap(graph),
@@ -498,6 +527,9 @@ func runScanAndReport(ctx context.Context, formats []string, logFormat string, m
 	}
 
 	resolveAssessmentIDs(scanOut.assessments, planToReq)
+	if selection != nil {
+		scopeScanOutput(scanOut, selection)
+	}
 	return processScanOutput(formats, logFormat, scanOut, repository, &mappings, graph.MappingReferences, policyTargets, eid, targetIDs, baseDir, showPassing)
 }
 
@@ -507,6 +539,19 @@ func runScanAndReport(ctx context.Context, formats []string, logFormat string, m
 // are present (triggering non-zero exit).
 func processScanOutput(formats []string, logFormat string, scanOut *scanOutput, repository string, mappings *resolvedMappings, policyRefs []gemara.MappingReference, policyTargets []complytime.TargetConfig, eid string, targetIDs []string, baseDir string, showPassing bool) error {
 	reportOperationalWarnings(scanOut.errors)
+	if scanOut.filtered {
+		targetsWithResults := make(map[string]bool, len(policyTargets))
+		for _, id := range scanOut.assessmentTargets {
+			targetsWithResults[id] = true
+		}
+		policyTargets = slices.DeleteFunc(slices.Clone(policyTargets), func(target complytime.TargetConfig) bool {
+			if targetsWithResults[target.ID] {
+				return false
+			}
+			fmt.Fprintf(os.Stderr, "WARNING: target %q returned no selected assessments; no report was written\n", target.ID)
+			return true
+		})
+	}
 
 	evaluators, collisions, discardedTitles := buildEvaluators(
 		repository, mappings, policyRefs,
@@ -671,19 +716,23 @@ func filterTargetsForPolicy(targets []complytime.TargetConfig, policyID string) 
 	return result
 }
 
-func checkGenerationFreshness(dataDir, baseDir, repository, eid, treeDigest string) (needsGenerate bool, digest string, complypackDigests map[string]string, err error) {
+func checkGenerationFreshness(dataDir, baseDir, repository, eid, treeDigest, requirementScope string, evaluatorIDs []string) (needsGenerate bool, digest string, complypackDigests map[string]string, err error) {
 	cacheState, err := cache.LoadState(dataDir)
 	if err != nil {
 		return false, "", nil, fmt.Errorf("failed to load cache state: %w", err)
 	}
 	policyState, _ := cacheState.GetPolicyState(repository)
-	cpDigests := complypackDigestsByEvaluator(cacheState)
+	cpDigests := filterComplypackDigests(complypackDigestsByEvaluator(cacheState), evaluatorIDs)
 
 	genState, err := policy.LoadGenerationState(baseDir, repository)
 	if err != nil {
 		return false, "", nil, fmt.Errorf("failed to load generation state: %w", err)
 	}
 
+	if genState != nil && genState.RequirementScope != requirementScope {
+		fmt.Fprintf(os.Stderr, "Assessment scope changed for %s — regenerating\n", eid)
+		return true, policyState.Digest, cpDigests, nil
+	}
 	return needsRegeneration(baseDir, genState, treeDigest, cpDigests, eid), policyState.Digest, cpDigests, nil
 }
 
@@ -742,7 +791,7 @@ func evaluatorArtifactsExist(baseDir string, evaluatorIDs []string) bool {
 	return true
 }
 
-func runGeneration(ctx context.Context, cacheDir, dataDir, baseDir string, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, policyTargets []complytime.TargetConfig, globalVars map[string]string, repository, policyDigest, treeDigest string, evaluatorIDs []string, complypackDigests map[string]string) error {
+func runGeneration(ctx context.Context, cacheDir, dataDir, baseDir string, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, policyTargets []complytime.TargetConfig, globalVars map[string]string, repository, policyDigest, treeDigest string, evaluatorIDs []string, complypackDigests map[string]string, requirementScope string) error {
 	genSpin := terminal.NewSpinner("Generating policy artifacts...")
 	genSpin.Start()
 	defer genSpin.Stop()
@@ -754,6 +803,7 @@ func runGeneration(ctx context.Context, cacheDir, dataDir, baseDir string, mgr *
 
 	filteredDigests := filterComplypackDigests(complypackDigests, availableEvaluators)
 	newGenState := policy.NewGenerationState(repository, policyDigest, treeDigest, evaluatorIDs, filteredDigests)
+	newGenState.RequirementScope = requirementScope
 	if err := policy.SaveGenerationState(baseDir, repository, newGenState); err != nil {
 		return fmt.Errorf("failed to save generation state: %w", err)
 	}
@@ -763,7 +813,13 @@ func runGeneration(ctx context.Context, cacheDir, dataDir, baseDir string, mgr *
 // generateForAllTargets invokes providers for each evaluator/target combination.
 // It returns the list of evaluator-ids that had complypack content available
 // (non-empty content path from LookupByEvaluatorID).
-func generateForAllTargets(ctx context.Context, cacheDir, dataDir string, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, policyTargets []complytime.TargetConfig, globalVars map[string]string) ([]string, error) {
+type generationRouter interface {
+	GetProvider(string) (*provider.LoadedProvider, error)
+	ListProviders() []*provider.LoadedProvider
+	RouteGenerate(context.Context, string, map[string]string, map[string]string, []provider.AssessmentConfiguration, string) error
+}
+
+func generateForAllTargets(ctx context.Context, cacheDir, dataDir string, mgr generationRouter, groups map[string]policy.EvaluatorGroup, policyTargets []complytime.TargetConfig, globalVars map[string]string) ([]string, error) {
 	cacheState, stateErr := cache.LoadState(dataDir)
 	if stateErr != nil {
 		// Degrade gracefully: a corrupt state.json should not block
@@ -777,6 +833,11 @@ func generateForAllTargets(ctx context.Context, cacheDir, dataDir string, mgr *p
 	}
 	complypackCache := cache.NewComplypackCache(cacheDir, cacheState)
 	workspace := globalVars[complytime.WorkspaceVarKey]
+	if len(policyTargets) > 0 {
+		if err := invalidateGenerationBeforeWrite(workspace, mgr, groups); err != nil {
+			return nil, err
+		}
+	}
 	var availableEvaluators []string
 	for evalID, group := range groups {
 		// Look up cached complypack content for this evaluator-id.
@@ -796,6 +857,33 @@ func generateForAllTargets(ctx context.Context, cacheDir, dataDir string, mgr *p
 		}
 	}
 	return availableEvaluators, nil
+}
+
+func invalidateGenerationBeforeWrite(workspace string, mgr generationRouter, groups map[string]policy.EvaluatorGroup) error {
+	affected := make(map[string]bool)
+	for evaluatorID := range groups {
+		if evaluatorID == "" {
+			for _, loaded := range mgr.ListProviders() {
+				affected[loaded.Info.EvaluatorID] = true
+			}
+			continue
+		}
+		// Validate all routes before invalidating state or starting any writes.
+		if _, err := mgr.GetProvider(evaluatorID); err != nil {
+			return fmt.Errorf("no provider registered for evaluator %q: %w", evaluatorID, err)
+		}
+		affected[evaluatorID] = true
+	}
+	for evaluatorID := range affected {
+		warnings, err := policy.InvalidateForEvaluator(workspace, evaluatorID)
+		if err != nil {
+			return fmt.Errorf("invalidate generation for %q: %w", evaluatorID, err)
+		}
+		for _, warning := range warnings {
+			logger.Debug("Generation state invalidation", "warning", warning)
+		}
+	}
+	return nil
 }
 
 func executeScan(ctx context.Context, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, policyTargets []complytime.TargetConfig) (*scanOutput, error) {
@@ -834,6 +922,7 @@ func scanAllTargets(ctx context.Context, mgr *provider.Manager, groups map[strin
 // Mapping references are stored per-target to prevent cross-target
 // contamination when building per-target EvaluationLogs.
 type scanOutput struct {
+	filtered          bool
 	assessments       []provider.AssessmentLog
 	assessmentTargets []string
 	errors            []string

@@ -22,6 +22,7 @@ import (
 // See R37: specs/001-gemara-native-workflow/research.md
 type GenerationState struct {
 	ResolvedTreeDigest string            `json:"resolved_tree_digest,omitempty"`
+	RequirementScope   string            `json:"requirement_scope,omitempty"`
 	PolicyID           string            `json:"policy_id"`
 	PolicyDigest       string            `json:"policy_digest"`
 	ComplypackDigests  map[string]string `json:"complypack_digests,omitempty"`
@@ -142,7 +143,8 @@ func InvalidateForEvaluator(baseDir, evaluatorID string) (warnings []string, _ e
 			warnings = append(warnings, fmt.Sprintf("skipped malformed JSON %s: %v", path, jsonErr))
 			return nil
 		}
-		if slices.Contains(state.EvaluatorIDs, evaluatorID) {
+		// An empty evaluator routes generation to every registered provider.
+		if slices.Contains(state.EvaluatorIDs, evaluatorID) || slices.Contains(state.EvaluatorIDs, "") {
 			if rmErr := root.Remove(relPath); rmErr != nil && !os.IsNotExist(rmErr) {
 				return fmt.Errorf("failed to remove generation state %s: %w", path, rmErr)
 			}

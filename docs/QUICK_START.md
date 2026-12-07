@@ -373,6 +373,24 @@ state without a resolved-tree identifier is regenerated once on upgrade.
 
 Output written to `./.complytime/scan/`.
 
+### Scan selected controls
+
+With a provider build verified to support control filtering, pass exact
+Gemara catalog IDs as a comma-separated list or repeat `-c`:
+
+```bash
+complyctl scan my-target --control-id AC-2,AC-3
+complyctl scan my-target -c AC-2 -c AC-3 --log-format json
+```
+
+The EvaluationLog contains only selected controls with assessment
+results. Targets with no matching results do not get a new report.
+If none of the selected controls have plans, the command exits nonzero.
+Omit the flag to run the full policy again; changing the effective scope
+causes generation to refresh. Unverified provider builds are rejected
+before evaluation. The verified development builds are Ampel
+`0.3.0-dev.g7ff0a37` and OPA `0.3.0-89-g6d934f8`.
+
 ### Understanding Scan Output
 
 Each scan report includes **evidence** collected by the provider to

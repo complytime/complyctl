@@ -54,29 +54,33 @@ cross-repository harness.
   `cmd/complyctl/cli/scan.go`. Check participating provider versions
   before mutating generation state; preserve existing unfiltered
   routing. Run `go test ./cmd/complyctl/cli`.
-- [ ] 3.3 Add a scoped-execution scenario under `tests/cross-repo/`
+- [x] 3.3 Add a scoped-execution scenario under `tests/cross-repo/`
   using two independently observable engine checks per provider.
   After a full scan, run a filtered scan, a no-match scan, and a full
   scan again. Assert the actual engine selection or invocation as
   well as the EvaluationLog. Verify against pinned Ampel and OPA
   builds, record the tested versions, and track any failed cases in
   `complytime-providers` before admitting those builds.
-- [ ] 3.4 Fix or obtain an Ampel build whose zero-match generation
+  `control_filter_test.sh` passed in Podman using Ampel 1.4.2,
+  Conftest 0.68.2, and a deterministic Snappy attestation. Verified
+  providers: `0.3.0-dev.g7ff0a37` (Ampel) and `0.3.0-89-g6d934f8`
+  (OPA).
+- [x] 3.4 Fix or obtain an Ampel build whose zero-match generation
   cannot reuse an earlier selection. Enable Ampel and OPA builds in
   `cmd/complyctl/cli/scan_control.go` only after task 3.3 verifies
   their actual execution and no-match behavior.
 
 ## 4. Report scoped results
 
-- [ ] 4.1 Test mixed pass, `NotApplicable`, and missing results
+- [x] 4.1 Test mixed pass, `NotApplicable`, and missing results
   across targets; plan-ID resolution; extra provider results; and no
   reports when no selected results are returned.
-- [ ] 4.2 Filter assessments after ID resolution in `scan.go` and
+- [x] 4.2 Filter assessments after ID resolution in `scan.go` and
   remove synthetic missing-control entries. For a filtered scan,
   skip reports for targets with no selected results and emit a
   diagnostic. Keep existing operational exit checks. Run
   `go test ./internal/output ./cmd/complyctl/cli`.
-- [ ] 4.3 Extend `tests/e2e/` to exercise the Cobra command and inspect
+- [x] 4.3 Extend `tests/e2e/` to exercise the Cobra command and inspect
   JSON and YAML logs. Cover both flag forms, a scoped scan followed by
   a full scan, and a no-plans scan that writes no report and exits
   nonzero. Run `make test-e2e` and validate both log formats against
@@ -84,7 +88,7 @@ cross-repository harness.
 
 ## 5. Document and verify
 
-- [ ] 5.1 Update scan help, `docs/man/complyctl.md`,
+- [x] 5.1 Update scan help, `docs/man/complyctl.md`,
   `docs/QUICK_START.md`, and `CHANGELOG.md` with examples, scope,
   supported providers, and exit behavior. Assess documentation
   impact on `README.md` and `AGENTS.md`.
@@ -92,3 +96,5 @@ cross-repository harness.
   `make test-integration`, and `make test-cross-repo-evidence`.
   Run live `make test-cross-repo` with the provider builds from
   task 3.3 and record engine evidence with provider version details.
+  The offline scoped-engine harness does not require a token.
+  The live Snappy collection run still needs `GITHUB_TOKEN`.

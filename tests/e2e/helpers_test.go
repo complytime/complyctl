@@ -260,8 +260,14 @@ title: NIST SP 800-53 Rev 5
 controls:
   - id: AC-1
     title: Access Control Policy
+    assessment-requirements:
+      - id: AC-1
   - id: AC-2
     title: Account Management
+    assessment-requirements:
+      - id: AC-2
+  - id: AC-3
+    title: Access Enforcement
 `),
 		},
 		{

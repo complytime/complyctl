@@ -382,6 +382,12 @@ func (o *getOptions) syncComplypacks(
 		return nil
 	}
 
+	unlock, err := lockWorkspaceGeneration(ctx, baseDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	state, err := cache.LoadState(o.dataDir)
 	if err != nil {
 		logger.Error("Cache state load failed",

@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/gemaraproj/go-gemara"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/complytime/complyctl/internal/complytime"
+	"github.com/complytime/complyctl/internal/policy"
+	"github.com/complytime/complyctl/pkg/provider"
+)
+
+func TestScanCommand_ControlIDsKeepExplicitEmptyOccurrences(t *testing.T) {
+	cmd := scanCmd(&Common{})
+	require.NoError(t, cmd.ParseFlags([]string{"-c", "AC-1, AC-2", "--control-id=", "-c", "AC-3"}))
+	values, err := cmd.Flags().GetStringArray(controlIDFlag)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"AC-1", " AC-2", "", "AC-3"}, splitControlIDs(values))
+}
+
+func TestVerifyScopedProviders_RejectsUnverifiedEvaluator(t *testing.T) {
+	groups := map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}}
+	lookup := func(string) (*provider.LoadedProvider, error) {
+		return &provider.LoadedProvider{
+			Client: &scopeTestProvider{version: "unverified"},
+		}, nil
+	}
+	err := verifyScopedProviders(context.Background(), lookup, groups)
+	require.ErrorContains(t, err, `"opa"`)
+	assert.ErrorContains(t, err, `"unverified"`)
+
+	err = verifyScopedProviders(context.Background(), lookup, map[string]policy.EvaluatorGroup{"": {}})
+	require.ErrorContains(t, err, "evaluator binding")
+	assert.NoError(t, verifyScopedProviders(context.Background(), nil, nil))
+}
+
+func TestVerifyScopedProviders_RejectsOPAWithWorkingDirectoryArtifacts(t *testing.T) {
+	groups := map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}}
+	lookup := func(string) (*provider.LoadedProvider, error) {
+		return &provider.LoadedProvider{
+			Client: &scopeTestProvider{version: "0.3.0"},
+		}, nil
+	}
+	require.ErrorContains(t, verifyScopedProviders(context.Background(), lookup, groups),
+		`evaluator "opa" version "0.3.0" is not verified`)
+}
+
+func TestVerifyScopedProviders_AcceptsWorkspaceAwareOPABuild(t *testing.T) {
+	groups := map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}}
+	lookup := func(string) (*provider.LoadedProvider, error) {
+		return &provider.LoadedProvider{
+			Client: &scopeTestProvider{version: "0.3.0-89-g6d934f8"},
+		}, nil
+	}
+	require.NoError(t, verifyScopedProviders(context.Background(), lookup, groups))
+}
+
+func TestVerifyScopedProviders_RequiresAmpelZeroMatchFix(t *testing.T) {
+	groups := map[string]policy.EvaluatorGroup{"ampel": {EvaluatorID: "ampel"}}
+	plugin := &scopeTestProvider{version: "0.3.0"}
+	lookup := func(string) (*provider.LoadedProvider, error) {
+		return &provider.LoadedProvider{Client: plugin}, nil
+	}
+	require.ErrorContains(t, verifyScopedProviders(context.Background(), lookup, groups),
+		`evaluator "ampel" version "0.3.0" is not verified`)
+	plugin.version = "0.3.0-dev.g7ff0a37"
+	require.NoError(t, verifyScopedProviders(context.Background(), lookup, groups))
+}
+
+func TestScopeScanOutput_KeepsOnlySelectedResultsAndTargetAlignment(t *testing.T) {
+	scan := &scanOutput{
+		assessments: []provider.AssessmentLog{
+			{PlanID: "other-plan", Steps: []provider.Step{{Result: provider.ResultPassed}}},
+			{PlanID: "selected-plan", Steps: []provider.Step{{Result: provider.ResultFailed}}},
+			{RequirementID: "selected-req", Steps: []provider.Step{{Result: provider.ResultSkipped}}},
+		},
+		assessmentTargets: []string{"first", "second", "first"},
+		errors:            []string{"provider operational error"},
+	}
+	selection := &policy.ControlSelection{ControlIDs: []string{"AC-2", "AC-3"},
+		Configs: []provider.AssessmentConfiguration{{RequirementID: "selected-req"}}}
+	resolveAssessmentIDs(scan.assessments, map[string]string{
+		"other-plan": "other-req", "selected-plan": "selected-req",
+	})
+	scopeScanOutput(scan, selection)
+	require.Len(t, scan.assessments, 2)
+	assert.Equal(t, "selected-plan", scan.assessments[0].PlanID)
+	assert.Equal(t, []string{"second", "first"}, scan.assessmentTargets)
+	assert.Equal(t, []string{"provider operational error"}, scan.errors)
+}
+
+type scopeTestProvider struct {
+	provider.Provider
+	version string
+}
+
+func (p *scopeTestProvider) Describe(context.Context, *provider.DescribeRequest) (*provider.DescribeResponse, error) {
+	return &provider.DescribeResponse{Healthy: true, Version: p.version}, nil
+}
+
+func TestProcessScanOutput_OmitsTargetsAndControlsWithoutAssessments(t *testing.T) {
+	workspace := t.TempDir()
+	mappings := &resolvedMappings{
+		reqToControl: map[string]string{"req": "AC-2", "skipped-req": "AC-4"},
+	}
+	out := &scanOutput{
+		filtered: true,
+		assessments: []provider.AssessmentLog{
+			{RequirementID: "req", Steps: []provider.Step{{Result: provider.ResultPassed}}},
+			{RequirementID: "skipped-req", Steps: []provider.Step{{Result: provider.ResultSkipped}}},
+		},
+		assessmentTargets: []string{"first", "first"},
+	}
+	targets := []complytime.TargetConfig{{ID: "first"}, {ID: "second"}}
+	err := processScanOutput(nil, "json", out, "repo", mappings, nil, targets,
+		"policy", []string{"first", "second"}, workspace, true)
+	require.NoError(t, err)
+	logs, err := filepath.Glob(filepath.Join(workspace, ".complytime", "scan", "*.json"))
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+	assert.Contains(t, filepath.Base(logs[0]), "-first-")
+	data, err := os.ReadFile(logs[0])
+	require.NoError(t, err)
+	var log struct {
+		Evaluations []gemara.ControlEvaluation `json:"evaluations"`
+	}
+	require.NoError(t, json.Unmarshal(data, &log))
+	require.Len(t, log.Evaluations, 2)
+	assert.Equal(t, "AC-2", log.Evaluations[0].Control.EntryId)
+	assert.Equal(t, gemara.Passed, log.Evaluations[0].Result)
+	assert.Equal(t, "AC-4", log.Evaluations[1].Control.EntryId)
+	assert.Equal(t, gemara.NotApplicable, log.Evaluations[1].Result)
+}
+
+func TestProcessScanOutput_NoSelectedAssessmentsWritesNoReport(t *testing.T) {
+	workspace := t.TempDir()
+	err := processScanOutput(nil, "yaml", &scanOutput{filtered: true}, "repo",
+		&resolvedMappings{}, nil, []complytime.TargetConfig{{ID: "target"}},
+		"policy", []string{"target"}, workspace, true)
+	require.ErrorContains(t, err, "zero assessed requirements")
+	assert.NoDirExists(t, filepath.Join(workspace, ".complytime", "scan"))
+}
