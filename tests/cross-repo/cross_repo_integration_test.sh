@@ -493,6 +493,8 @@ test_scan_opa_compliant() {
         echo "${out}" | sanitize_output >&2
         return
     fi
+    # Report names have second precision; avoid colliding with the preceding OPA scan.
+    sleep 1
     rc=0
     out="$(run_complyctl scan --policy-id "${OPA_POLICY_ID}")" || rc=$?
     if [[ "${rc}" -ne 0 ]]; then
