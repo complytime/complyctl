@@ -132,6 +132,7 @@ Output is written to **.complytime/scan/**.
 complyctl scan --policy-id my-policy
 complyctl scan my-target
 complyctl scan my-target --policy-id my-policy --format pretty
+complyctl scan my-target --control-id AC-2,AC-3
 complyctl scan --policy-id my-policy --format oscal,sarif
 complyctl scan --policy-id my-policy --format all
 complyctl scan --policy-id my-policy --log-format json
@@ -139,6 +140,16 @@ complyctl scan --policy-id my-policy --log-format json
 
 **-p**, **--policy-id** *string*
 : Policy ID to scan.
+
+**-c**, **--control-id** *strings*
+: Restrict the scan to exact Gemara control IDs from the resolved policy.
+  Accepts comma-separated or repeated values. Unknown or empty IDs are
+  errors. Requires verified control-filter support from each selected
+  evaluator. Verified development builds: Ampel `0.3.0-dev.g7ff0a37`
+  and OPA `0.3.0-89-g6d934f8`.
+  The EvaluationLog includes only selected controls with
+  assessment results. Targets with no matching results do not get a
+  new report. If no plans match, the command exits nonzero.
 
 **-f**, **--format** *strings*
 : Additional output format(s): **oscal**, **pretty** (Markdown), **sarif**,

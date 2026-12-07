@@ -19,6 +19,10 @@
 
 ### Added
 
+- `complyctl scan --control-id` scopes evaluation to selected Gemara
+  controls for provider builds verified to support it. The EvaluationLog
+  contains only selected controls with returned assessment results.
+
 - Cross-repository validation follows the scan's mapped Ampel/Snappy
   evidence instead of filename globs, supports explicit prebuilt hosts via
   `COMPLYCTL_BIN_DIR`, and exports/schema-validates JSON and YAML logs.

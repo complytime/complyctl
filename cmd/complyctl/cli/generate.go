@@ -124,6 +124,12 @@ func (o *generateOptions) generatePolicy(ctx context.Context, cfg *complytime.Wo
 	groups := policy.GroupByEvaluator(configs, graph)
 	policyTargets := filterTargetsForPolicy(cfg.Targets, eid)
 
+	unlock, err := lockWorkspaceGeneration(ctx, baseDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	evaluatorIDs, availableEvaluators, planRows, err := invokeGenerate(ctx, o.cacheDir, o.dataDir, baseDir, mgr, groups, policyTargets, cfg.Variables)
 	if err != nil {
 		return err
