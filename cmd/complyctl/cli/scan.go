@@ -28,6 +28,7 @@ type scanOptions struct {
 	showPassing bool
 	target      string
 	policyID    string
+	controlIDs  []string
 	formats     []string
 	logFormat   string
 	timeout     time.Duration
@@ -73,7 +74,7 @@ EXIT CODES:
 
   # Scan all targets for specific controls in a policy
   complyctl scan --policy-id nist-800-53-r5 --control-id AC-2,AC-3
-  
+
   # Scan with a single output format
   complyctl scan --policy-id nist-800-53-r5 --format pretty
 
@@ -120,6 +121,7 @@ EXIT CODES:
 	}
 	cmd.Flags().StringVarP(&o.policyID, "policy-id", "p", "", "Policy ID to scan (see complyctl list)")
 	cmd.Flags().StringSliceVarP(&o.formats, "format", "f", nil, "Output format(s): oscal, pretty, sarif, all (comma-separated or repeated)")
+	cmd.Flags().StringSliceVarP(&o.controlIDs, "control-id", "c", nil, "Control ID(s) to scan (comma-separated or repeated)")
 	cmd.Flags().DurationVarP(&o.timeout, "timeout", "t", complytime.DefaultCommandTimeout, "Maximum time for the scan operation (e.g. 5m, 10m, 1h)")
 	cmd.Flags().BoolVar(&o.showPassing, "show-passing", true,
 		fmt.Sprintf("Include passing controls in scan summary table (env: %s)", complytime.ShowPassingEnvVar))
