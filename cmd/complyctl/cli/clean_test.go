@@ -118,17 +118,44 @@ func TestExecuteClean_IsolatesLegacyHome(t *testing.T) {
 	require.Contains(t, warning.String(), "WARNING: Legacy directory found at "+legacy)
 	before := snapshotCleanWorkspace(t, home)
 	missing := filepath.Join(t.TempDir(), "absent")
-	t.Run("isolated-command", func(t *testing.T) {
-		text, err := executeClean(t, "--workspace", missing, "--older-than", "30d")
-		require.ErrorContains(t, err, "workspace directory does not exist")
-		assert.Empty(t, text)
-		assert.NoDirExists(t, missing)
-		for key, inherited := range environment {
-			assert.NotEqual(t, inherited, os.Getenv(key), "%s must be fixture-owned", key)
+	for _, noColor := range []string{"", "1"} {
+		for _, format := range []string{"default", "human", "text"} {
+			t.Run("NO_COLOR="+noColor+"/"+format, func(t *testing.T) {
+				t.Setenv("NO_COLOR", noColor)
+				args := []string{"--workspace", missing, "--older-than", "30d"}
+				if format != "default" {
+					args = append(args, "--format", format)
+				}
+				text, err := executeClean(t, args...)
+				require.ErrorContains(t, err, "workspace directory does not exist")
+				wantHuman := format == "human" || (format == "default" && noColor == "")
+				var boundary cleanCommandError
+				require.ErrorAs(t, err, &boundary)
+				raw := boundary.Unwrap()
+				if wantHuman {
+					// executeClean intentionally combines both streams. Human early
+					// stderr is expected; it is not a leaked legacy-HOME warning.
+					assert.Equal(t, "❌ Cleanup failed.\n[FAIL] [workspace_failure] resolve cleanup workspace: workspace directory does not exist: "+missing+"\n", text)
+					var reported reportedCleanError
+					require.ErrorAs(t, raw, &reported)
+					raw = reported.Unwrap()
+				} else {
+					assert.Empty(t, text, "plain early errors remain unrendered until the executable boundary")
+					assert.False(t, CleanupDiagnosticsReported(err))
+				}
+				assert.EqualError(t, raw, "resolve cleanup workspace: workspace directory does not exist: "+missing)
+				assert.ErrorIs(t, err, raw, "formatting preserves the original workspace failure")
+				assert.NotContains(t, text, "WARNING: Legacy directory found at")
+				assert.NoDirExists(t, missing)
+				for key, inherited := range environment {
+					assert.NotEqual(t, inherited, os.Getenv(key), "%s must be fixture-owned", key)
+				}
+			})
+			for key, inherited := range environment {
+				assert.Equal(t, inherited, os.Getenv(key), "%s must be restored", key)
+			}
+			assertCleanWorkspaceUnchanged(t, home, before)
 		}
-	})
-	for key, inherited := range environment {
-		assert.Equal(t, inherited, os.Getenv(key), "%s must be restored", key)
 	}
 	assertCleanWorkspaceUnchanged(t, home, before)
 }

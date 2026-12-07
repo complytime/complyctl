@@ -876,3 +876,44 @@ published PR checks does not certify the later local source head.
   their recorded revisions. Task 12.7 remains open for parent-run
   council before manual acceptance. Implementation is local only;
   implementation push still requires separate confirmation.
+
+### Section 12 council iteration 1 test fix (2026-12-07)
+
+Council at `e1790af0` returned REQUEST CHANGES for one HIGH test
+regression, artifact
+`.uf/artifacts/dispatch/21cf4852-117a-4af4-a55a-47a569336f6c.json`.
+Production human early-error behavior matches FR-029; the legacy-HOME
+isolation test still expected its combined stdout/stderr buffer to
+be empty and inherited the caller's `NO_COLOR`. Before the fix, the
+exact test failed with empty `NO_COLOR` and passed when nonempty.
+
+- The isolation regression now independently checks default, explicit
+  human, and explicit text under empty/nonempty `NO_COLOR`. Human's
+  exact red heading/workspace diagnostic and text's exact empty
+  capture are asserted, not broadly relaxed. Raw causes, absence of
+  legacy warnings, distinct fixture HOME/XDG paths, restoration after
+  every subtest, and the original home/state snapshot remain checked.
+  No production code, format behavior, or helper routing changed.
+- Both outer environment reproductions passed under the race detector:
+  one top-level plus six nested cases each. Logs:
+  `/tmp/opencode/section12-council1-isolation-empty.log` and
+  `/tmp/opencode/section12-council1-isolation-nonempty.log`.
+  Targeted human/isolation/real-main races passed 12 top-level plus
+  59 nested cases, log
+  `/tmp/opencode/section12-council1-targeted-race.log`.
+- Full `make test-unit` passed with `NO_COLOR` explicitly empty in
+  both the command and runtime wrapper: 1,241 top-level plus 1,027
+  nested PASS records total 2,268 passes; two existing case-equivalence
+  cases skipped on case-sensitive tmpfs. Command environment:
+  `NO_COLOR= TMPDIR=/tmp/opencode GOTMPDIR=/tmp/opencode`, with
+  `GOFLAGS="'-exec=env NO_COLOR= TMPDIR=/dev/shm GOTMPDIR=/dev/shm' -count=1"`.
+  Build scratch remained executable `/tmp/opencode`, separate from
+  runtime fixtures. No timeout, exclusion, or gate changed. Log:
+  `/tmp/opencode/section12-council1-full-unit-human.log`.
+- `make lint vet`, strict OpenSpec, and diff checks passed. Lint had
+  zero issues, log `/tmp/opencode/section12-council1-lint-vet.log`.
+  No binary rebuild/E2E rerun was needed for this test-only change;
+  full-unit real-main tests executed. The last raw Gaze FAIL and all
+  native/CUE/man limitations remain revision-qualified, not new pass
+  claims. Task 12.7 stays unchecked for parent-run council after the
+  fix; no implementation push or GitHub mutation occurred.
