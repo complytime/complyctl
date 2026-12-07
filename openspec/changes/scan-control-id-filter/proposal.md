@@ -10,12 +10,13 @@ EvaluationLog that represents only the requested controls.
 
 - Resolve control IDs from the selected Policy's Gemara catalogs and
   narrow provider generation to their assessment configurations.
-- Check that providers actually honor the selected scope before
-  supporting them for filtered scans.
+- Enable filtered scans for Ampel and OPA builds that pass
+  scoped-execution verification.
 - Keep generation state consistent across full and filtered scans,
   including when different Policies share a provider's artifacts.
-- Include every requested control in each target's EvaluationLog.
-  Record a requested control with no assessment result as `NotRun`.
+- Include only selected controls with returned assessment results in
+  each target's EvaluationLog. Skip the report if no such results
+  exist for that target.
 
 ## Capabilities
 

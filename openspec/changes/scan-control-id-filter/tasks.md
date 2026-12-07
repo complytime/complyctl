@@ -15,31 +15,31 @@ cross-repository harness.
 
 ## 1. Resolve the selection
 
-- [ ] 1.1 Add tests in `internal/policy/selection_test.go` for
+- [x] 1.1 Add tests in `internal/policy/selection_test.go` for
   imported controls, whitespace, duplicates, exact case, empty items,
   unknown IDs, and a known catalog control with no plans. Verify two
   plans for the same selected requirement survive.
-- [ ] 1.2 Add `ResolveControlSelection` in
+- [x] 1.2 Add `ResolveControlSelection` in
   `internal/policy/selection.go` to return selected controls and filter
   assessment configurations. Verify equivalent requests yield the
   same scope fingerprint. Run `go test ./internal/policy`.
 
 ## 2. Protect generation state
 
-- [ ] 2.1 Add tests in `internal/policy/generation_state_test.go` and
+- [x] 2.1 Add tests in `internal/policy/generation_state_test.go` and
   `cmd/complyctl/cli/generation_upgrade_test.go` for legacy full state,
   full-to-filtered and filtered-to-full transitions, equivalent
   selections, differing scopes, and unrelated complypack digests.
-- [ ] 2.2 Record `requirement_scope` in
+- [x] 2.2 Record `requirement_scope` in
   `internal/policy/generation_state.go` and compare it during scan
   freshness checks in `cmd/complyctl/cli/scan.go`. Keep explicit
   `generate` full-scoped. Run `go test ./internal/policy
   ./cmd/complyctl/cli`.
-- [ ] 2.3 Add regression coverage for two Policies that share an
+- [x] 2.3 Add regression coverage for two Policies that share an
   evaluator, a Generate failure after the first write, cancellation
   while waiting for workspace access, and overlapping scan and
   generation operations.
-- [ ] 2.4 Coordinate artifact access across `scan.go`, `generate.go`,
+- [x] 2.4 Coordinate artifact access across `scan.go`, `generate.go`,
   and the generation invalidation path in `get.go`. Reuse
   `InvalidateForEvaluator` before provider writes. Verify previous
   state cannot be reused after partial failure and retained evidence
@@ -47,10 +47,10 @@ cross-repository harness.
 
 ## 3. Route filtered execution and verify providers
 
-- [ ] 3.1 Test that only selected configs and evaluators receive
+- [x] 3.1 Test that only selected configs and evaluators receive
   Generate and Scan requests, and that invalid selections,
   unverified providers, and no-plan selections cause no such calls.
-- [ ] 3.2 Wire flag presence and the selection into `scanPolicy` in
+- [x] 3.2 Wire flag presence and the selection into `scanPolicy` in
   `cmd/complyctl/cli/scan.go`. Check participating provider versions
   before mutating generation state; preserve existing unfiltered
   routing. Run `go test ./cmd/complyctl/cli`.
@@ -61,20 +61,24 @@ cross-repository harness.
   well as the EvaluationLog. Verify against pinned Ampel and OPA
   builds, record the tested versions, and track any failed cases in
   `complytime-providers` before admitting those builds.
+- [ ] 3.4 Fix or obtain an Ampel build whose zero-match generation
+  cannot reuse an earlier selection. Enable Ampel and OPA builds in
+  `cmd/complyctl/cli/scan_control.go` only after task 3.3 verifies
+  their actual execution and no-match behavior.
 
 ## 4. Report scoped results
 
-- [ ] 4.1 Add evaluator and CLI tests for mixed pass, `NotApplicable`,
-  and missing results across targets; plan-ID resolution; extra
-  provider results; and empty selected results with nonzero exit.
+- [ ] 4.1 Test mixed pass, `NotApplicable`, and missing results
+  across targets; plan-ID resolution; extra provider results; and no
+  reports when no selected results are returned.
 - [ ] 4.2 Filter assessments after ID resolution in `scan.go` and
-  add missing control entries in `internal/output/evaluator.go`.
-  Keep existing operational exit checks and emit the no-plan
-  diagnostic for known controls without matching plans. Run
+  remove synthetic missing-control entries. For a filtered scan,
+  skip reports for targets with no selected results and emit a
+  diagnostic. Keep existing operational exit checks. Run
   `go test ./internal/output ./cmd/complyctl/cli`.
 - [ ] 4.3 Extend `tests/e2e/` to exercise the Cobra command and inspect
   JSON and YAML logs. Cover both flag forms, a scoped scan followed by
-  a full scan, and a no-plans scan that writes `NotRun` and exits
+  a full scan, and a no-plans scan that writes no report and exits
   nonzero. Run `make test-e2e` and validate both log formats against
   the Gemara schema with `make test-schema-validation`.
 
