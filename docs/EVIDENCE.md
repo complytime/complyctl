@@ -1030,6 +1030,14 @@ backstop. Filesystem-failure retry policy and crash consistency between
 cache writes and state persistence are tracked separately in
 https://github.com/complytime/complyctl/issues/1030.
 
+Separately, scan and generation hold a workspace generation lock while
+using provider artifacts. Scans in the same workspace currently wait
+for one another, even when unfiltered; waiting counts against the
+command timeout. Complypack synchronization also waits for this lock.
+The lock file is `.complytime/generation.lock`.
+On AIX, generation locks use process-scoped file locking; operations
+within one process serialize even across different workspaces.
+
 Before starting providers, the host persists a uniquely owned activity
 record under `.complytime/coordination/operations/`. If locking or
 record persistence fails, provider startup stops. Generation nested

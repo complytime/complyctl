@@ -21,13 +21,22 @@ workspace. An EvaluationLog from such a run describes that selection.
 
 ## Resolve and execute
 
+The inclusion input uses `--include-control`, with no `--control-id`
+or `-c` alias. It continues to use the existing selection pipeline;
+it MUST NOT add a separate filtering algorithm. Until the separate
+exclusion implementation lands, register `--exclude-control` as a
+hidden guard. Reject it alone as unsupported and reject both flags
+together with an explicit mutual-exclusion error. Detect presence,
+including empty values, before workspace or provider access.
+
 In `cmd/complyctl/cli/scan.go`, resolve the workspace, target, Policy,
 and dependency graph as today. Use Cobra's flag presence to distinguish
 an unset flag from an explicitly empty value. Resolve the selection in
 `internal/policy/selection.go` against parsed control entries, rather
 than deriving valid IDs solely from plans or the requirement map.
 This lets the CLI distinguish unknown IDs from known controls with no
-plans. Preserve multiple plans for the same requirement and leave
+plans. Unknown IDs report the available catalog IDs. Preserve multiple
+plans for the same requirement and leave
 the original graph intact.
 
 Apply the selection before grouping by evaluator. Bypass the existing
@@ -63,37 +72,38 @@ artifact cache in this change.
 ## Verify the provider contract
 
 Use the existing provider Describe identity and version to admit only
-builds with verified behavior for filtered scans. Missing or
+builds with verified behavior for filtered scans. Deliver this feature
+with verified Ampel and OPA builds enabled. Missing or
 unrecognized versions must fail closed. Check every routed evaluator
 before touching generation state. No provider compatibility check is
 needed when no plans match or when the flag is omitted.
 
 In the neighboring providers checkout, Ampel matches granular
 policies during Generate. Its zero-match path returns success before
-updating the target index; that path cannot currently establish that
-Scan will avoid a stale selection. OPA writes matched namespaces for
-Conftest, which receives a `--namespace` argument for each entry;
-verify that zero matches cannot invoke Conftest without the intended
-restriction. Verify both across warm full-to-filtered transitions
-before recording compatible versions. Track any needed fixes in the
-provider repository and keep affected builds unsupported until proven.
+updating the target index. Correct that behavior in the provider
+repository before enabling affected builds: Generate must fail or make
+the target's current selection empty when no checks match. OPA writes
+matched namespaces for Conftest, which receives a `--namespace`
+argument for each entry; verify that zero matches cannot invoke
+Conftest without the restriction. Verify both across warm
+full-to-filtered transitions before recording compatible versions.
 
 ## Report the selected controls
 
 Resolve returned plan IDs using the full graph. Discard assessments
 outside the selected plans' requirements before aggregating reports,
 counts, or exit status. Keep assessment-to-target association and
-provider operational errors. In `internal/output/evaluator.go`, add a
-missing control entry after processing each target's assessments.
-Use a reason such as `No assessment plan matched this control` or
-`No assessment result was returned for this control`. Leave the
-assessment list empty. Preserve provider-derived results for controls
-with returned assessments; the presence of an omitted requirement
-does not change the existing aggregate rules for that control.
+provider operational errors. Group only retained assessments into
+control entries. Gemara's pinned schema requires at least one
+assessment per control and one control per EvaluationLog. Omit a
+selected control with no assessment and skip targets with no retained
+results, emitting a diagnostic for each skipped target.
 
-Distinguish all-known/no-plans from invalid IDs: report `NotRun` and
-exit nonzero in the first case; reject the second before reporting.
-Use the existing reporting path for YAML, JSON, and derived formats.
+When no plans match, return an actionable error before provider
+discovery or output generation. Preserve the existing zero-assessed
+and operational-error exit rules for scans that invoke providers.
+Use the existing YAML, JSON, and derived report writers for targets
+that have in-scope results.
 
 ## Constitution alignment
 
