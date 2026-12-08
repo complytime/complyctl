@@ -151,6 +151,15 @@ unchanged.
   verification; cross-compilation alone cannot complete this task.
   Use existing runners or development machines without changing CI
   workflow gates (FR-006 through FR-016).
+
+Task 5.4 remains deliberately unchecked. The team has Apple Silicon macOS but
+no native Intel (amd64) Mac and cannot emulate a native Intel runtime. This is
+an unavailable-platform gap, not a waiver: cross-compilation does not satisfy
+the task, and `docs/EVIDENCE_NATIVE_TESTING.md:32-38` still lists Linux amd64,
+macOS amd64/APFS, and Linux ext4/XFS/Btrfs as remaining. Do not mark 5.4
+complete from the four Fedora mount artifacts (task 10.9) or from tasks
+8.6/9.4.
+
 - [x] 5.5 Validate the change with
   `openspec validate evidence-cleanup --strict` and run
   `/uf.review-council` before PR submission; resolve blocking findings
@@ -228,7 +237,7 @@ semantics. Presentation MUST preserve underlying service failures.
   stderr recovery/progress, and no deletion retry. Verify preview is
   read-only in default, verbose, JSON, and debug modes (FR-007,
   FR-018).
-- [ ] 8.6 Run applicable existing CI-parity checks and spec validation
+- [x] 8.6 Run applicable existing CI-parity checks and spec validation
   for these fixes; record unavailable checks separately. Reassess
   documentation consistency and run the existing required review.
   This duration/output task MUST NOT change mount tests, Testing Farm,
@@ -271,8 +280,13 @@ Final verification recorded for items 7 and 8.1–8.5 (2026-11-30):
   regeneration is unverified. Native Fedora/Darwin full-matrix
   certification remained incomplete; task 5.4 remains open. Item 1
   was held at that time; section 10 records its later acceptance.
-- Task 8.6 remains open pending the required council review; no
-  council pass is claimed. User-owned untracked docs/logs are intact.
+- Task 8.6 closed (2026-12-08) after the required review completed on
+  PR head `73d3b659` (scoped council artifact
+  `.uf/artifacts/dispatch/212abd8d-ece3-4a61-be1c-d7d0d9945aec.json`,
+  verdict APPROVE, 6/6 runs, no findings or advisories). This closes
+  only 8.6 on its section-8 CI-parity and documentation record above;
+  it does not close 5.4 or 9.4 (FR-021). User-owned untracked docs/logs
+  are intact.
 
 ## Workflow follow-up
 
@@ -316,12 +330,49 @@ or quality gates.
   failure; failed/unattempted removals MUST NOT be reported as removed.
   Verify valid UTF-8 paths, including literal U+FFFD, remain unchanged,
   and early errors perform no discovery (FR-017, FR-018).
-- [ ] 9.4 During the authorized implementation phase, update the output
+- [x] 9.4 During the authorized implementation phase, update the output
   contract guidance and changelog; assess README/AGENTS impact. Run
   applicable CI-parity checks, strict OpenSpec validation, and required
   review, recording missing verification without changing task 5.4,
   task 8.6, native matrices, workflows, or quality gates. Item 1's
   separately approved implementation belongs to section 10.
+
+9.4 closed (2026-12-08) on its own section-9 evidence. This is not closed by
+the Fedora filesystem run or task 10.9's narrower evidence (FR-021), and it
+supersedes the earlier "task 8.6/9.4 remains open" status notes in sections 9
+and 10. Only task 5.4 remains deliberately open.
+
+Output contract guidance: `docs/EVIDENCE.md:740-790` ("Structured Cleanup
+Output") documents the version 1 envelope, the always-present `path_bytes` map,
+RFC 6901 pointers, standard padded base64 (`+/`, no line breaks), `{}` on
+empty/early-error results, unchanged valid UTF-8 (including literal U+FFFD),
+per-occurrence indexing, lexical key order, actual removal order, and unchanged
+deletion roots. `CHANGELOG.md:57` records the additive `path_bytes` behavior
+under Unreleased/Added. README/AGENTS assessment: no change needed because
+CLI/install behavior is unchanged and developer guidance lives in
+`docs/EVIDENCE.md`.
+
+Targeted tests passed:
+`go test -race ./internal/evidencecleanup/ -run 'TestFinalizeOutcome_|TestPointerChild_'`
+and
+`go test -race ./cmd/complyctl/cli/ -run 'TestCleanOutput_(InvalidUTF8Files|LateWorkspacePathBytes|EarlyErrorPathBytes|IndependentNestedWireValues|EarlyValidationJSON)'`.
+The two filesystem-dependent cases were exercised by compiling the test binary
+and running it with `TMPDIR=/dev/shm`, because `/tmp` is overlayfs
+(`0x794c7630`) and `/dev/shm` is `noexec`:
+`go test -race -c -o /tmp/opencode/cli.test ./cmd/complyctl/cli` then
+`TMPDIR=/dev/shm /tmp/opencode/cli.test -test.run 'TestCleanOutput_(InvalidUTF8Files|LateWorkspacePathBytes)'`.
+Both passed.
+
+CI parity on PR head `73d3b659`: `make build`, `make build-test-provider`,
+`make vet`, `make lint` (0 issues), `make test-unit` (no failures; 84.7%
+statements), `make test-e2e` (pass), `make test-integration` (all checks pass;
+one later invocation was interrupted and is not counted), and
+`make test-cross-repo-evidence` (all checks pass). Strict validation:
+`openspec validate evidence-cleanup --strict` returned "Change
+'evidence-cleanup' is valid". Required review: scoped council at `73d3b659`
+(`.uf/artifacts/dispatch/212abd8d-ece3-4a61-be1c-d7d0d9945aec.json`, verdict
+APPROVE, 6/6 runs, no findings or advisories); the only post-approval delta is
+tasks.md bookkeeping.
 
 ## 10. PR #991 item 1: AUTHOR-ACCEPTED filesystem verification
 
@@ -384,7 +435,7 @@ before implementing it. Preserve historical checkboxes; tasks 5.4,
   distro Go, kernel/architecture, SELinux, and namespace context.
   Record failures/missing runs honestly; configuration checks alone
   cannot complete this task or task 5.4 (FR-020, FR-021).
-- [ ] 10.9 Have maintainers verify the actual new checks and retained
+- [x] 10.9 Have maintainers verify the actual new checks and retained
   four-target evidence before merge through the existing review
   process. No GitHub settings changes, issues, comments, or PR
   creation are part of this work. Do not mark tasks 5.4, 8.6, or 9.4
@@ -486,6 +537,55 @@ Native evidence verification (2026-12-02, supersedes the pending
   Intel macOS/APFS. Website follow-up is tracked by existing #987;
   no missing-issue claim remains. Existing
   README/AGENTS/changelog need no update for this task record.
+
+Maintainer verification (2026-12-08, closes 10.9 and 8.6; supersedes the
+open statuses above):
+
+- Task 10.9 verified by maintainer review. Pinned HEAD
+  `73d3b6597d02b11d71879b32d55bd7aa29d3c775`; evidence revision
+  `b8d6c80f34f9ce585f31b00a0769b0ed91a5b427`.
+- The harness is unchanged between the evidence revision and HEAD:
+  `git diff b8d6c80f..HEAD -- scripts/test-filesystem.py
+  plans/test-filesystem.fmf .packit.yaml Makefile` is empty, and
+  `git diff b8d6c80f..HEAD -- .github .packit.yaml plans scripts` is
+  empty.
+- The code under test differs: 61 files, 3,899 insertions, and 270
+  deletions under `cmd/` and `internal/`. The maintainer assessed this
+  delta and accepted the historical run as applicable because the
+  retained checks and harness are unchanged. This evidence still pins
+  `b8d6c80f`, not the current head.
+- All four [Fedora 43][tf43], [Fedora 44][tf44], [Fedora 45][tf45], and
+  [rawhide][tfrawhide] artifact manifests were re-fetched and matched
+  their retained source-receipt byte sizes and SHA-256 values. The
+  semantic verifier reported PASS on every target: 12/12 scenarios and
+  12 real child transcripts in both race/CGO=1 and CGO=0, with no
+  failures, skips, cache hits, or zero-work output; Linux x86_64,
+  SELinux Enforcing, a passing namespace probe, actual distro Go
+  (43/44 `1.26.11`, 45/rawhide `1.27.4`), and three expected untracked
+  TMT wrapper files.
+- The two source receipts matched `git show b8d6c80f:<path>`:
+  `scripts/test-filesystem.py` (10,017 bytes, SHA-256
+  `1336a6e2ad07eb447c5b714fb8a3f78ccecf60cf866f2a8af42211c8c598252b`)
+  and `internal/evidencecleanup/removal_filesystem_linux_test.go`
+  (3,686 bytes, SHA-256
+  `61e2a1eb3449af964dd9f29e6767d9f97c833ca5897e3366b9e798ab83c965cf`).
+- The merged checks are the retained ones: `TestRemovalLinux_NestedMounts`
+  in `scripts/test-filesystem.py`, `make test-filesystem` in
+  `plans/test-filesystem.fmf`, and the `filesystem` Packit job selecting
+  `^/plans/test-filesystem$` on the Fedora targets.
+- Classic branch protection returned HTTP 403 and the effective-rules
+  response was empty, so required-check enforcement is not certified.
+  No GitHub settings, issues, comments, or PR changes were made by this
+  verification.
+- Task 8.6 is closed on its own record, not on this filesystem evidence:
+  the section-8 CI-parity and documentation reassessment above is
+  retained, and the required review completed on HEAD `73d3b659`
+  (scoped council artifact
+  `.uf/artifacts/dispatch/212abd8d-ece3-4a61-be1c-d7d0d9945aec.json`;
+  verdict APPROVE; 6/6 runs succeeded; no findings or advisories).
+- Task 5.4 remains open. Task 9.4 is closed separately on its own section-9
+  record above. This closeout does not certify the broader Linux/Darwin
+  amd64/arm64 native matrix (FR-021).
 
 [tf43]: https://artifacts.dev.testing-farm.io/c5099f53-993f-4147-99e6-44fd5f3b0ac1/work-test-filesystem1ua28zkh/plans/test-filesystem/data/filesystem/filesystem-atb04rgt/
 [tf44]: https://artifacts.dev.testing-farm.io/3254f3c5-93b0-47c3-b3cd-9ace3542490d/work-test-filesystemp5owlqno/plans/test-filesystem/data/filesystem/filesystem-od5nij3t/
