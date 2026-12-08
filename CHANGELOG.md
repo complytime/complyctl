@@ -131,6 +131,16 @@
 
 ### Fixed
 
+- Cleanup now refuses inventory globally, for both preview and execution, when
+  a publication manifest binds a report that is already missing. The affected
+  evaluation links cannot be bounded, so no evidence is deleted instead of
+  treating the evaluation as an independent orphan. Bounded hash, format, and
+  conflicting-claim failures still retain their affected group while
+  independent safe groups proceed. Recovery is manual: after confirming the
+  bound reports are permanently gone, remove only the stale
+  `.complytime/coordination/report-publications/<scan_id>.json` and rerun.
+  (`missing-bound-report-inventory-refusal`)
+
 - Project hooks preserve upstream bytes and license notices by excluding
   root `vendor/` from `trailing-whitespace`, `end-of-file-fixer`, `go-fmt`,
   and `check-spdx`. Only the whitespace/EOF hooks additionally preserve

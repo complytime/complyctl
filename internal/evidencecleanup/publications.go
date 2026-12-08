@@ -100,8 +100,12 @@ func inventoryPublication(dir *os.File, name string, inventory *ReportInventory,
 		report := reports[binding.Path]
 		switch {
 		case report == nil:
-			publication.Blockers = append(publication.Blockers, GroupBlocker{Path: binding.Path,
-				Code: CodeDiscovery, Reason: "publication report is missing from managed inventory"})
+			// A missing bound report severs the only path to its evaluation
+			// links. Refuse inventory rather than emitting a bounded group
+			// blocker that would leave apparently unreferenced evaluations
+			// independently eligible for deletion.
+			return fmt.Errorf("publication %q binds missing report %q; relationships are unbounded",
+				name, binding.Path)
 		case claimed[binding.Path]:
 			publication.Blockers = append(publication.Blockers, GroupBlocker{Path: binding.Path,
 				Code: CodeDiscovery, Reason: "conflicting publication report claims"})

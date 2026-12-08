@@ -698,8 +698,20 @@ manifests. An unexpected removal error stops that group immediately:
   reports remain. The group is not reported as fully deleted.
 - If only metadata removal fails, reports/evidence may all be gone,
   but cleanup still returns nonzero with actual ordered progress.
-  Remaining manifests stay in place; later missing bindings block
-  rather than triggering automatic metadata garbage collection.
+  Remaining manifests stay in place; a later missing bound report
+  refuses inventory for preview and execution instead of triggering
+  automatic metadata garbage collection.
+
+A publication that binds a report which is already gone is unbounded:
+the missing report's evaluation links cannot be recovered. Cleanup
+refuses the whole workspace at inventory time for both preview and
+execution, with no partial plan and no deletion. To recover, confirm
+the bound reports are permanently gone and remove only the stale
+metadata file
+`$WORKSPACE/.complytime/coordination/report-publications/<scan_id>.json`;
+rerunning cleanup then classifies any remaining evaluations by the
+normal age and group rules. Removing the manifest is an operator
+recovery action, not authorization to delete evidence.
 
 Inspect cleanup output even when it exits nonzero. Prose output identifies
 actionable failures and partial loss; verbose text and JSON retain full

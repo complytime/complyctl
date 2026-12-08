@@ -165,6 +165,151 @@ func TestPublication_ZeroYAMLHasTheSameNarrowAgeAuthority(t *testing.T) {
 	assert.Equal(t, 2, *PreviewOutcome(preview, nil).Totals.Reports.WouldDelete)
 }
 
+func TestPublication_MissingBoundReportRefusesInventory(t *testing.T) {
+	workspace := t.TempDir()
+	evaluation := addGroupEvaluation(t, workspace, "ampel", "solo", groupOldStart)
+	report := addGroupReport(t, workspace, "solo", filepath.Join(evaluation, "first.json"))
+	metadata := writeBoundPublication(t, workspace, report, strings.Repeat("e", 32))
+	require.NoError(t, os.Remove(filepath.Join(workspace, report)))
+
+	_, err := InventoryReports(DiscoveryOptions{Workspace: workspace})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "binds missing report")
+	assert.Contains(t, err.Error(), report)
+	outcome := PreviewOutcome(nil, err)
+	require.NotNil(t, outcome.Error)
+	assert.Equal(t, CodeDiscovery, outcome.Error.Code)
+	assert.Contains(t, outcome.Error.Paths,
+		filepath.Join(reportpublication.Directory, strings.Repeat("e", 32)+".json"))
+	assert.FileExists(t, filepath.Join(workspace, metadata))
+}
+
+func TestPublication_MissingBoundReportRetainsEvidenceUntilManifestRemoved(t *testing.T) {
+	workspace := t.TempDir()
+	requirePreviewSupport(t, workspace)
+	evaluation := addGroupEvaluation(t, workspace, "ampel", "solo", groupOldStart)
+	report := addGroupReport(t, workspace, "solo", filepath.Join(evaluation, "first.json"))
+	metadata := writeBoundPublication(t, workspace, report, strings.Repeat("e", 32))
+	require.NoError(t, os.Remove(filepath.Join(workspace, report)))
+	before := groupSnapshot(t, workspace)
+
+	preview, err := Preview(previewOptions(t, workspace))
+	require.Error(t, err)
+	assert.Nil(t, preview)
+	assert.Contains(t, err.Error(), "binds missing report")
+	assert.Contains(t, err.Error(), report)
+	assert.Equal(t, CodeDiscovery, PreviewOutcome(nil, err).Error.Code)
+	assert.Equal(t, before, groupSnapshot(t, workspace), "preview is read-only")
+
+	result, err := Run(executionOptions(t, workspace))
+	require.Error(t, err)
+	assert.Nil(t, result)
+	assert.Contains(t, err.Error(), "binds missing report")
+	assert.Contains(t, err.Error(), report)
+	assert.Equal(t, CodeDiscovery, ExecutionOutcome(nil, err).Error.Code)
+	assert.Equal(t, before, groupSnapshot(t, workspace), "inventory refusal precedes mutation")
+	assert.DirExists(t, filepath.Join(workspace, evaluation))
+	assert.FileExists(t, filepath.Join(workspace, metadata))
+
+	// A confirmed-permanent missing report is recovered by removing only the
+	// stale manifest. A fresh inventory then classifies the now-orphan
+	// evaluation through the normal age and group rules.
+	require.NoError(t, os.Remove(filepath.Join(workspace, metadata)))
+	result, err = Run(executionOptions(t, workspace))
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.NoDirExists(t, filepath.Join(workspace, evaluation))
+}
+
+func TestPublication_BoundedFormatAndClaimBlockersKeepIndependentOrphan(t *testing.T) {
+	for _, variant := range []string{"format-mismatch", "claim-conflict"} {
+		t.Run(variant, func(t *testing.T) {
+			workspace, reports, metadata := zeroPublicationFixture(t,
+				time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
+			orphan := addGroupEvaluation(t, workspace, "opa", "independent", groupOldStart)
+			data, err := os.ReadFile(filepath.Join(workspace, metadata))
+			require.NoError(t, err)
+			manifest, err := reportpublication.Parse(data)
+			require.NoError(t, err)
+
+			switch variant {
+			case "format-mismatch":
+				// Valid YAML stored at a .json path clears the report's
+				// publication format, so the manifest's JSON claim no longer
+				// matches. Update the hash so only the format is disputed.
+				eval := output.NewEvaluator("failed", "target", nil, nil, nil, nil)
+				yamlPath, err := eval.Write(t.TempDir(), "yaml")
+				require.NoError(t, err)
+				yamlData, err := os.ReadFile(yamlPath)
+				require.NoError(t, err)
+				writePublicationFixture(t, workspace, reports[0], yamlData, 0o600)
+				manifest.Reports[0].SHA256 = reportpublication.Digest(yamlData)
+			case "claim-conflict":
+				second := reportpublication.Manifest{
+					SchemaVersion: 1,
+					ScanID:        strings.Repeat("b", 32),
+					StartedAt:     manifest.StartedAt,
+					Reports:       []reportpublication.Report{manifest.Reports[0]},
+				}
+				encoded, err := reportpublication.Encode(second)
+				require.NoError(t, err)
+				writePublicationFixture(t, workspace,
+					filepath.Join(reportpublication.Directory, second.ScanID+".json"), encoded, 0o600)
+			}
+
+			encoded, err := reportpublication.Encode(*manifest)
+			require.NoError(t, err)
+			writePublicationFixture(t, workspace, metadata, encoded, 0o600)
+
+			before := groupSnapshot(t, workspace)
+			preview, err := Preview(previewOptions(t, workspace))
+			require.ErrorIs(t, err, ErrPreflightBlocked)
+			require.NotNil(t, preview)
+			wantReason := "publication format does not match report content"
+			if variant == "claim-conflict" {
+				wantReason = "conflicting publication report claims"
+			}
+			assert.Contains(t, err.Error(), wantReason)
+			assert.Equal(t, before, groupSnapshot(t, workspace), "preview is read-only")
+			assert.Equal(t, 1, *PreviewOutcome(preview, err).Totals.Evaluations.WouldDelete)
+
+			result, err := Run(executionOptions(t, workspace))
+			require.ErrorIs(t, err, ErrPreflightBlocked)
+			require.NotNil(t, result)
+			assert.Contains(t, err.Error(), wantReason)
+			assert.NoDirExists(t, filepath.Join(workspace, orphan))
+			for _, report := range reports {
+				assert.FileExists(t, filepath.Join(workspace, report))
+			}
+			assert.FileExists(t, filepath.Join(workspace, metadata))
+		})
+	}
+}
+
+// writeBoundPublication writes a valid manifest binding one managed report and
+// returns the workspace-relative metadata path.
+func writeBoundPublication(t *testing.T, workspace, report, scanID string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(workspace, report))
+	require.NoError(t, err)
+	format, err := reportpublication.ReportFormat(report)
+	require.NoError(t, err)
+	manifest := reportpublication.Manifest{
+		SchemaVersion: 1,
+		ScanID:        scanID,
+		StartedAt:     time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC),
+		Reports: []reportpublication.Report{{
+			Path: report, Format: format, SHA256: reportpublication.Digest(data),
+		}},
+	}
+	encoded, err := reportpublication.Encode(manifest)
+	require.NoError(t, err)
+	metadata := filepath.Join(reportpublication.Directory, manifest.ScanID+".json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(workspace, metadata)), 0o700))
+	writePublicationFixture(t, workspace, metadata, encoded, 0o600)
+	return metadata
+}
+
 func writePublicationFixture(t *testing.T, workspace, path string, data []byte, mode os.FileMode) {
 	t.Helper()
 	root, err := os.OpenRoot(workspace)

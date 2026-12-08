@@ -130,6 +130,9 @@ func buildGroups(inventory *ReportInventory) []Group {
 		publications[publication.Path] = publication
 		adjacent[publication.Path] = nil
 		for _, report := range publication.Manifest.Reports {
+			// A successful inventory guarantees every bound report resolves:
+			// publications.go refuses inventory globally for a missing binding.
+			// This skip is defensive only for partial-inventory diagnostics.
 			if _, exists := reports[report.Path]; !exists {
 				continue
 			}

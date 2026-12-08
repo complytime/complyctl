@@ -128,6 +128,9 @@ func run(opts Options,
 	plan := planPreview(access.Path(), *age, groups)
 	result = executionResult(plan)
 	stage = CodeRemoval
+	// Unbounded uncertainty is refused by PreflightGroups above; only bounded
+	// blockers reach this join, so independent safe groups may still proceed
+	// while the blocked groups are retained.
 	err = errors.Join(previewBlockerError(plan), execute(access, groups, result))
 	result.Totals = executionTotals(result)
 	return result, err

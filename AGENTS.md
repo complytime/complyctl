@@ -373,6 +373,14 @@ packages organized by domain responsibility.
 <!-- MANUAL ADDITIONS END -->
 
 ## Recent Changes
+- missing-bound-report-inventory-refusal: a publication manifest binding
+  a missing report now refuses inventory globally (`CodeDiscovery`) for
+  both `clean` preview and execution before grouping or mutation, so an
+  evaluation referenced only by the missing report is never treated as an
+  independent orphan. Bounded hash/format/claim failures still localize.
+  Manual recovery is to remove only the stale
+  `.complytime/coordination/report-publications/<scan_id>.json` after
+  confirming its reports are permanently gone, then rerun.
 - clean-human-output: `clean --format human|text|json` shares doctor's
   explicit-format and nonempty `NO_COLOR` precedence. Human uses one shared
   status glyph and grammatical prose counters; explicit text remains plain,
