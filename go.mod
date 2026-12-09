@@ -3,13 +3,13 @@ module github.com/complytime/complyctl
 go 1.26.11
 
 require (
-	github.com/charmbracelet/bubbles v1.0.0
-	github.com/charmbracelet/bubbletea v1.3.10
-	github.com/charmbracelet/lipgloss v1.1.0
-	github.com/charmbracelet/log v1.0.0
+	github.com/charmbracelet/bubbles v1.0.1
+	github.com/charmbracelet/bubbletea v1.3.11
+	github.com/charmbracelet/lipgloss v1.1.1
+	github.com/charmbracelet/log v1.0.1
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/complytime/complypack v0.1.0
-	github.com/defenseunicorns/go-oscal v0.7.2
+	github.com/defenseunicorns/go-oscal v0.7.3
 	github.com/ebitengine/purego v0.11.3
 	github.com/gemaraproj/go-gemara v0.13.0
 	github.com/goccy/go-yaml v1.19.2
