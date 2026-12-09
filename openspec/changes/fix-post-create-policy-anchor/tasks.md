@@ -63,6 +63,13 @@
 - [ ] 5.3 Add a `make test-post-create-registration` target that runs
   the suite offline (no Docker, registry, or network) and verify it
   passes from a clean checkout.
+- [ ] 5.3a Wire the offline suite into CI: add a step that runs
+  `make test-post-create-registration` to
+  `.github/workflows/ci_local.yml`. Verify the job needs no Go setup,
+  Docker, registry, credentials, or network. If the job must gate
+  releases, add it to the hard-coded `ci_checks` list in
+  `.github/workflows/release.yml` and verify the release preflight
+  accepts it.
 - [ ] 5.4 Update `docs/TESTING_ENVIRONMENT.md` (test target and
   behavior), `AGENTS.md` Recent Changes, and `CHANGELOG.md`. Verify
   documented commands run as written and links resolve.

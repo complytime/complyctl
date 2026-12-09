@@ -59,6 +59,9 @@ spec.
 - **Tests**: a new offline bash regression suite under `tests/` with
   fixtures derived from `tests/cross-repo/testdata/complytime.yaml`;
   a `Makefile` target to run it without Docker or a registry.
+- **CI**: a step in `.github/workflows/ci_local.yml` runs the offline
+  regression target; if it must gate releases, the hard-coded
+  `ci_checks` list in `.github/workflows/release.yml` includes it.
 - **Docs**: `docs/TESTING_ENVIRONMENT.md` Private Bundles section and
   `AGENTS.md` Recent Changes; `CHANGELOG.md` entry.
 - **Config/tooling**: no new dependency; no change to complyctl core
