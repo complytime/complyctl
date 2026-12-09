@@ -43,7 +43,8 @@ use.
 Registration MUST handle a `policies:` key whose value is an empty flow
 list and a config that lacks a `policies:` key. It MUST NOT emit a bare
 top-level sequence. When the key is absent it MUST create a valid
-`policies:` block or fail with a clear, non-silent error.
+`policies:` block containing the entry; a missing key is not, by
+itself, an error shape.
 
 #### Scenario: Empty policies flow list
 
@@ -58,17 +59,18 @@ top-level sequence. When the key is absent it MUST create a valid
 
 - **GIVEN** a config with `targets:` but no `policies:` key
 - **WHEN** a mounted bundle is registered
-- **THEN** the result is either a valid `policies:` block containing the
-  entry or a clear error
+- **THEN** a valid `policies:` block containing the entry is created
 - **AND** no bare top-level sequence is written
 
 ### Requirement: FR-003 Idempotency and pre-existing entries
 
-Registration MUST be idempotent and MUST detect an existing entry by
-its exact policy identity rather than an unanchored substring. A bundle
-name that is a prefix or suffix of another registered path MUST NOT
-suppress registration. An entry already misfiled under `complypacks:`
-MUST NOT be duplicated as a policy without a warning or a self-heal.
+Registration MUST be idempotent, detecting existing entries by exact
+policy identity rather than an unanchored substring. A bundle name
+that is a prefix or suffix of another registered path MUST NOT
+suppress registration. An entry misfiled under `complypacks:` MUST
+NOT be duplicated; the run MUST warn, and optional self-heal MUST
+remove only the verified two-line item. Line-ending normalization is
+a non-goal; LF is assumed.
 
 #### Scenario: Re-run yields one entry
 
@@ -86,8 +88,10 @@ MUST NOT be duplicated as a policy without a warning or a self-heal.
 
 - **GIVEN** a prior entry for the bundle placed under `complypacks:`
 - **WHEN** registration runs
-- **THEN** the bundle ends with exactly one policy entry, or the run
-  reports a warning identifying the misfiled entry
+- **THEN** the run reports a warning identifying the misfiled entry
+  AND does not duplicate it
+- **OR**, when self-heal is performed, the bundle ends with exactly
+  one policy entry under `policies:` and the removal is logged
 
 ### Requirement: FR-004 Safe atomic rewrite
 

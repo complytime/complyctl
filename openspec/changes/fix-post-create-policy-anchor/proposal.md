@@ -21,11 +21,12 @@ breaks the private-bundle devcontainer workflow documented in
   `policies -> complypacks -> targets`, `complypacks` before
   `policies`, and `policies` as the final block with no `targets:`.
 - Handle `policies: []` by converting it to a list block, and handle
-  a missing `policies:` key by creating the block (or failing
-  clearly) without ever emitting a bare top-level sequence.
+  a missing `policies:` key by creating the block without ever
+  emitting a bare top-level sequence.
 - Anchor idempotency detection to the exact line under `policies:`;
-  warn (or self-heal) when an entry is already misfiled under
-  `complypacks:` and do not duplicate a policy-shaped entry.
+  warn when an entry is already misfiled under `complypacks:` and do
+  not duplicate a policy-shaped entry. Optional self-heal removes
+  only the verified two-line `url` + `id` item.
 - Replace the fixed `${CONFIG_FILE}.tmp` write with a same-directory
   temp file that has `trap` cleanup and preserves the original file
   mode across the atomic `mv`.
@@ -63,7 +64,8 @@ spec.
   regression target; if it must gate releases, the hard-coded
   `ci_checks` list in `.github/workflows/release.yml` includes it.
 - **Docs**: `docs/TESTING_ENVIRONMENT.md` Private Bundles section and
-  `AGENTS.md` Recent Changes; `CHANGELOG.md` entry.
+  Troubleshooting remediation, `AGENTS.md` Recent Changes plus Build
+  & Test Commands and Project Structure, and `CHANGELOG.md` entry.
 - **Config/tooling**: no new dependency; no change to complyctl core
   Go source, the provider API, or the mock registry.
 - **Downstream behavior**: the precise failure mode of a misfiled
