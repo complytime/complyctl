@@ -1,0 +1,25 @@
+summary: Verify Linux mount refusal from PR source
+environment:
+    GOTOOLCHAIN: local
+discover:
+    how: shell
+    keep-git-metadata: true
+    tests:
+        - name: /filesystem
+          path: /
+          test: FILESYSTEM_ARTIFACTS="$TMT_PLAN_DATA/filesystem" make test-filesystem
+          duration: 20m
+prepare:
+    how: install
+    package:
+        - make
+        - golang
+        - gcc
+        - glibc-devel
+        - python3
+        - git-core
+        - coreutils
+        - util-linux
+        - libselinux-utils
+execute:
+    how: tmt

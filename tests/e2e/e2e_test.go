@@ -16,6 +16,7 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -29,10 +30,140 @@ import (
 
 	"github.com/complytime/complyctl/internal/cache"
 	"github.com/complytime/complyctl/internal/complytime"
+	"github.com/complytime/complyctl/internal/output"
 	"github.com/complytime/complyctl/internal/policy"
+	"github.com/complytime/complyctl/internal/workspacecoord"
 )
 
 const testPolicyID = "nist-800-53-r5"
+
+func TestE2E_CleanActualBinarySingleOwner(t *testing.T) {
+	binary := locateBinary(t)
+	workspace := t.TempDir()
+	access, err := workspacecoord.Acquire(workspacecoord.Options{Workspace: workspace, Mode: workspacecoord.Exclusive})
+	require.NoError(t, err)
+	support := access.CheckCleanupSupport()
+	require.NoError(t, access.Close())
+	if support != nil {
+		require.ErrorIs(t, support, workspacecoord.ErrUnsupportedFilesystem)
+		t.Skipf("requires cleanup-supported fixture storage: %v", support)
+	}
+	eval := output.NewEvaluator("failed", "target", nil, nil, nil, nil)
+	dir := filepath.Join(workspace, ".complytime", "scan")
+	log, err := eval.Write(dir, "json")
+	require.NoError(t, err)
+	md := output.NewMarkdown("failed", eval.GemaraLog())
+	md.SetEmbedEvaluationLog(log)
+	markdown, err := md.Write(dir)
+	require.NoError(t, err)
+	for _, format := range []string{"human", "text", "json"} {
+		cmd := exec.Command(binary, "clean", "--workspace", workspace, "--older-than", "30d", "--dry-run", "--format", format)
+		cmd.Dir, cmd.Env = workspace, buildEnv(t.TempDir())
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		var exit *exec.ExitError
+		require.ErrorAs(t, cmd.Run(), &exit)
+		assert.Equal(t, 1, exit.ExitCode())
+		assert.Empty(t, stderr.String(), "the real main must not repeat rendered cleanup diagnostics")
+		if format != "json" {
+			if format == "human" {
+				assert.Equal(t, 1, strings.Count(stdout.String(), "❌"))
+				assert.NotContains(t, stdout.String(), "✅")
+			} else {
+				assert.NotContains(t, stdout.String(), "❌")
+			}
+			assert.Equal(t, 1, strings.Count(stdout.String(), "report has no establishable evaluation age"))
+			for _, path := range []string{log, markdown} {
+				relative, err := filepath.Rel(workspace, path)
+				require.NoError(t, err)
+				assert.Equal(t, 1, strings.Count(stdout.String(), relative))
+			}
+		} else {
+			var wire map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(stdout.Bytes(), &wire), "one stdout document")
+			assert.Equal(t, "1", string(wire["schema_version"]))
+			assert.NotEqual(t, "null", string(wire["error"]))
+		}
+	}
+	for _, format := range []string{"human", "text", "json"} {
+		t.Run("broken-stdout-retains-actual-progress-"+format, func(t *testing.T) {
+			unit := filepath.Join(".complytime", "opa", "results", "orphan", "evaluation-20200101T000000Z-0123456789abcdef0123456789abcdef")
+			require.NoError(t, os.MkdirAll(filepath.Join(workspace, unit), 0o700))
+			proof := filepath.Join(unit, "proof.json")
+			require.NoError(t, os.WriteFile(filepath.Join(workspace, proof), []byte("proof"), 0o600))
+			read, write, err := os.Pipe()
+			require.NoError(t, err)
+			require.NoError(t, read.Close())
+			defer func() { require.NoError(t, write.Close()) }()
+			cmd := exec.Command(binary, "clean", "--workspace", workspace, "--older-than", "30d", "--format", format)
+			cmd.Dir, cmd.Env = workspace, buildEnv(t.TempDir())
+			var stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = write, &stderr
+			require.Error(t, cmd.Run())
+			assert.NoDirExists(t, filepath.Join(workspace, unit), "the independent old orphan really was removed")
+			assert.Contains(t, stderr.String(), "Cleanup output failed")
+			assert.Contains(t, stderr.String(), "broken pipe")
+			assert.Contains(t, stderr.String(), `removed `+fmt.Sprintf("%q", proof))
+			assert.NotContains(t, stderr.String(), "✅")
+			if format == "human" {
+				assert.Equal(t, 1, strings.Count(stderr.String(), "❌"))
+			} else {
+				assert.NotContains(t, stderr.String(), "❌")
+			}
+			assert.FileExists(t, log)
+			assert.FileExists(t, markdown)
+		})
+	}
+}
+
+func TestE2E_CleanPresentationDefaultsAndNoop(t *testing.T) {
+	binary := locateBinary(t)
+	workspace := t.TempDir()
+	access, err := workspacecoord.Acquire(workspacecoord.Options{Workspace: workspace, Mode: workspacecoord.Exclusive})
+	require.NoError(t, err)
+	support := access.CheckCleanupSupport()
+	require.NoError(t, access.Close())
+	if support != nil {
+		require.ErrorIs(t, support, workspacecoord.ErrUnsupportedFilesystem)
+		t.Skip("requires cleanup-supported runtime fixture")
+	}
+	for _, format := range []string{"default", "human", "text", "json"} {
+		for _, preview := range []bool{false, true} {
+			args := []string{"clean", "--workspace", workspace, "--older-than", "30d"}
+			if format != "default" {
+				args = append(args, "--format", format)
+			}
+			if preview {
+				args = append(args, "--dry-run")
+			}
+			cmd := exec.Command(binary, args...)
+			cmd.Dir = workspace
+			cmd.Env = append(buildEnv(t.TempDir()), "NO_COLOR=")
+			var out, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &stderr
+			require.NoError(t, cmd.Run(), stderr.String())
+			assert.Empty(t, stderr.String())
+			if format == "default" || format == "human" {
+				assert.Equal(t, 1, strings.Count(out.String(), "✅"))
+				assert.NotContains(t, out.String(), "❌")
+			} else {
+				assert.NotContains(t, out.String(), "✅")
+				assert.NotContains(t, out.String(), "❌")
+			}
+			if format == "json" {
+				var wire map[string]json.RawMessage
+				require.NoError(t, json.Unmarshal(out.Bytes(), &wire))
+				assert.Equal(t, "1", string(wire["schema_version"]))
+				assert.Equal(t, "null", string(wire["error"]))
+			} else {
+				assert.Contains(t, out.String(), "Nothing to clean")
+			}
+			if !preview {
+				t.Logf("%s output:\n%s", format, out.String())
+			}
+		}
+	}
+}
 
 func TestE2E_ResolvedTreeGenerationFreshness(t *testing.T) {
 	binary := locateBinary(t)
@@ -56,8 +187,26 @@ func TestE2E_ResolvedTreeGenerationFreshness(t *testing.T) {
 	artifactDir := filepath.Join(workDir, complytime.WorkspaceDir, "test")
 	require.NoError(t, os.MkdirAll(artifactDir, 0750))
 	require.NoError(t, os.WriteFile(filepath.Join(artifactDir, "generated.json"), []byte("{}"), 0600))
+	archiveReports := func() {
+		t.Helper()
+		// This fixture tests generation reuse, not same-second report name
+		// collisions. Preserve prior publications outside the active report
+		// roots so every rescan can reach the unchanged freshness assertions.
+		archive := t.TempDir()
+		for _, relative := range []string{filepath.Join(complytime.WorkspaceDir, complytime.ScanOutputDir),
+			filepath.Join(complytime.WorkspaceDir, "coordination", "report-publications")} {
+			original := filepath.Join(workDir, relative)
+			_, err := os.Stat(original)
+			if os.IsNotExist(err) {
+				continue
+			}
+			require.NoError(t, err)
+			require.NoError(t, os.Rename(original, filepath.Join(archive, filepath.Base(relative))))
+		}
+	}
 	assertReuse := func() {
 		t.Helper()
+		archiveReports()
 		cmd := exec.Command(binary, "scan", "--policy-id", testPolicyID)
 		cmd.Dir, cmd.Env = workDir, env
 		output, err := cmd.CombinedOutput()
@@ -84,6 +233,7 @@ func TestE2E_ResolvedTreeGenerationFreshness(t *testing.T) {
 		"projection_version":1,"evaluator_ids":["test"]}`, testPolicyID, state.PolicyDigest)
 	statePath := filepath.Join(workDir, complytime.WorkspaceDir, "generation", testPolicyID+".json")
 	require.NoError(t, os.WriteFile(statePath, []byte(legacy), 0600))
+	archiveReports()
 	out = runComplytime(t, binary, workDir, env, "scan", "--policy-id", testPolicyID)
 	assert.Contains(t, out, "regenerating")
 	upgraded, err := policy.LoadGenerationState(workDir, testPolicyID)

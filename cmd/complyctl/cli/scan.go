@@ -20,6 +20,7 @@ import (
 	"github.com/complytime/complyctl/internal/output"
 	"github.com/complytime/complyctl/internal/policy"
 	"github.com/complytime/complyctl/internal/terminal"
+	"github.com/complytime/complyctl/internal/workspacecoord"
 	"github.com/complytime/complyctl/pkg/provider"
 )
 
@@ -368,6 +369,12 @@ func loadWorkspaceConfig(baseDir string) (*complytime.WorkspaceConfig, error) {
 }
 
 func (o *scanOptions) scanPolicy(ctx context.Context, cfg *complytime.WorkspaceConfig, entry complytime.PolicyEntry, targetID, baseDir string) error {
+	return withProviderOperation(baseDir, workspacecoord.OperationScan, func(op *providerOperation) error {
+		return o.scanProtected(ctx, cfg, entry, targetID, baseDir, op)
+	})
+}
+
+func (o *scanOptions) scanProtected(ctx context.Context, cfg *complytime.WorkspaceConfig, entry complytime.PolicyEntry, targetID, baseDir string, op *providerOperation) error {
 	ref, err := complytime.ParsePolicyRef(entry.URL)
 	if err != nil {
 		return fmt.Errorf("invalid policy reference %q: %w", entry.URL, err)
@@ -383,11 +390,10 @@ func (o *scanOptions) scanPolicy(ctx context.Context, cfg *complytime.WorkspaceC
 	assessmentConfigs := policy.ExtractAssessmentConfigs(graph)
 	groups := policy.GroupByEvaluator(assessmentConfigs, graph)
 
-	mgr, err := loadProviders(o.providerDir)
+	mgr, err := op.loadProviders(o.providerDir)
 	if err != nil {
 		return err
 	}
-	defer mgr.Cleanup()
 
 	policyTargets := filterTargetsForPolicy(cfg.Targets, eid)
 	evaluatorIDs := evaluatorIDList(groups)
@@ -408,7 +414,7 @@ func (o *scanOptions) scanPolicy(ctx context.Context, cfg *complytime.WorkspaceC
 	fmt.Println(output.FormatPreScanSummary(len(assessmentConfigs), evaluatorIDs, targetIDs))
 
 	reqToComplypackRef := buildReqToComplypackRef(o.dataDir, groups)
-	return runScanAndReport(ctx, o.formats, o.logFormat, mgr, groups, reqToComplypackRef, policyTargets, ref.Repository, eid, graph, targetIDs, baseDir, o.showPassing)
+	return runScanAndReport(ctx, o.formats, o.logFormat, mgr, groups, reqToComplypackRef, policyTargets, ref.Repository, eid, graph, targetIDs, baseDir, o.showPassing, op.publication)
 }
 
 func resolveVersionAndGraph(cacheDir string, ref complytime.PolicyRef) (string, *policy.DependencyGraph, error) {
@@ -426,22 +432,6 @@ func resolveVersionAndGraph(cacheDir string, ref complytime.PolicyRef) (string, 
 		return "", nil, fmt.Errorf("failed to resolve policy graph: %w", err)
 	}
 	return version, graph, nil
-}
-
-func loadProviders(providerDir string) (*provider.Manager, error) {
-	mgr, err := provider.NewManager(providerDir, logger)
-	if err != nil {
-		return nil, fmt.Errorf("provider manager init failed: %w", err)
-	}
-	if err := mgr.LoadProviders(); err != nil {
-		mgr.Cleanup()
-		return nil, fmt.Errorf("provider discovery failed: %w", err)
-	}
-	if len(mgr.ListProviders()) == 0 {
-		mgr.Cleanup()
-		return nil, fmt.Errorf("no providers found in %s (Describe may have failed)", providerDir)
-	}
-	return mgr, nil
 }
 
 func evaluatorIDList(groups map[string]policy.EvaluatorGroup) []string {
@@ -479,7 +469,7 @@ func ensureGenerated(ctx context.Context, cacheDir, dataDir, baseDir string, mgr
 // runScanAndReport executes the scan across all targets and processes the
 // combined output (reports + error checking). It delegates post-scan handling
 // to processScanOutput.
-func runScanAndReport(ctx context.Context, formats []string, logFormat string, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, reqToComplypackRef map[string]string, policyTargets []complytime.TargetConfig, repository, eid string, graph *policy.DependencyGraph, targetIDs []string, baseDir string, showPassing bool) error {
+func runScanAndReport(ctx context.Context, formats []string, logFormat string, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, reqToComplypackRef map[string]string, policyTargets []complytime.TargetConfig, repository, eid string, graph *policy.DependencyGraph, targetIDs []string, baseDir string, showPassing bool, publications ...*scanPublication) error {
 	planToReq := extractPlanToReqMap(graph)
 	mappings := resolvedMappings{
 		reqToControl:       extractReqToControlMap(graph),
@@ -493,14 +483,14 @@ func runScanAndReport(ctx context.Context, formats []string, logFormat string, m
 	}
 
 	resolveAssessmentIDs(scanOut.assessments, planToReq)
-	return processScanOutput(formats, logFormat, scanOut, repository, &mappings, graph.MappingReferences, policyTargets, eid, targetIDs, baseDir, showPassing)
+	return processScanOutput(formats, logFormat, scanOut, repository, &mappings, graph.MappingReferences, policyTargets, eid, targetIDs, baseDir, showPassing, publications...)
 }
 
 // processScanOutput handles post-scan output: prints operational warnings to
 // stderr, writes the mandatory EvaluationLog, and attempts secondary format
 // reports on a best-effort basis. Returns an error when operational failures
 // are present (triggering non-zero exit).
-func processScanOutput(formats []string, logFormat string, scanOut *scanOutput, repository string, mappings *resolvedMappings, policyRefs []gemara.MappingReference, policyTargets []complytime.TargetConfig, eid string, targetIDs []string, baseDir string, showPassing bool) error {
+func processScanOutput(formats []string, logFormat string, scanOut *scanOutput, repository string, mappings *resolvedMappings, policyRefs []gemara.MappingReference, policyTargets []complytime.TargetConfig, eid string, targetIDs []string, baseDir string, showPassing bool, publications ...*scanPublication) error {
 	reportOperationalWarnings(scanOut.errors)
 
 	evaluators, collisions, discardedTitles := buildEvaluators(
@@ -513,7 +503,7 @@ func processScanOutput(formats []string, logFormat string, scanOut *scanOutput, 
 
 	outDir := filepath.Join(baseDir, complytime.WorkspaceDir, complytime.ScanOutputDir)
 	for _, eval := range evaluators {
-		if err := writeScanReports(formats, logFormat, eval, outDir, repository); err != nil {
+		if err := writeScanReports(formats, logFormat, eval, outDir, repository, publications...); err != nil {
 			return err
 		}
 	}
@@ -868,14 +858,15 @@ func scanSingleTarget(
 	return results, operationalErrors, mappingRefs, nil
 }
 
-func writeScanReports(formats []string, logFormat string, eval *output.Evaluator, outDir, repository string) error {
+func writeScanReports(formats []string, logFormat string, eval *output.Evaluator, outDir, repository string, publications ...*scanPublication) error {
 	logPath, err := eval.Write(outDir, logFormat)
 	if err != nil {
 		return fmt.Errorf("failed to write evaluation log: %w", err)
 	}
 	fmt.Printf("Evaluation log written: %s [target: %s]\n", logPath, eval.TargetID())
+	recordScanReport(publications, logPath)
 
-	writeFormatReports(formats, eval, logPath, outDir, repository)
+	writeFormatReports(formats, eval, logPath, outDir, repository, publications...)
 
 	return nil
 }
@@ -884,17 +875,18 @@ func writeScanReports(formats []string, logFormat string, eval *output.Evaluator
 // writer for each. Errors are collected as warnings and printed to stderr
 // rather than aborting the scan — secondary reports are best-effort outputs
 // derived from the EvaluationLog (which is already written).
-func writeFormatReports(formats []string, eval *output.Evaluator, logPath, outDir, repository string) {
+func writeFormatReports(formats []string, eval *output.Evaluator, logPath, outDir, repository string, publications ...*scanPublication) {
 	var warnings []string
 	for _, f := range formats {
 		var err error
+		var path string
 		switch f {
 		case complytime.OutputFormatPretty:
-			err = writePrettyReport(eval, logPath, outDir, repository)
+			path, err = writePrettyReport(eval, logPath, outDir, repository)
 		case complytime.OutputFormatSARIF:
-			err = writeSARIFReport(eval, outDir)
+			path, err = writeSARIFReport(eval, outDir)
 		case complytime.OutputFormatOSCAL:
-			err = writeOSCALReport(eval, outDir)
+			path, err = writeOSCALReport(eval, outDir)
 		default:
 			warnings = append(warnings,
 				fmt.Sprintf("warning: unsupported format %q (skipped)", f))
@@ -903,6 +895,8 @@ func writeFormatReports(formats []string, eval *output.Evaluator, logPath, outDi
 		if err != nil {
 			warnings = append(warnings,
 				fmt.Sprintf("warning: %s formatter failed: %v", f, err))
+		} else {
+			recordScanReport(publications, path)
 		}
 	}
 	for _, w := range warnings {
@@ -910,33 +904,33 @@ func writeFormatReports(formats []string, eval *output.Evaluator, logPath, outDi
 	}
 }
 
-var writePrettyReport = func(eval *output.Evaluator, logPath, outDir, repository string) error {
+var writePrettyReport = func(eval *output.Evaluator, logPath, outDir, repository string) (string, error) {
 	md := output.NewMarkdown(repository, eval.GemaraLog())
 	md.SetEmbedEvaluationLog(logPath)
 	mdPath, err := md.Write(outDir)
 	if err != nil {
-		return fmt.Errorf("failed to write markdown report: %w", err)
+		return "", fmt.Errorf("failed to write markdown report: %w", err)
 	}
 	fmt.Printf("Markdown report written: %s\n\n", mdPath)
-	return nil
+	return mdPath, nil
 }
 
-var writeSARIFReport = func(eval *output.Evaluator, outDir string) error {
+var writeSARIFReport = func(eval *output.Evaluator, outDir string) (string, error) {
 	sarifPath, err := output.ToSARIF(eval.GemaraLog(), "file:///scan", outDir)
 	if err != nil {
-		return fmt.Errorf("failed to export SARIF: %w", err)
+		return "", fmt.Errorf("failed to export SARIF: %w", err)
 	}
 	fmt.Printf("SARIF report written: %s\n\n", sarifPath)
-	return nil
+	return sarifPath, nil
 }
 
-var writeOSCALReport = func(eval *output.Evaluator, outDir string) error {
+var writeOSCALReport = func(eval *output.Evaluator, outDir string) (string, error) {
 	oscalPath, err := output.ToOSCAL(eval.GemaraLog(), outDir)
 	if err != nil {
-		return fmt.Errorf("failed to export OSCAL: %w", err)
+		return "", fmt.Errorf("failed to export OSCAL: %w", err)
 	}
 	fmt.Printf("OSCAL report written: %s\n\n", oscalPath)
-	return nil
+	return oscalPath, nil
 }
 
 // injectWorkspaceIntoTargets returns a copy of targets with the resolved
