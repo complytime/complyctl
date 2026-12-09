@@ -145,7 +145,7 @@ func (m *Markdown) Write(outDir string) (string, error) {
 
 	filename := BuildReportFilename("report", m.policyID, m.evalLog.Target.Id, "md")
 	path := filepath.Join(outDir, filename)
-	if err := os.WriteFile(path, []byte(sb.String()), 0600); err != nil {
+	if err := writeReportFile(path, []byte(sb.String())); err != nil {
 		return "", fmt.Errorf("failed to write markdown report: %w", err)
 	}
 

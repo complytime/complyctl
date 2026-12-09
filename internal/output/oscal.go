@@ -73,7 +73,7 @@ func ToOSCAL(log *gemara.EvaluationLog, outDir string) (string, error) {
 
 	filename := BuildReportFilename("assessment-results", policyID, log.Target.Id, "json")
 	path := filepath.Join(outDir, filename)
-	if err := os.WriteFile(path, data, 0600); err != nil {
+	if err := writeReportFile(path, data); err != nil {
 		return "", fmt.Errorf("failed to write OSCAL file: %w", err)
 	}
 	return path, nil
