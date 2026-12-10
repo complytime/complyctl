@@ -186,8 +186,9 @@ func addCleanEvaluation(t *testing.T, workspace, label, start string) string {
 
 func addCleanReport(t *testing.T, workspace string, units ...string) string {
 	t.Helper()
-	evaluator := output.NewEvaluator("policy", "target", map[string]string{"req": "control"},
+	evaluator := output.NewEvaluator("policy", "target", "", map[string]string{"req": "control"},
 		nil, nil, []gemara.MappingReference{{Id: "retained", Title: "Retained evidence"}})
+
 	var evidence []provider.Evidence
 	for _, unit := range units {
 		evidence = append(evidence, provider.Evidence{

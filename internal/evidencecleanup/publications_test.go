@@ -25,7 +25,7 @@ func zeroPublicationFixture(t *testing.T, start time.Time) (string, []string, st
 	workspace := t.TempDir()
 	requirePreviewSupport(t, workspace)
 	dir := filepath.Join(workspace, reportDirectory)
-	eval := output.NewEvaluator("failed", "target", nil, nil, nil, nil)
+	eval := output.NewEvaluator("failed", "target", "", nil, nil, nil, nil)
 	log, err := eval.Write(dir, "json")
 	require.NoError(t, err)
 	md := output.NewMarkdown("failed", eval.GemaraLog())
@@ -143,7 +143,7 @@ func TestPublication_AgeAndInvalidBindingControls(t *testing.T) {
 
 func TestPublication_ZeroYAMLHasTheSameNarrowAgeAuthority(t *testing.T) {
 	workspace, paths, metadata := zeroPublicationFixture(t, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
-	eval := output.NewEvaluator("failed", "target", nil, nil, nil, nil)
+	eval := output.NewEvaluator("failed", "target", "", nil, nil, nil, nil)
 	yamlPath, err := eval.Write(filepath.Join(workspace, reportDirectory), "yaml")
 	require.NoError(t, err)
 	data, err := os.ReadFile(filepath.Join(workspace, metadata))
@@ -237,7 +237,7 @@ func TestPublication_BoundedFormatAndClaimBlockersKeepIndependentOrphan(t *testi
 				// Valid YAML stored at a .json path clears the report's
 				// publication format, so the manifest's JSON claim no longer
 				// matches. Update the hash so only the format is disputed.
-				eval := output.NewEvaluator("failed", "target", nil, nil, nil, nil)
+				eval := output.NewEvaluator("failed", "target", "", nil, nil, nil, nil)
 				yamlPath, err := eval.Write(t.TempDir(), "yaml")
 				require.NoError(t, err)
 				yamlData, err := os.ReadFile(yamlPath)

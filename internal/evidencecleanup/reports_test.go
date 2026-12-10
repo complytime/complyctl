@@ -44,10 +44,11 @@ func newReportFixture(t *testing.T, providerName string) reportFixture {
 }
 
 func fixtureEvaluator(policyID, targetID, coordinate string) *output.Evaluator {
-	evaluator := output.NewEvaluator(policyID, targetID,
+	evaluator := output.NewEvaluator(policyID, targetID, "",
 		map[string]string{"requirement": "control"}, nil, nil,
 		[]gemara.MappingReference{{Id: "retained", Title: "Retained evidence", Version: "1",
 			Url: "https://example.invalid/never-fetch"}})
+
 	evaluator.AddTarget([]provider.AssessmentLog{{
 		RequirementID: "requirement", Message: "assessment failed", Confidence: provider.ConfidenceLevelHigh,
 		Steps: []provider.Step{{Name: "inspect", Result: provider.ResultFailed, Message: "assessment failed"}},

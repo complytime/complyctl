@@ -48,7 +48,7 @@ func TestE2E_CleanActualBinarySingleOwner(t *testing.T) {
 		require.ErrorIs(t, support, workspacecoord.ErrUnsupportedFilesystem)
 		t.Skipf("requires cleanup-supported fixture storage: %v", support)
 	}
-	eval := output.NewEvaluator("failed", "target", nil, nil, nil, nil)
+	eval := output.NewEvaluator("failed", "target", "", nil, nil, nil, nil)
 	dir := filepath.Join(workspace, ".complytime", "scan")
 	log, err := eval.Write(dir, "json")
 	require.NoError(t, err)

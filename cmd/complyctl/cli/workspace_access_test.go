@@ -471,7 +471,7 @@ func TestProviderOperation_LateReportPublication(t *testing.T) {
 			// finished. Exercise the real writer inside the operation interval.
 			close(reached)
 			<-release
-			eval := output.NewEvaluator("coordination", "local", nil, nil, nil, nil)
+			eval := output.NewEvaluator("coordination", "local", "", nil, nil, nil, nil)
 			return writeScanReports([]string{complytime.OutputFormatPretty}, complytime.EvalLogFormatJSON,
 				eval, published, "coordination")
 		})
@@ -522,7 +522,7 @@ func TestProviderOperation_ReportFailureClearsAfterNormalShutdown(t *testing.T) 
 		if _, err := op.loadProviders(filepath.Join(root, "providers")); err != nil {
 			return err
 		}
-		eval := output.NewEvaluator("coordination", "local", nil, nil, nil, nil)
+		eval := output.NewEvaluator("coordination", "local", "", nil, nil, nil, nil)
 		return writeScanReports([]string{complytime.OutputFormatPretty}, complytime.EvalLogFormatJSON,
 			eval, blocked, "coordination")
 	})
