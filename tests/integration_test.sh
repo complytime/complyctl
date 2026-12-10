@@ -374,7 +374,7 @@ EOF
     fi
 
     local log_file
-    log_file=$(ls "${workspace_dir}/.complytime/scan/evaluation-log-"*.yaml 2>/dev/null | head -n1)
+    log_file=$(find "${workspace_dir}/.complytime/scan" -maxdepth 1 -name 'evaluation-log-*.yaml' -print -quit 2>/dev/null)
     if [ -z "${log_file}" ]; then
         fail "scan target name: evaluation log not found"
         return
@@ -395,7 +395,7 @@ EOF
         echo "${json_output}" >&2
         return
     fi
-    json_file=$(ls "${workspace_dir}/.complytime/scan/evaluation-log-"*.json 2>/dev/null | head -n1)
+    json_file=$(find "${workspace_dir}/.complytime/scan" -maxdepth 1 -name 'evaluation-log-*.json' -print -quit 2>/dev/null)
     if [ -z "${json_file}" ]; then
         fail "scan target name: JSON evaluation log not found"
         return
@@ -438,7 +438,7 @@ EOF
     fi
 
     local log_file
-    log_file=$(ls "${workspace_dir}/.complytime/scan/evaluation-log-"*.yaml 2>/dev/null | head -n1)
+    log_file=$(find "${workspace_dir}/.complytime/scan" -maxdepth 1 -name 'evaluation-log-*.yaml' -print -quit 2>/dev/null)
     if [ -z "${log_file}" ]; then
         fail "scan target name fallback: evaluation log not found"
         return
