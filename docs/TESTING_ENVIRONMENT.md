@@ -318,10 +318,19 @@ complyctl scan --policy-id my-private-policy
 The mock OCI registry's `seedFromDirectory()` reads Gemara
 catalog and policy YAML files from the mounted bundles
 directory and serves them as OCI artifacts, exactly like
-the embedded test content. The post-create script adds
-policy entries to `.complytime/complytime.yaml` pointing at the mock
-registry (`http://localhost:8765/policies/{name}`), so `complyctl
-get` populates the cache through normal code paths.
+the embedded test content. The post-create script registers
+mounted bundles inside the `policies:` list in
+`~/test-workspace/.complytime/complytime.yaml` (pointing at the mock
+registry `http://localhost:8765/policies/{name}`) via the helper
+`.devcontainer/scripts/register-bundle-policy.sh`, so `complyctl
+get` populates the cache through normal code paths. Registration
+is anchored to `policies:` regardless of section order
+(`policies:` -> `complypacks:` -> `targets:`, `complypacks:` before
+`policies:`, or `policies:` as the final block) and follows the
+shipped LF line endings with column-0 top-level keys and two-space
+list items convention. On success, the helper prints exactly one of
+`inserted`, `present`, or `misfiled` on stdout; warnings and errors
+go to stderr and error paths print no token. An offline regression covers this via `make test-post-create-registration` (runs `tests/post_create_registration_test.sh` with no Docker/registry/network).
 
 ### Adding bundles to a running devcontainer
 
@@ -418,6 +427,35 @@ After resuming, restart the mock registry manually:
 ```bash
 ./bin/mock-oci-registry &
 ```
+
+### Bundle policy misfiled under complypacks
+
+If the post-create step warns that a bundle is already present under
+`complypacks:` (the warning names the misfiled line number and enclosing block — `line N under '<block>:'`), an earlier run
+inserted the bundle under `complypacks:` instead of `policies:`.
+On success, the helper reports `misfiled` on stdout and prints the warning to
+stderr; error paths print no token. It does not duplicate the entry as a policy and does not
+automatically move it (warning-only baseline).
+
+Fix by deleting the two-line item under `complypacks:` in
+`~/test-workspace/.complytime/complytime.yaml`:
+
+```yaml
+  - url: http://localhost:8765/policies/<name>
+    id: <name>
+```
+
+Then re-run the registration:
+
+```bash
+bash .devcontainer/scripts/post-create.sh
+```
+
+The bundle is then inserted inside `policies:` regardless of section
+order. The helper assumes LF line endings and the shipped
+column-0 top-level keys with two-space list items convention and
+uses exact-line `grep -qxF` detection to avoid substring collisions
+(for example, `foo` vs `foo-bar`).
 
 ## Container-Based Acceptance Tests
 

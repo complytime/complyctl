@@ -79,6 +79,10 @@ test-cross-repo-evidence: test-cross-repo-evidence-mappings ## run offline evide
 	COMPLYCTL_CROSS_REPO_INDEX_FIXTURE_TEST=1 bash ./tests/cross-repo/cross_repo_integration_test.sh
 .PHONY: test-cross-repo-evidence
 
+test-post-create-registration: ## run offline devcontainer bundle-registration regressions (requires bash, awk, grep, sed, GNU coreutils/findutils)
+	bash ./tests/post_create_registration_test.sh
+.PHONY: test-post-create-registration
+
 test-schema-validation: ## validate EvaluationLog JSON/YAML against Gemara CUE schema (requires cue + scan output)
 	./tests/schema-validation/validate.sh $(or $(SCAN_OUTPUT_DIR),.complytime/scan)
 .PHONY: test-schema-validation

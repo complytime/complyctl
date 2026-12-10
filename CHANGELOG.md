@@ -136,6 +136,27 @@
 
 ### Fixed
 
+- Devcontainer bundle registration now correctly inserts mounted bundles
+  inside the `policies:` list via `.devcontainer/scripts/register-bundle-policy.sh`
+  instead of before `^targets:`, fixing silent misplacement under
+  `complypacks:` that broke the private-bundle workflow. Placement is
+  correct regardless of section order (`policies:` -> `complypacks:` ->
+  `targets:`, `complypacks:` before `policies:`, or `policies:` last),
+  handles `policies: []` by converting to a list and creates a valid
+  `policies:` block when the key is absent without emitting a bare
+  top-level sequence. Follows the shipped LF line endings and column-0
+  top-level keys with two-space list items convention. Idempotency uses
+  exact-line `grep -qxF` on `  - url: http://localhost:8765/policies/<name>`
+  to avoid substring collisions (`foo` vs `foo-bar`); a pre-misfiled entry
+  under `complypacks:` warns with the misfiled line number and enclosing block (`line N under '<block>:'`) on stderr and, on success, reports
+  `misfiled` on stdout (on success, tokens `inserted|present|misfiled`; error paths print no token) without
+  duplicating, with no automatic self-heal. Rewrites use a same-directory
+  `mktemp` with `trap` cleanup and preserve the original file mode via
+  atomic `mv`. Offline fixture-driven regression suite
+  `tests/post_create_registration_test.sh` runnable as
+  `make test-post-create-registration` (no Docker/registry/network) and
+  wired into `ci_local.yml` and `release.yml` `ci_checks` (release-gating). (#749)
+
 - Cleanup now refuses inventory globally, for both preview and execution, when
   a publication manifest binds a report that is already missing. The affected
   evaluation links cannot be bounded, so no evidence is deleted instead of

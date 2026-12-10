@@ -169,6 +169,7 @@ BUNDLES_DIR="${COMPLYCTL_BUNDLES_DIR:-/bundles}"
 if [[ -d "${BUNDLES_DIR}" ]]; then
     echo ">>> [optional] Registering mounted policies from ${BUNDLES_DIR}..."
     CONFIG_FILE="${HOME}/test-workspace/.complytime/complytime.yaml"
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
     BUNDLE_COUNT=0
     NEW_BUNDLES_ADDED=false
@@ -194,28 +195,29 @@ if [[ -d "${BUNDLES_DIR}" ]]; then
             continue
         fi
 
-        # Insert policy entry into complytime.yaml if not already present.
-        # Points at the mock registry (localhost:8765) which serves files
-        # from the bundles directory via seedFromDirectory().
-        if ! grep -q "http://localhost:8765/policies/${bundle_name}" "${CONFIG_FILE}" 2>/dev/null; then
-            # Insert before the first 'targets:' line to stay in policies block.
-            if grep -q "^targets:" "${CONFIG_FILE}" 2>/dev/null; then
-                awk -v name="${bundle_name}" '
-                    /^targets:/ {
-                        print "  - url: http://localhost:8765/policies/" name
-                        print "    id: " name
-                    }
-                    { print }
-                ' "${CONFIG_FILE}" > "${CONFIG_FILE}.tmp"
-                mv "${CONFIG_FILE}.tmp" "${CONFIG_FILE}"
-            else
-                printf '  - url: http://localhost:8765/policies/%s\n    id: %s\n' \
-                    "${bundle_name}" "${bundle_name}" >> "${CONFIG_FILE}"
-            fi
-            echo "    Added ${bundle_name} to complytime.yaml"
-            NEW_BUNDLES_ADDED=true
+        # Register the entry inside the top-level policies: list via the
+        # tested helper. It writes exactly one token to stdout (inserted,
+        # present, or misfiled); warnings and errors go to stderr. The helper
+        # points at the mock registry URL served via seedFromDirectory().
+        if ! token="$("${SCRIPT_DIR}/register-bundle-policy.sh" \
+                "${CONFIG_FILE}" "${bundle_name}")"; then
+            echo "    WARNING: failed to register ${bundle_name}; continuing." >&2
         else
-            echo "    ${bundle_name} already in complytime.yaml, skipping."
+            case "${token}" in
+                inserted)
+                    NEW_BUNDLES_ADDED=true
+                    echo "    Added ${bundle_name} to complytime.yaml"
+                    ;;
+                present)
+                    echo "    ${bundle_name} already in complytime.yaml, skipping."
+                    ;;
+                misfiled)
+                    echo "    ${bundle_name} is present but misfiled; see warning above."
+                    ;;
+                *)
+                    echo "    WARNING: unexpected helper output for ${bundle_name}" >&2
+                    ;;
+            esac
         fi
 
         BUNDLE_COUNT=$((BUNDLE_COUNT + 1))

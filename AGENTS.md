@@ -91,6 +91,11 @@ make test-acceptance-verify
 
 # All acceptance tests (lifecycle + verification, sequential)
 make test-acceptance-all
+# → compose up --profile lifecycle + verification (sequential)
+
+# Devcontainer bundle registration offline suite (no Docker/registry/network)
+make test-post-create-registration
+# → bash offline suite; no Docker/registry/network
 ```
 
 ### Provider API Compatibility
@@ -134,7 +139,7 @@ make crapload-check     # check for CRAP regressions against baseline
 | Workflow               | File                            | Purpose                                                                                           |
 | ----------             | ------                          | ---------                                                                                         |
 | CI                     | `ci_checks.yml`                 | Standardized CI via org-infra reusable workflow                                                   |
-| Local CI               | `ci_local.yml`                  | Consolidated jobs: buf-lint, api-compatibility, unit-test, e2e-test, integration-test                |
+| Local CI               | `ci_local.yml`                  | Consolidated jobs: buf-lint, api-compatibility, unit-test, e2e-test, integration-test, post-create-registration                |
 | Cross-Repo Integration | `ci_cross_repo_integration.yml` | Cross-repo integration tests with complytime-providers + EvaluationLog schema validation          |
 | CRAP Load              | `ci_crapload.yml`               | CRAP analysis on PRs (reusable from org-infra)                                                    |
 | Security               | `ci_security.yml`               | Security scanning                                                                                 |
@@ -154,7 +159,8 @@ make crapload-check     # check for CRAP regressions against baseline
 ├── Containerfile    # Fedora base image definition
 ├── devcontainer.json # devcontainer standard configuration
 └── scripts/
-    └── post-create.sh # setup automation script
+    ├── post-create.sh # setup automation script
+    └── register-bundle-policy.sh # policies-anchored bundle registration helper
 api/                 # protobuf definitions (provider gRPC API)
 cmd/
 ├── complyctl/       # CLI entrypoint (main.go)
@@ -197,6 +203,7 @@ tests/
 ├── homebrew_test.sh     # Homebrew formula smoke test (requires brew)
 ├── homebrew_publish_test.sh  # offline Homebrew publishing regression (no network)
 ├── integration_test.sh  # shell-based integration test
+├── post_create_registration_test.sh # offline devcontainer bundle registration suite (no Docker/registry/network)
 └── release_notes_preview_test.py # offline release preview regression tests
 vendor/              # vendored dependencies
 ```
@@ -373,6 +380,7 @@ packages organized by domain responsibility.
 <!-- MANUAL ADDITIONS END -->
 
 ## Recent Changes
+- fix-post-create-policy-anchor: devcontainer bundle registration anchored to `policies:` via `.devcontainer/scripts/register-bundle-policy.sh` regardless of section order (`policies:` -> `complypacks:` -> `targets:`, reordered, or `policies:` last); exact-line `grep -qxF` idempotency avoids `foo` vs `foo-bar` substring collisions; warning-only baseline for entries misfiled under `complypacks:` (on success, stdout tokens `inserted|present|misfiled`, warning names misfiled line number and enclosing block `line N under '<block>:'`, no automatic self-heal; error paths print no token); atomic same-directory `mktemp` rewrite with `trap` cleanup and mode preservation; LF/two-space/column-0 convention documented; offline suite `tests/post_create_registration_test.sh` as `make test-post-create-registration` (no Docker/registry/network) and CI wiring in `ci_local.yml` and `release.yml` `ci_checks` (release-gating) (#749)
 - target-name-evallog: `complyctl scan` accepts optional `targets[].name`
   in workspace config and writes it to `target.name` in YAML and JSON
   EvaluationLogs. `TargetConfig` gains `Name` and `EffectiveName()`;
