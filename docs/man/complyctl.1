@@ -607,6 +607,7 @@ provides provider-specific variables.
 \f[C]
 targets:
   - id: my-repo
+    name: my-repo-cmdb-id
     policies:
       - nist
     variables:
@@ -618,6 +619,12 @@ targets:
 \f[B]id\f[R] (required)
 Scan target identifier.
 Must be unique across all targets.
+.TP
+\f[B]name\f[R] (optional)
+Human\-readable display name written to the EvaluationLog
+\f[B]target.name\f[R].
+Defaults to \f[B]id\f[R] when omitted.
+Need not be unique; \f[B]id\f[R] remains the routing and filename key.
 .TP
 \f[B]policies\f[R] (required)
 List of effective policy IDs to evaluate against this target.

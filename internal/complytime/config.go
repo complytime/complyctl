@@ -174,8 +174,27 @@ func (p PolicyEntry) EffectiveID() string {
 // Policies are referenced by their effective ID (explicit or derived).
 type TargetConfig struct {
 	ID        string            `yaml:"id"`
+	Name      string            `yaml:"name,omitempty"`
 	Policies  []string          `yaml:"policies"`
 	Variables map[string]string `yaml:"variables,omitempty"`
+}
+
+// EffectiveName returns the display name for the target. It falls back to
+// the target ID when Name is unset, empty, or whitespace-only so consumers
+// never emit an empty target name.
+func (t TargetConfig) EffectiveName() string {
+	return EffectiveTargetName(t.ID, t.Name)
+}
+
+// EffectiveTargetName resolves a target's display name from its optional name
+// and its ID. The name is trimmed; when the trimmed name is empty the ID is
+// returned verbatim. Returning the ID unchanged keeps omitted-name output
+// byte-identical to the pre-feature behavior, including padded IDs.
+func EffectiveTargetName(id, name string) string {
+	if trimmed := strings.TrimSpace(name); trimmed != "" {
+		return trimmed
+	}
+	return id
 }
 
 // PolicyRef represents a parsed OCI policy reference with its components

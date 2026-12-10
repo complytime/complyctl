@@ -19,6 +19,11 @@
 
 ### Added
 
+- `complyctl scan` accepts an optional `targets[].name` in the workspace
+  configuration and writes it to `target.name` in the EvaluationLog
+  (YAML and JSON). The name defaults to the target `id` when omitted;
+  duplicate names are allowed because `id` remains the routing and
+  filename key. Spec: `openspec/changes/target-name-evallog/`.
 - Cleanup now supports `--format human|text|json`, matching doctor's default
   and `NO_COLOR` precedence. Human output adds one green/red status heading;
   no-op and age-only retention are successful completions. Explicit text

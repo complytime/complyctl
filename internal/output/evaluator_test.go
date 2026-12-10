@@ -5,10 +5,12 @@ package output_test
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/gemaraproj/go-gemara"
+	"github.com/goccy/go-yaml"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -17,7 +19,7 @@ import (
 )
 
 func TestNewEvaluator_NilMapsInitialized(t *testing.T) {
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	// Should not panic when adding targets — nil maps are initialized internally.
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
@@ -29,7 +31,7 @@ func TestNewEvaluator_NonNilMapsPreserved(t *testing.T) {
 	reqToControl := map[string]string{"req-1": "ctrl-1"}
 	reqToPlan := map[string]string{"req-1": "plan-1"}
 	reqToComplypackRef := map[string]string{"req-1": "registry.example.com/complypacks/opa@sha256:abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"}
-	eval := output.NewEvaluator("pol", "tgt", reqToControl, reqToPlan, reqToComplypackRef, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", reqToControl, reqToPlan, reqToComplypackRef, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "req-1",
@@ -42,7 +44,7 @@ func TestNewEvaluator_NonNilMapsPreserved(t *testing.T) {
 }
 
 func TestGemaraLog_MetadataType(t *testing.T) {
-	eval := output.NewEvaluator("test-policy", "target-1", nil, nil, nil, nil)
+	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "REQ-1",
@@ -93,7 +95,7 @@ func TestGemaraLog_AggregatesResult(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+			eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 			eval.AddTarget([]provider.AssessmentLog{
 				{RequirementID: "R1", Steps: tt.steps},
 			})
@@ -103,7 +105,7 @@ func TestGemaraLog_AggregatesResult(t *testing.T) {
 }
 
 func TestGemaraLog_AllSkippedControlsYieldNotApplicable(t *testing.T) {
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultSkipped, Message: "n/a"}}},
 		{RequirementID: "R2", Steps: []provider.Step{{Result: provider.ResultSkipped, Message: "n/a"}}},
@@ -118,7 +120,7 @@ func TestGemaraLog_AllSkippedControlsYieldNotApplicable(t *testing.T) {
 }
 
 func TestGemaraLog_NoAssessmentsYieldsNotApplicable(t *testing.T) {
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget(nil)
 	log := eval.GemaraLog()
 	assert.Equal(t, gemara.NotApplicable, log.Result)
@@ -126,7 +128,7 @@ func TestGemaraLog_NoAssessmentsYieldsNotApplicable(t *testing.T) {
 }
 
 func TestGemaraLog_PopulatesTarget(t *testing.T) {
-	eval := output.NewEvaluator("policy-id", "my-target", nil, nil, nil, nil)
+	eval := output.NewEvaluator("policy-id", "my-target", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -138,7 +140,7 @@ func TestGemaraLog_PopulatesTarget(t *testing.T) {
 }
 
 func TestGemaraLog_AssessmentMessageUsesStepViolation(t *testing.T) {
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "REQ-1",
@@ -156,7 +158,7 @@ func TestGemaraLog_AssessmentMessageUsesStepViolation(t *testing.T) {
 }
 
 func TestGemaraLog_PassingAssessmentKeepsProviderMessage(t *testing.T) {
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "REQ-1",
@@ -174,7 +176,7 @@ func TestGemaraLog_PassingAssessmentKeepsProviderMessage(t *testing.T) {
 }
 
 func TestGemaraLog_NotRunAssessmentKeepsProviderMessage(t *testing.T) {
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{
 		RequirementID: "REQ-1",
 		Message:       "Provider did not run the check",
@@ -188,7 +190,7 @@ func TestGemaraLog_NotRunAssessmentKeepsProviderMessage(t *testing.T) {
 
 func TestGemaraLog_PlanFieldPopulated(t *testing.T) {
 	reqToPlan := map[string]string{"req-1": "plan-1"}
-	eval := output.NewEvaluator("pol", "tgt", nil, reqToPlan, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, reqToPlan, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "req-1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -204,7 +206,7 @@ func TestGemaraLog_PlanFieldPopulated(t *testing.T) {
 
 func TestGemaraLog_PreservesReturnedPlanIdentity(t *testing.T) {
 	for _, fallback := range []map[string]string{nil, {"req-1": "other-plan"}} {
-		eval := output.NewEvaluator("pol", "tgt", nil, fallback, nil, nil)
+		eval := output.NewEvaluator("pol", "tgt", "", nil, fallback, nil, nil)
 		eval.AddTarget([]provider.AssessmentLog{
 			{PlanID: "plan-a", RequirementID: "req-1"},
 			{PlanID: "plan-b", RequirementID: "req-1"},
@@ -222,7 +224,7 @@ func TestGemaraLog_PreservesReturnedPlanIdentity(t *testing.T) {
 }
 
 func TestGemaraLog_PlanFieldOmittedWhenNoMapping(t *testing.T) {
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "req-1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -235,7 +237,7 @@ func TestGemaraLog_PlanFieldOmittedWhenNoMapping(t *testing.T) {
 
 func TestGemaraLog_PlanFieldOmittedForUnmappedRequirement(t *testing.T) {
 	reqToPlan := map[string]string{"other-req": "plan-99"}
-	eval := output.NewEvaluator("pol", "tgt", nil, reqToPlan, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, reqToPlan, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "req-1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -248,7 +250,7 @@ func TestGemaraLog_PlanFieldOmittedForUnmappedRequirement(t *testing.T) {
 
 func TestEvaluator_Write(t *testing.T) {
 	outDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", nil, nil, nil, nil)
+	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -275,7 +277,7 @@ func TestEvaluator_Write_StepIdentityWithComplypackRef(t *testing.T) {
 	outDir := t.TempDir()
 	reqToPlan := map[string]string{"req-1": "plan-1"}
 	reqToComplypackRef := map[string]string{"req-1": "registry.example.com/complypacks/opa@sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"}
-	eval := output.NewEvaluator("pol", "tgt", nil, reqToPlan, reqToComplypackRef, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, reqToPlan, reqToComplypackRef, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "req-1",
@@ -299,7 +301,7 @@ func TestEvaluator_Write_StepIdentityWithComplypackRef(t *testing.T) {
 
 func TestEvaluator_Write_StepIdentityWithoutComplypack(t *testing.T) {
 	outDir := t.TempDir()
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "req-1",
@@ -320,7 +322,7 @@ func TestEvaluator_Write_StepIdentityWithoutComplypack(t *testing.T) {
 }
 
 func TestGemaraLog_EvidencePopulated(t *testing.T) {
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "req-1",
@@ -366,7 +368,7 @@ func TestGemaraLog_EvidencePopulated(t *testing.T) {
 }
 
 func TestGemaraLog_EvidenceSourceNilPreservesZeroValue(t *testing.T) {
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "req-1",
@@ -396,7 +398,7 @@ func TestGemaraLog_EvidenceSourceNilPreservesZeroValue(t *testing.T) {
 }
 
 func TestGemaraLog_EvidenceEmptyWhenNotProvided(t *testing.T) {
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "req-1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -411,7 +413,7 @@ func TestGemaraLog_EvidenceEmptyWhenNotProvided(t *testing.T) {
 func TestEvaluator_Write_EvidenceSerialized(t *testing.T) {
 	t.Run("with source", func(t *testing.T) {
 		outDir := t.TempDir()
-		eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+		eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 		eval.AddTarget([]provider.AssessmentLog{
 			{
 				RequirementID: "req-1",
@@ -451,7 +453,7 @@ func TestEvaluator_Write_EvidenceSerialized(t *testing.T) {
 
 	t.Run("without source omits source key in YAML", func(t *testing.T) {
 		outDir := t.TempDir()
-		eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+		eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 		eval.AddTarget([]provider.AssessmentLog{
 			{
 				RequirementID: "req-1",
@@ -482,7 +484,7 @@ func TestEvaluator_Write_EvidenceSerialized(t *testing.T) {
 
 func TestEvaluator_Write_JSON_EvidenceSource(t *testing.T) {
 	outDir := t.TempDir()
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "req-1",
@@ -529,7 +531,7 @@ func TestEvaluator_Write_JSON_EvidenceSource(t *testing.T) {
 // not. This test pins the behavior so any upstream change is caught.
 func TestEvaluator_Write_JSON_EvidenceSourceNilEmitsEmptyObject(t *testing.T) {
 	outDir := t.TempDir()
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "req-1",
@@ -573,7 +575,7 @@ func TestEvaluator_Write_JSON_EvidenceSourceNilEmitsEmptyObject(t *testing.T) {
 }
 
 func TestGemaraLog_EvidenceBinaryPayloadBase64(t *testing.T) {
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "req-1",
@@ -599,7 +601,7 @@ func TestGemaraLog_EvidenceBinaryPayloadBase64(t *testing.T) {
 
 func TestEvaluator_Write_StepIdentityEmptyName(t *testing.T) {
 	outDir := t.TempDir()
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "req-1",
@@ -622,7 +624,7 @@ func TestEvaluator_Write_StepIdentityEmptyName(t *testing.T) {
 
 func TestEvaluator_Write_JSON(t *testing.T) {
 	outDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", nil, nil, nil, nil)
+	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -660,7 +662,7 @@ func TestEvaluator_Write_JSON(t *testing.T) {
 func TestEvaluator_Write_JSON_FieldNames(t *testing.T) {
 	outDir := t.TempDir()
 	reqToPlan := map[string]string{"req-1": "plan-1"}
-	eval := output.NewEvaluator("pol", "tgt", nil, reqToPlan, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, reqToPlan, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "req-1",
@@ -700,7 +702,7 @@ func TestGemaraLog_MappingReferencesPopulated(t *testing.T) {
 		{Id: "nist-800-53", Title: "NIST SP 800-53 Rev 5", Version: "5.0"},
 		{Id: "cis-k8s", Title: "CIS Kubernetes Benchmark", Version: "1.8"},
 	}
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, refs)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, refs)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -714,7 +716,7 @@ func TestGemaraLog_MappingReferencesPopulated(t *testing.T) {
 }
 
 func TestGemaraLog_NilMappingReferencesOmitted(t *testing.T) {
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -733,7 +735,7 @@ func TestEvaluator_Write_MappingReferencesSerializedInYAML(t *testing.T) {
 			Url:     "https://csrc.nist.gov/publications/detail/sp/800-53/rev-5/final",
 		},
 	}
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, refs)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, refs)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -752,7 +754,7 @@ func TestEvaluator_Write_MappingReferencesSerializedInYAML(t *testing.T) {
 
 func TestEvaluator_Write_NilMappingReferencesOmittedFromYAML(t *testing.T) {
 	outDir := t.TempDir()
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, nil)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -770,7 +772,7 @@ func TestEvaluator_Write_MappingReferencesSerializedInJSON(t *testing.T) {
 	refs := []gemara.MappingReference{
 		{Id: "nist-800-53", Title: "NIST SP 800-53 Rev 5", Version: "5.0"},
 	}
-	eval := output.NewEvaluator("pol", "tgt", nil, nil, nil, refs)
+	eval := output.NewEvaluator("pol", "tgt", "", nil, nil, nil, refs)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -797,7 +799,7 @@ func TestEvaluator_Write_MappingReferencesSerializedInJSON(t *testing.T) {
 
 func TestEvaluator_Write_YAML_Default(t *testing.T) {
 	outDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", nil, nil, nil, nil)
+	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
 	})
@@ -814,4 +816,201 @@ func TestEvaluator_Write_YAML_Default(t *testing.T) {
 	assert.Contains(t, content, "result: Passed")
 	assert.Contains(t, content, "type: EvaluationLog")
 	assert.NotContains(t, content, `"result":`, "YAML output should not contain JSON-style fields")
+}
+
+func TestEvaluator_TargetNameDistinct(t *testing.T) {
+	eval := output.NewEvaluator("policy", "soar-123", "APP-001", nil, nil, nil, nil)
+
+	assert.Equal(t, "soar-123", eval.TargetID())
+	assert.Equal(t, "APP-001", eval.TargetName())
+
+	log := eval.GemaraLog()
+	assert.Equal(t, "soar-123", log.Target.Id)
+	assert.Equal(t, "APP-001", log.Target.Name)
+}
+
+func TestEvaluator_TargetNameDefaultsToID(t *testing.T) {
+	for _, name := range []string{"", "   "} {
+		eval := output.NewEvaluator("policy", "host-1", name, nil, nil, nil, nil)
+
+		assert.Equal(t, "host-1", eval.TargetName())
+		log := eval.GemaraLog()
+		assert.Equal(t, "host-1", log.Target.Id)
+		assert.Equal(t, "host-1", log.Target.Name)
+	}
+}
+
+func TestEvaluator_Write_DistinctTargetNameYAMLAndJSON(t *testing.T) {
+	eval := output.NewEvaluator("policy", "soar-123", "APP-001", nil, nil, nil, nil)
+	eval.AddTarget([]provider.AssessmentLog{
+		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
+	})
+
+	yamlDir := t.TempDir()
+	yamlPath, err := eval.Write(yamlDir, "yaml")
+	require.NoError(t, err)
+	yamlData, err := os.ReadFile(yamlPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(yamlData), "id: soar-123")
+	assert.Contains(t, string(yamlData), "name: APP-001")
+	assert.Contains(t, filepath.Base(yamlPath), "soar-123")
+	assert.NotContains(t, filepath.Base(yamlPath), "APP-001")
+
+	jsonDir := t.TempDir()
+	jsonPath, err := eval.Write(jsonDir, "json")
+	require.NoError(t, err)
+	jsonData, err := os.ReadFile(jsonPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(jsonData), `"id": "soar-123"`)
+	assert.Contains(t, string(jsonData), `"name": "APP-001"`)
+	assert.NotContains(t, string(jsonData), `"name": "soar-123"`)
+	assert.Contains(t, filepath.Base(jsonPath), "soar-123")
+	assert.NotContains(t, filepath.Base(jsonPath), "APP-001")
+}
+
+func TestEvaluator_TargetNamePreservesPaddedIDFallback(t *testing.T) {
+	eval := output.NewEvaluator("policy", " host-1 ", "", nil, nil, nil, nil)
+
+	assert.Equal(t, " host-1 ", eval.TargetID())
+	assert.Equal(t, " host-1 ", eval.TargetName())
+
+	log := eval.GemaraLog()
+	assert.Equal(t, " host-1 ", log.Target.Id)
+	assert.Equal(t, log.Target.Id, log.Target.Name)
+}
+
+func TestEvaluator_TargetNameResolvesRawName(t *testing.T) {
+	eval := output.NewEvaluator("policy", " host-1 ", "  APP-001  ", nil, nil, nil, nil)
+
+	assert.Equal(t, " host-1 ", eval.TargetID())
+	assert.Equal(t, "APP-001", eval.TargetName())
+
+	log := eval.GemaraLog()
+	assert.Equal(t, " host-1 ", log.Target.Id)
+	assert.Equal(t, "APP-001", log.Target.Name)
+
+	// An explicit name equal to a padded ID is still a name: it is trimmed,
+	// not treated as the verbatim fallback.
+	equal := output.NewEvaluator("policy", " host-1 ", " host-1 ", nil, nil, nil, nil)
+	assert.Equal(t, "host-1", equal.TargetName())
+}
+
+func TestEvaluator_Write_PaddedIDFallbackYAMLAndJSON(t *testing.T) {
+	eval := output.NewEvaluator("policy", " host-1 ", "", nil, nil, nil, nil)
+	eval.AddTarget([]provider.AssessmentLog{
+		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
+	})
+
+	yamlDir := t.TempDir()
+	yamlPath, err := eval.Write(yamlDir, "yaml")
+	require.NoError(t, err)
+	yamlData, err := os.ReadFile(yamlPath)
+	require.NoError(t, err)
+	var yamlDoc struct {
+		Target struct {
+			Id   string `yaml:"id"`
+			Name string `yaml:"name"`
+		} `yaml:"target"`
+	}
+	require.NoError(t, yaml.Unmarshal(yamlData, &yamlDoc))
+	assert.Equal(t, " host-1 ", yamlDoc.Target.Id)
+	assert.Equal(t, " host-1 ", yamlDoc.Target.Name)
+
+	jsonDir := t.TempDir()
+	jsonPath, err := eval.Write(jsonDir, "json")
+	require.NoError(t, err)
+	jsonData, err := os.ReadFile(jsonPath)
+	require.NoError(t, err)
+	var jsonDoc struct {
+		Target struct {
+			Id   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"target"`
+	}
+	require.NoError(t, json.Unmarshal(jsonData, &jsonDoc))
+	assert.Equal(t, " host-1 ", jsonDoc.Target.Id)
+	assert.Equal(t, " host-1 ", jsonDoc.Target.Name)
+}
+
+func TestEvaluator_Write_JSON_DefaultsToID(t *testing.T) {
+	eval := output.NewEvaluator("policy", "target-1", "", nil, nil, nil, nil)
+	eval.AddTarget([]provider.AssessmentLog{
+		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
+	})
+
+	dir := t.TempDir()
+	jsonPath, err := eval.Write(dir, "json")
+	require.NoError(t, err)
+	data, err := os.ReadFile(jsonPath)
+	require.NoError(t, err)
+
+	var parsed map[string]interface{}
+	require.NoError(t, json.Unmarshal(data, &parsed))
+	target, ok := parsed["target"].(map[string]interface{})
+	require.True(t, ok, "target should be a map")
+	assert.Equal(t, "target-1", target["id"])
+	assert.Equal(t, "target-1", target["name"])
+}
+
+func TestEvaluator_Write_TwoTargetsSameNameDistinctIDs(t *testing.T) {
+	newEval := func(id string) *output.Evaluator {
+		e := output.NewEvaluator("policy", id, "APP-001", nil, nil, nil, nil)
+		e.AddTarget([]provider.AssessmentLog{
+			{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
+		})
+		return e
+	}
+
+	dir := t.TempDir()
+	pathA, err := newEval("soar-1").Write(dir, "yaml")
+	require.NoError(t, err)
+	pathB, err := newEval("soar-2").Write(dir, "yaml")
+	require.NoError(t, err)
+
+	assert.NotEqual(t, filepath.Base(pathA), filepath.Base(pathB))
+	assert.Contains(t, filepath.Base(pathA), "soar-1")
+	assert.Contains(t, filepath.Base(pathB), "soar-2")
+	assert.NotContains(t, filepath.Base(pathA), "APP-001")
+	assert.NotContains(t, filepath.Base(pathB), "APP-001")
+}
+
+func TestToOSCAL_TargetFieldsDerivedFromID(t *testing.T) {
+	eval := output.NewEvaluator("policy", "soar-123", "APP-001", nil, nil, nil, nil)
+	eval.AddTarget([]provider.AssessmentLog{
+		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
+	})
+
+	outDir := t.TempDir()
+	outPath, err := output.ToOSCAL(eval.GemaraLog(), outDir)
+	require.NoError(t, err)
+	data, err := os.ReadFile(outPath)
+	require.NoError(t, err)
+
+	var doc map[string]interface{}
+	require.NoError(t, json.Unmarshal(data, &doc))
+	results, ok := doc["assessment-results"].(map[string]interface{})
+	require.True(t, ok, "assessment-results should be present")
+	resultsList, ok := results["results"].([]interface{})
+	require.True(t, ok && len(resultsList) > 0, "results should be present")
+	result, ok := resultsList[0].(map[string]interface{})
+	require.True(t, ok, "result should be a map")
+	localDefs, ok := result["local-definitions"].(map[string]interface{})
+	require.True(t, ok, "local-definitions should be present")
+	items, ok := localDefs["inventory-items"].([]interface{})
+	require.True(t, ok && len(items) > 0, "inventory-items should be present")
+
+	item, ok := items[0].(map[string]interface{})
+	require.True(t, ok, "inventory item should be a map")
+	assert.Equal(t, "soar-123", item["description"])
+	assert.NotEqual(t, "APP-001", item["description"])
+
+	props, _ := item["props"].([]interface{})
+	var nameValue interface{}
+	for _, p := range props {
+		prop, ok := p.(map[string]interface{})
+		if ok && prop["name"] == "name" {
+			nameValue = prop["value"]
+		}
+	}
+	assert.Equal(t, "soar-123", nameValue)
 }

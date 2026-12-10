@@ -48,7 +48,7 @@ func TestMain_CleanupDiagnosticsHaveOneOwner(t *testing.T) {
 	}
 	require.NoError(t, supportErr)
 	dir := filepath.Join(workspace, ".complytime", "scan")
-	eval := output.NewEvaluator("failed", "target", nil, nil, nil, nil)
+	eval := output.NewEvaluator("failed", "target", "", nil, nil, nil, nil)
 	log, err := eval.Write(dir, "json")
 	require.NoError(t, err)
 	markdown := output.NewMarkdown("failed", eval.GemaraLog())
@@ -63,8 +63,9 @@ func TestMain_CleanupDiagnosticsHaveOneOwner(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(workspace, orphan), 0o700))
 	coordinate := filepath.Join(unit, "proof.json")
 	require.NoError(t, os.WriteFile(filepath.Join(workspace, coordinate), []byte("evidence"), 0o600))
-	success := output.NewEvaluator("successful", "target", nil, nil, nil,
+	success := output.NewEvaluator("successful", "target", "", nil, nil, nil,
 		[]gemara.MappingReference{{Id: "retained", Title: "Retained evidence", Version: "1"}})
+
 	success.AddTarget([]provider.AssessmentLog{{RequirementID: "requirement",
 		Steps: []provider.Step{{Name: "check", Result: provider.ResultPassed}},
 		Evidence: []provider.Evidence{{ID: "proof", Source: &provider.EvidenceSource{

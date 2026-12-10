@@ -40,6 +40,10 @@ func ToOSCAL(log *gemara.EvaluationLog, outDir string) (string, error) {
 	policyID := log.Metadata.Id
 	evaluationLog := *log
 	evaluationLog.Metadata.Version = oscalReportVersion
+	// The EvaluationLog may carry a distinct display name, but OSCAL target
+	// fields remain derived from the ID (spec FR-004). gemaraconv otherwise
+	// uses Target.Name for the inventory description and name property.
+	evaluationLog.Target.Name = evaluationLog.Target.Id
 
 	assessmentResults, err := gemaraconv.EvaluationLogToOSCALAssessmentResults(
 		evaluationLog,

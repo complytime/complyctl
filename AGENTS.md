@@ -373,6 +373,15 @@ packages organized by domain responsibility.
 <!-- MANUAL ADDITIONS END -->
 
 ## Recent Changes
+- target-name-evallog: `complyctl scan` accepts optional `targets[].name`
+  in workspace config and writes it to `target.name` in YAML and JSON
+  EvaluationLogs. `TargetConfig` gains `Name` and `EffectiveName()`;
+  names are trimmed and omitted/empty/whitespace names fall back to `id`.
+  `NewEvaluator` gains a `targetName` parameter and `TargetName()` accessor.
+  The `id` remains the sole routing, aggregation, provider, and filename
+  key; duplicate names are allowed. Provider proto and `pkg/provider.Target`
+  remain unchanged. The man page was hand-synced; regenerate with
+  `make man` when pandoc is available. Fixes #1010.
 - missing-bound-report-inventory-refusal: a publication manifest binding
   a missing report now refuses inventory globally (`CodeDiscovery`) for
   both `clean` preview and execution before grouping or mutation, so an

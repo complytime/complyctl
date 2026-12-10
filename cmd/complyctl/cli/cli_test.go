@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -235,6 +236,18 @@ func TestResolveTarget_Found(t *testing.T) {
 	target, err := resolveTarget(cfg, "prod")
 	require.NoError(t, err)
 	assert.Equal(t, "prod", target.ID)
+}
+
+func TestResolveTarget_SelectsByIDNotName(t *testing.T) {
+	cfg := &complytime.WorkspaceConfig{
+		Targets: []complytime.TargetConfig{
+			{ID: "soar-1", Name: "APP-001", Policies: []string{"nist"}},
+			{ID: "APP-001", Policies: []string{"nist"}},
+		},
+	}
+	target, err := resolveTarget(cfg, "APP-001")
+	require.NoError(t, err)
+	assert.Equal(t, "APP-001", target.ID)
 }
 
 func TestResolveTarget_NotFound(t *testing.T) {
@@ -1313,7 +1326,7 @@ func TestProcessScanOutput_WithErrors_ReturnsError(t *testing.T) {
 
 func TestWriteFormatReports_AllSucceed_NoWarnings(t *testing.T) {
 	tmpDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", nil, nil, nil, nil)
+	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{
 		RequirementID: "req-1",
 		Steps:         []provider.Step{{Name: "check", Result: provider.ResultPassed}},
@@ -1340,7 +1353,7 @@ func TestWriteFormatReports_AllSucceed_NoWarnings(t *testing.T) {
 
 func TestWriteFormatReports_FailuresContinuePastFirstError(t *testing.T) {
 	tmpDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", nil, nil, nil, nil)
+	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{
 		RequirementID: "req-1",
 		Steps:         []provider.Step{{Name: "check", Result: provider.ResultPassed}},
@@ -1378,7 +1391,7 @@ func TestWriteFormatReports_FailuresContinuePastFirstError(t *testing.T) {
 
 func TestWriteFormatReports_MixedSuccess_OneFailsOtherSucceeds(t *testing.T) {
 	tmpDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", nil, nil, nil, nil)
+	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{
 		RequirementID: "req-1",
 		Steps:         []provider.Step{{Name: "check", Result: provider.ResultPassed}},
@@ -1422,7 +1435,7 @@ func TestWriteFormatReports_MixedSuccess_OneFailsOtherSucceeds(t *testing.T) {
 
 func TestWriteFormatReports_AllFail_AllWarningsEmitted(t *testing.T) {
 	tmpDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", nil, nil, nil, nil)
+	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{
 		RequirementID: "req-1",
 		Steps:         []provider.Step{{Name: "check", Result: provider.ResultPassed}},
@@ -1458,7 +1471,7 @@ func TestWriteFormatReports_AllFail_AllWarningsEmitted(t *testing.T) {
 
 func TestWriteFormatReports_UnsupportedFormatWarning(t *testing.T) {
 	tmpDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", nil, nil, nil, nil)
+	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{
 		RequirementID: "req-1",
 		Steps:         []provider.Step{{Name: "check", Result: provider.ResultPassed}},
@@ -1483,7 +1496,7 @@ func TestWriteFormatReports_UnsupportedFormatWarning(t *testing.T) {
 
 func TestWriteFormatReports_EmptyFormats_NoOp(t *testing.T) {
 	tmpDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", nil, nil, nil, nil)
+	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 
 	oldStderr := os.Stderr
 	t.Cleanup(func() { os.Stderr = oldStderr })
@@ -1543,6 +1556,122 @@ func TestBuildEvaluators_PerTargetIsolation(t *testing.T) {
 	require.Len(t, refsB, 2)
 	assert.Equal(t, "pol-1", refsB[0].Id)
 	assert.Equal(t, "prov-b", refsB[1].Id)
+}
+
+func TestBuildEvaluators_PropagatesTargetName(t *testing.T) {
+	mappings := &resolvedMappings{
+		reqToControl:       map[string]string{},
+		reqToPlan:          map[string]string{},
+		reqToComplypackRef: map[string]string{},
+	}
+	policyTargets := []complytime.TargetConfig{
+		{ID: "soar-123", Name: "APP-001"},
+		{ID: "host-1"},
+	}
+
+	evaluators, collisions, discarded := buildEvaluators(
+		"test-repo", mappings, nil, nil, policyTargets, nil, nil,
+	)
+
+	require.Len(t, evaluators, 2)
+	require.Empty(t, collisions)
+	require.Empty(t, discarded)
+
+	assert.Equal(t, "soar-123", evaluators[0].TargetID())
+	assert.Equal(t, "APP-001", evaluators[0].TargetName())
+	logA := evaluators[0].GemaraLog()
+	assert.Equal(t, "soar-123", logA.Target.Id)
+	assert.Equal(t, "APP-001", logA.Target.Name)
+
+	assert.Equal(t, "host-1", evaluators[1].TargetID())
+	assert.Equal(t, "host-1", evaluators[1].TargetName())
+	logB := evaluators[1].GemaraLog()
+	assert.Equal(t, "host-1", logB.Target.Id)
+	assert.Equal(t, "host-1", logB.Target.Name)
+}
+
+func TestBuildEvaluators_PreservesPaddedIDFallbackVerbatim(t *testing.T) {
+	mappings := &resolvedMappings{
+		reqToControl:       map[string]string{},
+		reqToPlan:          map[string]string{},
+		reqToComplypackRef: map[string]string{},
+	}
+	policyTargets := []complytime.TargetConfig{
+		{ID: " host-1 "},
+		{ID: " host-2 ", Name: ""},
+		{ID: " host-3 ", Name: "   "},
+		{ID: " host-4 ", Name: "\t\n "},
+	}
+
+	evaluators, collisions, discarded := buildEvaluators(
+		"test-repo", mappings, nil, nil, policyTargets, nil, nil,
+	)
+
+	require.Len(t, evaluators, 4)
+	require.Empty(t, collisions)
+	require.Empty(t, discarded)
+
+	wantIDs := []string{" host-1 ", " host-2 ", " host-3 ", " host-4 "}
+	for i, want := range wantIDs {
+		assert.Equal(t, want, evaluators[i].TargetID())
+		assert.Equal(t, want, evaluators[i].TargetName())
+		log := evaluators[i].GemaraLog()
+		assert.Equal(t, want, log.Target.Id)
+		assert.Equal(t, want, log.Target.Name)
+	}
+}
+
+func TestBuildEvaluators_TrimsExplicitTargetName(t *testing.T) {
+	mappings := &resolvedMappings{
+		reqToControl:       map[string]string{},
+		reqToPlan:          map[string]string{},
+		reqToComplypackRef: map[string]string{},
+	}
+	policyTargets := []complytime.TargetConfig{
+		{ID: " host-1 ", Name: "  APP-001  "},
+		{ID: " host-2 ", Name: " host-2 "},
+	}
+
+	evaluators, _, _ := buildEvaluators(
+		"test-repo", mappings, nil, nil, policyTargets, nil, nil,
+	)
+
+	require.Len(t, evaluators, 2)
+
+	assert.Equal(t, " host-1 ", evaluators[0].TargetID())
+	assert.Equal(t, "APP-001", evaluators[0].TargetName())
+	assert.Equal(t, "APP-001", evaluators[0].GemaraLog().Target.Name)
+
+	assert.Equal(t, " host-2 ", evaluators[1].TargetID())
+	assert.Equal(t, "host-2", evaluators[1].TargetName())
+	assert.Equal(t, "host-2", evaluators[1].GemaraLog().Target.Name)
+}
+
+func TestProviderTarget_HasNoNameField(t *testing.T) {
+	typ := reflect.TypeOf(provider.Target{})
+	fields := make([]string, 0, typ.NumField())
+	for i := 0; i < typ.NumField(); i++ {
+		fields = append(fields, typ.Field(i).Name)
+	}
+	assert.Equal(t, []string{"TargetID", "Variables"}, fields)
+}
+
+func TestBuildEvaluators_DuplicateNamesRemainDistinct(t *testing.T) {
+	mappings := &resolvedMappings{
+		reqToControl:       map[string]string{},
+		reqToPlan:          map[string]string{},
+		reqToComplypackRef: map[string]string{},
+	}
+	policyTargets := []complytime.TargetConfig{
+		{ID: "soar-1", Name: "APP-001", Policies: []string{"nist"}},
+		{ID: "soar-2", Name: "APP-001", Policies: []string{"nist"}},
+	}
+	evaluators, _, _ := buildEvaluators("test-repo", mappings, nil, nil, policyTargets, nil, nil)
+	require.Len(t, evaluators, 2)
+	assert.Equal(t, "soar-1", evaluators[0].TargetID())
+	assert.Equal(t, "soar-2", evaluators[1].TargetID())
+	assert.Equal(t, "APP-001", evaluators[0].TargetName())
+	assert.Equal(t, "APP-001", evaluators[1].TargetName())
 }
 
 func TestBuildEvaluators_CollisionDedup(t *testing.T) {
@@ -1734,7 +1863,7 @@ func TestResolveAssessmentIDs_RequirementMatchDoesNotInventPlan(t *testing.T) {
 			resolveAssessmentIDs(assessments, plans)
 			assert.Empty(t, assessments[0].PlanID)
 			assert.Equal(t, "shared", assessments[0].RequirementID)
-			evaluator := output.NewEvaluator("policy", "target", nil, reverseMap(plans), nil, nil)
+			evaluator := output.NewEvaluator("policy", "target", "", nil, reverseMap(plans), nil, nil)
 			evaluator.AddTarget(assessments)
 			log := evaluator.GemaraLog().Evaluations[0].AssessmentLogs[0]
 			if ambiguous {
@@ -2666,7 +2795,7 @@ func TestReverseMap_OmitsAmbiguousPlanFallbacks(t *testing.T) {
 		"plan-a": "shared", "plan-b": "shared", "plan-c": "shared", "unique": "req-2",
 	})
 	assert.Equal(t, map[string]string{"req-2": "unique"}, fallback)
-	eval := output.NewEvaluator("policy", "target", nil, fallback, nil, nil)
+	eval := output.NewEvaluator("policy", "target", "", nil, fallback, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{RequirementID: "shared"}})
 	logs := eval.GemaraLog().Evaluations[0].AssessmentLogs
 	require.Len(t, logs, 1)

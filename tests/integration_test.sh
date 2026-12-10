@@ -346,6 +346,114 @@ test_workspace_precedence() {
 test_workspace_precedence
 
 echo ""
+echo "=== scan target name ==="
+test_scan_target_name() {
+    local workspace_dir
+    workspace_dir=$(mktemp -d)
+    trap 'rm -rf "$workspace_dir"' RETURN
+
+    mkdir -p "${workspace_dir}/.complytime"
+    cat > "${workspace_dir}/.complytime/complytime.yaml" <<EOF
+policies:
+  - url: ${REGISTRY_URL}/${POLICY_ID}
+    id: ${POLICY_ID}
+targets:
+  - id: integration-target
+    name: APP-001
+    policies:
+      - ${POLICY_ID}
+EOF
+
+    local output exit_code
+    output=$("${BINARY}" scan --workspace "${workspace_dir}" --policy-id "${POLICY_ID}" 2>&1)
+    exit_code=$?
+    if [ $exit_code -ne 0 ]; then
+        fail "scan target name: exit code ${exit_code}"
+        echo "${output}" >&2
+        return
+    fi
+
+    local log_file
+    log_file=$(find "${workspace_dir}/.complytime/scan" -maxdepth 1 -name 'evaluation-log-*.yaml' -print -quit 2>/dev/null)
+    if [ -z "${log_file}" ]; then
+        fail "scan target name: evaluation log not found"
+        return
+    fi
+    if grep -q "id: integration-target" "${log_file}" && \
+       grep -q "name: APP-001" "${log_file}"; then
+        pass "scan target name: distinct name written to EvaluationLog"
+    else
+        fail "scan target name: expected id and distinct name in ${log_file}"
+        cat "${log_file}" >&2
+    fi
+
+    local json_output json_exit json_file
+    json_output=$("${BINARY}" scan --workspace "${workspace_dir}" --policy-id "${POLICY_ID}" --log-format json 2>&1)
+    json_exit=$?
+    if [ $json_exit -ne 0 ]; then
+        fail "scan target name: JSON scan exit code ${json_exit}"
+        echo "${json_output}" >&2
+        return
+    fi
+    json_file=$(find "${workspace_dir}/.complytime/scan" -maxdepth 1 -name 'evaluation-log-*.json' -print -quit 2>/dev/null)
+    if [ -z "${json_file}" ]; then
+        fail "scan target name: JSON evaluation log not found"
+        return
+    fi
+    if grep -q '"id": "integration-target"' "${json_file}" && \
+       grep -q '"name": "APP-001"' "${json_file}"; then
+        pass "scan target name: distinct name written to JSON EvaluationLog"
+    else
+        fail "scan target name: expected id and distinct name in JSON ${json_file}"
+        cat "${json_file}" >&2
+    fi
+}
+test_scan_target_name
+
+echo ""
+echo "=== scan target name fallback ==="
+test_scan_target_name_fallback() {
+    local workspace_dir
+    workspace_dir=$(mktemp -d)
+    trap 'rm -rf "$workspace_dir"' RETURN
+
+    mkdir -p "${workspace_dir}/.complytime"
+    cat > "${workspace_dir}/.complytime/complytime.yaml" <<EOF
+policies:
+  - url: ${REGISTRY_URL}/${POLICY_ID}
+    id: ${POLICY_ID}
+targets:
+  - id: integration-target
+    policies:
+      - ${POLICY_ID}
+EOF
+
+    local output exit_code
+    output=$("${BINARY}" scan --workspace "${workspace_dir}" --policy-id "${POLICY_ID}" 2>&1)
+    exit_code=$?
+    if [ $exit_code -ne 0 ]; then
+        fail "scan target name fallback: exit code ${exit_code}"
+        echo "${output}" >&2
+        return
+    fi
+
+    local log_file
+    log_file=$(find "${workspace_dir}/.complytime/scan" -maxdepth 1 -name 'evaluation-log-*.yaml' -print -quit 2>/dev/null)
+    if [ -z "${log_file}" ]; then
+        fail "scan target name fallback: evaluation log not found"
+        return
+    fi
+    if grep -q "id: integration-target" "${log_file}" && \
+       grep -q "name: integration-target" "${log_file}"; then
+        pass "scan target name fallback: name defaults to id"
+    else
+        fail "scan target name fallback: expected name == id in ${log_file}"
+        cat "${log_file}" >&2
+    fi
+}
+test_scan_target_name_fallback
+
+echo ""
 echo "=== legacy config warning ==="
 test_legacy_config_warning() {
     local workspace_dir

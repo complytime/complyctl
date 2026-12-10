@@ -616,10 +616,11 @@ func buildEvaluators(
 		allDiscarded = append(allDiscarded, discarded...)
 
 		eval := output.NewEvaluator(
-			repository, target.ID,
+			repository, target.ID, target.Name,
 			mappings.reqToControl, mappings.reqToPlan,
 			mappings.reqToComplypackRef, mergedRefs,
 		)
+
 		var targetAssessments []provider.AssessmentLog
 		for j, a := range allAssessments {
 			if assessmentTargets[j] == target.ID {

@@ -198,7 +198,7 @@ func newPublicationBarrier() *publicationBarrier {
 // Workers return errors through channels; only the test goroutine makes assertions.
 func concurrentReportPublication(ctx context.Context, workspace, name string, barrier *publicationBarrier) error {
 	return withProviderOperation(workspace, workspacecoord.OperationScan, func(op *providerOperation) error {
-		eval := output.NewEvaluator(name, name, nil, nil, nil, nil)
+		eval := output.NewEvaluator(name, name, "", nil, nil, nil, nil)
 		dir := filepath.Join(workspace, ".complytime", "scan")
 		logPath, err := eval.Write(dir, complytime.EvalLogFormatJSON)
 		if err != nil {
@@ -322,7 +322,7 @@ func TestScanPublication_SecondaryWarningAndMetadataFailurePolicies(t *testing.T
 			err := withProviderOperation(workspace, workspacecoord.OperationScan, func(op *providerOperation) error {
 				// A successful evaluated scan plus unsupported secondary format
 				// preserves its warning-only exit, while the successful log binds.
-				eval := output.NewEvaluator("policy", "target", nil, nil, nil, nil)
+				eval := output.NewEvaluator("policy", "target", "", nil, nil, nil, nil)
 				eval.AddTarget([]provider.AssessmentLog{{RequirementID: "requirement",
 					Steps: []provider.Step{{Name: "check", Result: provider.ResultPassed}}}})
 				if metadataFailure {

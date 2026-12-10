@@ -9,7 +9,7 @@ for tool in cue jq; do
     command -v "${tool}" >/dev/null || { echo "Missing prerequisite: ${tool}" >&2; exit 1; }
 done
 mkdir -p "${FIXTURES}/json" "${FIXTURES}/mixed" "${FIXTURES}/invalid-json" \
-    "${FIXTURES}/invalid-yaml" "${FIXTURES}/empty"
+    "${FIXTURES}/invalid-yaml" "${FIXTURES}/empty" "${FIXTURES}/distinct-name"
 cat > "${FIXTURES}/valid.yaml" <<'YAML'
 metadata:
   id: policies/test-branch-protection
@@ -47,6 +47,16 @@ YAML
 cue export "${FIXTURES}/valid.yaml" > "${FIXTURES}/json/evaluation-log-ampel.json"
 cp "${FIXTURES}/valid.yaml" "${FIXTURES}/mixed/evaluation-log-opa.yaml"
 cp "${FIXTURES}/json/evaluation-log-ampel.json" "${FIXTURES}/mixed/"
+sed 's/name: complyctl-repo/name: APP-001/' "${FIXTURES}/valid.yaml" \
+    > "${FIXTURES}/distinct-name/evaluation-log-distinct.yaml"
+grep -q 'name: APP-001' "${FIXTURES}/distinct-name/evaluation-log-distinct.yaml" || {
+    echo "FAIL: distinct-name fixture is missing APP-001" >&2
+    exit 1
+}
+grep -q 'id: complyctl-repo' "${FIXTURES}/distinct-name/evaluation-log-distinct.yaml" || {
+    echo "FAIL: distinct-name fixture lost the target id" >&2
+    exit 1
+}
 jq '.result = "InvalidResult"' "${FIXTURES}/json/evaluation-log-ampel.json" \
     > "${FIXTURES}/invalid-json/evaluation-log-invalid.json"
 sed 's/result: Passed/result: InvalidResult/g' "${FIXTURES}/valid.yaml" \
@@ -64,6 +74,7 @@ check_validation() {
 }
 check_validation 'JSON-only actual CUE validation' "${FIXTURES}/json" 0 'Total:  1'
 check_validation 'mixed JSON/YAML actual CUE validation' "${FIXTURES}/mixed" 0 'Total:  2'
+check_validation 'CUE accepts distinct target name' "${FIXTURES}/distinct-name" 0 'Total:  1'
 check_validation 'CUE rejects invalid JSON log' "${FIXTURES}/invalid-json" 1 'schema constraint violated'
 check_validation 'CUE rejects invalid YAML log' "${FIXTURES}/invalid-yaml" 1 'schema constraint violated'
 check_validation 'absent logs remain a configuration failure' "${FIXTURES}/empty" 2 'No evaluation-log-'
