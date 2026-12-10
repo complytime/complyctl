@@ -518,6 +518,7 @@ effective ID and provides provider-specific variables.
 ```
 targets:
   - id: my-repo
+    name: my-repo-cmdb-id
     policies:
       - nist
     variables:
@@ -527,6 +528,11 @@ targets:
 
 **id** (required)
 : Scan target identifier. Must be unique across all targets.
+
+**name** (optional)
+: Human-readable display name written to the EvaluationLog
+  `target.name`. Defaults to **id** when omitted. Need not be unique;
+  **id** remains the routing and filename key.
 
 **policies** (required)
 : List of effective policy IDs to evaluate against this target.

@@ -272,6 +272,7 @@ verification:
   identity: https://github.com/myorg/myrepo/.github/workflows/release.yml@refs/tags/*
 targets:
   - id: production-cluster
+    name: prod-cmdb-001
     policies:
       - nist
     variables:
@@ -293,6 +294,7 @@ targets:
 | `verification.key` | Path to PEM public key for keyed verification (mutually exclusive with `issuer`) |
 | `verification.trusted_root` | Path to `trusted_root.json` for private Sigstore instances (requires `issuer` and `identity`; mutually exclusive with `key`) |
 | `targets[].id` | Scan target identifier (must be unique) |
+| `targets[].name` | Optional display name written to the EvaluationLog `target.name` (defaults to `id`; need not be unique) |
 | `targets[].policies` | List of effective policy IDs to evaluate against this target |
 | `targets[].variables` | Provider-specific key-value pairs; supports `${VAR}` env substitution |
 

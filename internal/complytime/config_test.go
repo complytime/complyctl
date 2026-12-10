@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/goccy/go-yaml"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -381,6 +382,93 @@ func TestValidate_TargetNoPolicies(t *testing.T) {
 	err := complytime.Validate(cfg)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "at least one required")
+}
+
+func TestTargetConfig_EffectiveName(t *testing.T) {
+	tests := []struct {
+		name string
+		tc   complytime.TargetConfig
+		want string
+	}{
+		{
+			name: "explicit name",
+			tc:   complytime.TargetConfig{ID: "soar-123", Name: "APP-001"},
+			want: "APP-001",
+		},
+		{
+			name: "explicit name trimmed",
+			tc:   complytime.TargetConfig{ID: "soar-123", Name: "  APP-001  "},
+			want: "APP-001",
+		},
+		{
+			name: "omitted falls back to id",
+			tc:   complytime.TargetConfig{ID: "soar-123"},
+			want: "soar-123",
+		},
+		{
+			name: "empty falls back to id",
+			tc:   complytime.TargetConfig{ID: "soar-123", Name: ""},
+			want: "soar-123",
+		},
+		{
+			name: "whitespace falls back to id",
+			tc:   complytime.TargetConfig{ID: "soar-123", Name: "   "},
+			want: "soar-123",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.tc.EffectiveName())
+		})
+	}
+}
+
+func TestValidate_TargetNameOptional(t *testing.T) {
+	cfg := &complytime.WorkspaceConfig{
+		Policies: []complytime.PolicyEntry{
+			{URL: "registry.com/a:v1", ID: "nist"},
+		},
+		Targets: []complytime.TargetConfig{
+			{ID: "local", Policies: []string{"nist"}},
+			{ID: "host-1", Name: "APP-001", Policies: []string{"nist"}},
+		},
+	}
+	require.NoError(t, complytime.Validate(cfg))
+}
+
+func TestValidate_DuplicateTargetNamesAllowed(t *testing.T) {
+	cfg := &complytime.WorkspaceConfig{
+		Policies: []complytime.PolicyEntry{
+			{URL: "registry.com/a:v1", ID: "nist"},
+		},
+		Targets: []complytime.TargetConfig{
+			{ID: "soar-1", Name: "APP-001", Policies: []string{"nist"}},
+			{ID: "soar-2", Name: "APP-001", Policies: []string{"nist"}},
+		},
+	}
+	require.NoError(t, complytime.Validate(cfg))
+}
+
+func TestTargetConfig_EffectiveNameFromYAML(t *testing.T) {
+	docs := map[string]string{
+		"null":       "targets:\n  - id: host-1\n    name: null\n    policies: [nist]\n",
+		"omitted":    "targets:\n  - id: host-1\n    policies: [nist]\n",
+		"empty":      "targets:\n  - id: host-1\n    name: \"\"\n    policies: [nist]\n",
+		"whitespace": "targets:\n  - id: host-1\n    name: \"   \"\n    policies: [nist]\n",
+	}
+	for label, doc := range docs {
+		t.Run(label, func(t *testing.T) {
+			var cfg complytime.WorkspaceConfig
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &cfg))
+			require.Len(t, cfg.Targets, 1)
+			assert.Equal(t, "host-1", cfg.Targets[0].EffectiveName())
+		})
+	}
+}
+
+func TestTargetConfig_EffectiveNamePreservesPaddedID(t *testing.T) {
+	tc := complytime.TargetConfig{ID: " host-1 "}
+	assert.Equal(t, " host-1 ", tc.EffectiveName())
 }
 
 func TestPolicyIDs(t *testing.T) {

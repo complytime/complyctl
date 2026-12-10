@@ -373,6 +373,7 @@ packages organized by domain responsibility.
 <!-- MANUAL ADDITIONS END -->
 
 ## Recent Changes
+- target-name-evallog: `complyctl scan` accepts an optional `targets[].name` in workspace config and writes it to `target.name` in the EvaluationLog (YAML and JSON); `TargetConfig` gains `Name` + `EffectiveName()` (trims, falls back to `id` when omitted/empty/whitespace); `NewEvaluator` gains a `targetName` param and `TargetName()` accessor, `GemaraLog()` uses the effective name; 46 call sites updated; `id` remains the sole routing, aggregation, provider, and filename key; duplicate names allowed; provider proto/`pkg/provider.Target` unchanged; docs/man updated (`.1` hand-synced; regenerate via `make man` in CI); fixes #1010
 - missing-bound-report-inventory-refusal: a publication manifest binding
   a missing report now refuses inventory globally (`CodeDiscovery`) for
   both `clean` preview and execution before grouping or mutation, so an

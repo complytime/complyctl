@@ -112,6 +112,7 @@ variables:  # optional — workspace-scoped constants
 
 targets:
   - id: my-repo              # unique scan target identifier
+    name: my-repo-cmdb-id    # optional display name written to EvaluationLog
     policies:
       - nist                  # references the effective ID from policies above
     variables:                # provider-specific key-value pairs
@@ -125,6 +126,7 @@ targets:
 | `complypacks` | Optional OCI references to provider-specific content bundles (Rego policies, XCCDF profiles, mapping files). Fetched alongside policies during `complyctl get`. Each complypack is matched to a provider by its evaluator-id. |
 | `variables` | Workspace-scoped constants passed to all providers (e.g., custom policy directories). Not expanded for `${VAR}` — see note below. |
 | `targets` | Systems to evaluate. Each target selects one or more policies by effective ID and provides provider-specific variables. |
+| `targets[].name` | Optional display name written to the EvaluationLog `target.name`. Defaults to `id` when omitted; need not be unique. |
 | `verification` | Optional OCI signature verification. Supports keyless (Sigstore OIDC) and keyed (cosign public key) modes. See [Verification](#verification) below. |
 
 **Variable expansion**: Only `targets[].variables` supports `${VAR}` environment variable substitution. Use this for secrets and per-target credentials (e.g., `${GITHUB_TOKEN}`). If a referenced variable is not set in the environment, complyctl reports a configuration error. Top-level `variables` are workspace constants passed to providers as-is — `${...}` references there are **not** expanded.

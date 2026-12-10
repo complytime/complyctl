@@ -281,12 +281,13 @@ func TestToOSCAL_FailedControlKeepsFailureDescription(t *testing.T) {
 	outDir := t.TempDir()
 	eval := output.NewEvaluator(
 		"test-policy",
-		"web-server",
+		"web-server", "",
+
 		map[string]string{"req-1": "ctrl-1", "req-2": "ctrl-1"},
 		nil,
 		nil,
-		nil,
-	)
+		nil)
+
 	eval.AddTarget([]provider.AssessmentLog{
 		{
 			RequirementID: "req-1",
@@ -367,7 +368,7 @@ func TestToOSCAL_NilOrIncompleteLogReturnsErrorWithoutWritingReport(t *testing.T
 
 func TestToOSCAL_ZeroEvaluationsReturnsErrorWithoutWritingReport(t *testing.T) {
 	outDir := filepath.Join(t.TempDir(), "reports")
-	eval := output.NewEvaluator("review-policy", "review-target", nil, nil, nil, nil)
+	eval := output.NewEvaluator("review-policy", "review-target", "", nil, nil, nil, nil)
 	eval.AddTarget(nil)
 
 	path, err := output.ToOSCAL(eval.GemaraLog(), outDir)

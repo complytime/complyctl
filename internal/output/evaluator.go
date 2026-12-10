@@ -23,6 +23,7 @@ import (
 type Evaluator struct {
 	policyID           string
 	targetID           string
+	targetName         string
 	reqToControl       map[string]string
 	reqToPlan          map[string]string
 	reqToComplypackRef map[string]string
@@ -46,6 +47,8 @@ func defaultMap(m map[string]string) map[string]string {
 // NewEvaluator creates an Evaluator scoped to a single target.
 //
 // Parameters:
+//   - targetName: optional display name for the target, written to the
+//     EvaluationLog target block; when empty it falls back to targetID.
 //   - reqToControl: maps requirement IDs to control IDs; pass nil when the
 //     catalog is unavailable.
 //   - reqToPlan: maps requirement IDs to assessment plan IDs for populating
@@ -57,10 +60,11 @@ func defaultMap(m map[string]string) map[string]string {
 //     the EvaluationLog metadata so downstream consumers (OSCAL BackMatter,
 //     evidence source cross-references) can resolve reference IDs found in
 //     evidence source entries; pass nil when the policy has none.
-func NewEvaluator(policyID, targetID string, reqToControl, reqToPlan, reqToComplypackRef map[string]string, mappingReferences []gemara.MappingReference) *Evaluator {
+func NewEvaluator(policyID, targetID, targetName string, reqToControl, reqToPlan, reqToComplypackRef map[string]string, mappingReferences []gemara.MappingReference) *Evaluator {
 	return &Evaluator{
 		policyID:           policyID,
 		targetID:           targetID,
+		targetName:         targetName,
 		reqToControl:       defaultMap(reqToControl),
 		reqToPlan:          defaultMap(reqToPlan),
 		reqToComplypackRef: defaultMap(reqToComplypackRef),
@@ -73,6 +77,12 @@ func NewEvaluator(policyID, targetID string, reqToControl, reqToPlan, reqToCompl
 // TargetID returns the target identifier for this evaluator.
 func (e *Evaluator) TargetID() string {
 	return e.targetID
+}
+
+// TargetName returns the effective display name for this evaluator's target.
+// It falls back to the target ID when no distinct name was provided.
+func (e *Evaluator) TargetName() string {
+	return complytime.EffectiveTargetName(e.targetID, e.targetName)
 }
 
 // AddTarget converts provider assessment results for one target into
@@ -147,7 +157,7 @@ func (e *Evaluator) GemaraLog() *gemara.EvaluationLog {
 		},
 		Target: gemara.Resource{
 			Id:   e.targetID,
-			Name: e.targetID,
+			Name: e.TargetName(),
 			Type: gemara.Software,
 		},
 	}
