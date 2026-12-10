@@ -616,7 +616,7 @@ func buildEvaluators(
 		allDiscarded = append(allDiscarded, discarded...)
 
 		eval := output.NewEvaluator(
-			repository, target.ID, target.EffectiveName(),
+			repository, target.ID, target.Name,
 			mappings.reqToControl, mappings.reqToPlan,
 			mappings.reqToComplypackRef, mergedRefs,
 		)

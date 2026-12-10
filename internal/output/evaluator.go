@@ -47,8 +47,9 @@ func defaultMap(m map[string]string) map[string]string {
 // NewEvaluator creates an Evaluator scoped to a single target.
 //
 // Parameters:
-//   - targetName: optional display name for the target, written to the
-//     EvaluationLog target block; when empty it falls back to targetID.
+//   - targetName: raw configured display name for the target, written to the
+//     EvaluationLog target block after resolution. When empty or
+//     whitespace-only it falls back to targetID verbatim.
 //   - reqToControl: maps requirement IDs to control IDs; pass nil when the
 //     catalog is unavailable.
 //   - reqToPlan: maps requirement IDs to assessment plan IDs for populating
@@ -80,7 +81,8 @@ func (e *Evaluator) TargetID() string {
 }
 
 // TargetName returns the effective display name for this evaluator's target.
-// It falls back to the target ID when no distinct name was provided.
+// It resolves the raw configured name once: the trimmed name when non-empty,
+// otherwise the target ID verbatim (preserving padded IDs).
 func (e *Evaluator) TargetName() string {
 	return complytime.EffectiveTargetName(e.targetID, e.targetName)
 }

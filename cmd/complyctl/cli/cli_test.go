@@ -1590,6 +1590,63 @@ func TestBuildEvaluators_PropagatesTargetName(t *testing.T) {
 	assert.Equal(t, "host-1", logB.Target.Name)
 }
 
+func TestBuildEvaluators_PreservesPaddedIDFallbackVerbatim(t *testing.T) {
+	mappings := &resolvedMappings{
+		reqToControl:       map[string]string{},
+		reqToPlan:          map[string]string{},
+		reqToComplypackRef: map[string]string{},
+	}
+	policyTargets := []complytime.TargetConfig{
+		{ID: " host-1 "},
+		{ID: " host-2 ", Name: ""},
+		{ID: " host-3 ", Name: "   "},
+		{ID: " host-4 ", Name: "\t\n "},
+	}
+
+	evaluators, collisions, discarded := buildEvaluators(
+		"test-repo", mappings, nil, nil, policyTargets, nil, nil,
+	)
+
+	require.Len(t, evaluators, 4)
+	require.Empty(t, collisions)
+	require.Empty(t, discarded)
+
+	wantIDs := []string{" host-1 ", " host-2 ", " host-3 ", " host-4 "}
+	for i, want := range wantIDs {
+		assert.Equal(t, want, evaluators[i].TargetID())
+		assert.Equal(t, want, evaluators[i].TargetName())
+		log := evaluators[i].GemaraLog()
+		assert.Equal(t, want, log.Target.Id)
+		assert.Equal(t, want, log.Target.Name)
+	}
+}
+
+func TestBuildEvaluators_TrimsExplicitTargetName(t *testing.T) {
+	mappings := &resolvedMappings{
+		reqToControl:       map[string]string{},
+		reqToPlan:          map[string]string{},
+		reqToComplypackRef: map[string]string{},
+	}
+	policyTargets := []complytime.TargetConfig{
+		{ID: " host-1 ", Name: "  APP-001  "},
+		{ID: " host-2 ", Name: " host-2 "},
+	}
+
+	evaluators, _, _ := buildEvaluators(
+		"test-repo", mappings, nil, nil, policyTargets, nil, nil,
+	)
+
+	require.Len(t, evaluators, 2)
+
+	assert.Equal(t, " host-1 ", evaluators[0].TargetID())
+	assert.Equal(t, "APP-001", evaluators[0].TargetName())
+	assert.Equal(t, "APP-001", evaluators[0].GemaraLog().Target.Name)
+
+	assert.Equal(t, " host-2 ", evaluators[1].TargetID())
+	assert.Equal(t, "host-2", evaluators[1].TargetName())
+	assert.Equal(t, "host-2", evaluators[1].GemaraLog().Target.Name)
+}
+
 func TestProviderTarget_HasNoNameField(t *testing.T) {
 	typ := reflect.TypeOf(provider.Target{})
 	fields := make([]string, 0, typ.NumField())

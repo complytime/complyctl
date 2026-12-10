@@ -17,8 +17,9 @@
 - [x] 2.1 Add a `targetName` field to `Evaluator` and change
       `NewEvaluator` in `internal/output/evaluator.go` to accept
       `targetName string` after `targetID`. In `GemaraLog()`, write
-      `Target.Name` from `targetName` with a defensive fallback to
-      `targetID` when empty. Verify `go build ./internal/output/...`.
+      `Target.Name` from `TargetName()`, which trims the raw name and
+      falls back to `targetID` when empty/whitespace. Verify
+      `go build ./internal/output/...`.
 - [x] 2.2 Update every `NewEvaluator` call site for the new signature:
       34 in `internal/output/evaluator_test.go`, 8 in
       `cmd/complyctl/cli/cli_test.go`, 2 in `internal/output/oscal_test.go`,
@@ -34,10 +35,11 @@
 
 ## 3. Scan wiring
 
-- [x] 3.1 In `buildEvaluators()` (`cmd/complyctl/cli/scan.go`), pass
-      `target.EffectiveName()` into `NewEvaluator` while continuing to pass
-      `target.ID` as the target ID. Verify a scan test asserts the written
-      EvaluationLog has `target.id == id` and `target.name == effective name`.
+- [x] 3.1 In `buildEvaluators()` (`cmd/complyctl/cli/scan.go`), pass the raw
+      `target.Name` into `NewEvaluator` while continuing to pass `target.ID`
+      as the target ID; `Evaluator.TargetName()` resolves it once. Verify a
+      scan test asserts the written EvaluationLog has `target.id == id` and
+      `target.name == effective name`.
 - [x] 3.2 Confirm and test that the provider boundary and target routing
       remain ID-only: assert the provider request carries only the target `id`
       and variables (no `name`), `provider.Target{TargetID: target.ID, ...}` is
@@ -78,10 +80,10 @@
       there).
 - [x] 6.2 Run `make lint`, `make vet`, and `make test-unit`; verify all pass
       with no signature-related build failures.
-- [ ] 6.3 Run `make test-schema-validation` against the new fixture; verify it
-      passes with the pinned schema.
-      - BLOCKED in this environment: `cue` (and `pandoc`) are not installed;
-        run `make test-schema-validation-regression` in CI to verify.
+- [x] 6.3 Validate the distinct-name fixture against the pinned schema.
+      Verified by `make test-schema-validation-regression` in passing
+      cross-repo CI and a local run of
+      `bash tests/schema-validation/validate_test.sh` (8/8 passed).
 
 ## Workflow follow-up
 

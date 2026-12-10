@@ -50,26 +50,29 @@ The relevant current state (verified at HEAD `7b765b27`):
 
 ## Decisions
 
-### D1: Optional `Name` field plus a single `EffectiveName()` resolver
+### D1: Optional `Name` field with resolution in the evaluator
 
-**Decision**: Add `Name string \`yaml:"name,omitempty"\`` to `TargetConfig`
-and a method `EffectiveName() string` that returns `strings.TrimSpace(Name)`
-when non-empty, otherwise `ID`.
+**Decision**: Add a `Name` field (`yaml:"name,omitempty"`) to `TargetConfig`
+and resolve it once in `Evaluator.TargetName()`: the trimmed `Name` when
+non-empty, otherwise the target `ID` verbatim. `TargetConfig.EffectiveName()`
+remains available as a convenience for callers that need the effective name
+outside the EvaluationLog.
 
-**Rationale**: The config package owns the meaning of a target, so the
-fallback belongs there and is unit-testable without touching the evaluator.
-`omitempty` keeps existing config round-trips byte-identical. A single
-resolver avoids scattering the fallback across `scan.go` and `evaluator.go`.
+**Rationale**: The output boundary is the only place that serializes
+`target.name`, so resolving there guarantees the invariant for every caller
+and prevents double resolution. `omitempty` keeps existing config round-trips
+byte-identical.
 
 **Alternatives considered**:
 
-- Compute the fallback inline in `buildEvaluators()`: smaller diff, but
-  duplicates the rule and is harder to test directly.
+- Resolve in `TargetConfig.EffectiveName()` and have the evaluator trust the
+  pre-resolved value: works when every caller resolves first, but a caller
+  passing a raw name can silently emit an untrimmed value.
+- Compute the fallback inline in `buildEvaluators()`: duplicates the rule and
+  is harder to test directly.
 - Mirror `EffectiveID()`: not applicable — `EffectiveID()` derives from an
   OCI `PolicyEntry.URL`; `TargetConfig.Name` has no derivation source other
   than `ID`.
-- Let the evaluator own the fallback only: hides a config-level rule inside
-  the output package.
 
 ### D2: Extend `NewEvaluator` with a `targetName` parameter
 
@@ -95,15 +98,14 @@ per-site churn.
 - Setter on `Evaluator`: mutability after construction and the same
   forget-to-call risk.
 
-### D3: Defensive non-empty guard in `GemaraLog()`
+### D3: Non-empty fallback in `TargetName()`
 
-**Decision**: `GemaraLog()` writes `Name: e.targetName`, but falls back to
-`e.targetID` if `e.targetName` is empty.
+**Decision**: `TargetName()` returns the trimmed raw `targetName` when
+non-empty, otherwise `targetID` verbatim. `GemaraLog()` writes that value.
 
-**Rationale**: `EffectiveName()` already guarantees non-empty input, but
-`Resource.Name` has no `omitempty` and must never serialize empty. A one-line
-guard in the evaluator makes the invariant local and robust against future
-callers that bypass the resolver.
+**Rationale**: `Resource.Name` has no `omitempty` and must never serialize
+empty. Resolving in `TargetName()` makes the fallback local and applies it
+exactly once, because `buildEvaluators()` passes the raw configured name.
 
 ### D4: Keep the name display-only and ID-keyed everywhere else
 

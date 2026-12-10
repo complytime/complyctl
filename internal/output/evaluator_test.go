@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/gemaraproj/go-gemara"
+	"github.com/goccy/go-yaml"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -876,6 +877,59 @@ func TestEvaluator_TargetNamePreservesPaddedIDFallback(t *testing.T) {
 	log := eval.GemaraLog()
 	assert.Equal(t, " host-1 ", log.Target.Id)
 	assert.Equal(t, log.Target.Id, log.Target.Name)
+}
+
+func TestEvaluator_TargetNameResolvesRawName(t *testing.T) {
+	eval := output.NewEvaluator("policy", " host-1 ", "  APP-001  ", nil, nil, nil, nil)
+
+	assert.Equal(t, " host-1 ", eval.TargetID())
+	assert.Equal(t, "APP-001", eval.TargetName())
+
+	log := eval.GemaraLog()
+	assert.Equal(t, " host-1 ", log.Target.Id)
+	assert.Equal(t, "APP-001", log.Target.Name)
+
+	// An explicit name equal to a padded ID is still a name: it is trimmed,
+	// not treated as the verbatim fallback.
+	equal := output.NewEvaluator("policy", " host-1 ", " host-1 ", nil, nil, nil, nil)
+	assert.Equal(t, "host-1", equal.TargetName())
+}
+
+func TestEvaluator_Write_PaddedIDFallbackYAMLAndJSON(t *testing.T) {
+	eval := output.NewEvaluator("policy", " host-1 ", "", nil, nil, nil, nil)
+	eval.AddTarget([]provider.AssessmentLog{
+		{RequirementID: "R1", Steps: []provider.Step{{Result: provider.ResultPassed, Message: "ok"}}},
+	})
+
+	yamlDir := t.TempDir()
+	yamlPath, err := eval.Write(yamlDir, "yaml")
+	require.NoError(t, err)
+	yamlData, err := os.ReadFile(yamlPath)
+	require.NoError(t, err)
+	var yamlDoc struct {
+		Target struct {
+			Id   string `yaml:"id"`
+			Name string `yaml:"name"`
+		} `yaml:"target"`
+	}
+	require.NoError(t, yaml.Unmarshal(yamlData, &yamlDoc))
+	assert.Equal(t, " host-1 ", yamlDoc.Target.Id)
+	assert.Equal(t, " host-1 ", yamlDoc.Target.Name)
+
+	jsonDir := t.TempDir()
+	jsonPath, err := eval.Write(jsonDir, "json")
+	require.NoError(t, err)
+	jsonData, err := os.ReadFile(jsonPath)
+	require.NoError(t, err)
+	var jsonDoc struct {
+		Target struct {
+			Id   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"target"`
+	}
+	require.NoError(t, json.Unmarshal(jsonData, &jsonDoc))
+	assert.Equal(t, " host-1 ", jsonDoc.Target.Id)
+	assert.Equal(t, " host-1 ", jsonDoc.Target.Name)
 }
 
 func TestEvaluator_Write_JSON_DefaultsToID(t *testing.T) {
