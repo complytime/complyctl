@@ -102,7 +102,7 @@ registry-restart behavior.
 
 ### 4. Extract a tested helper for offline coverage
 
-Move the insertion into a small POSIX-shell helper
+Move the insertion into a small bash helper
 (`.devcontainer/scripts/register-bundle-policy.sh`) exposing a
 single entry point that post-create.sh calls. Rationale: the full
 post-create script performs network, build, and registry steps and

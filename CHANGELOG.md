@@ -136,26 +136,27 @@
 
 ### Fixed
 
-- Devcontainer bundle registration now correctly inserts mounted bundles
-  inside the `policies:` list via `.devcontainer/scripts/register-bundle-policy.sh`
+- Devcontainer bundle registration now inserts mounted bundles inside the
+  `policies:` list via `.devcontainer/scripts/register-bundle-policy.sh`
   instead of before `^targets:`, fixing silent misplacement under
   `complypacks:` that broke the private-bundle workflow. Placement is
-  correct regardless of section order (`policies:` -> `complypacks:` ->
-  `targets:`, `complypacks:` before `policies:`, or `policies:` last),
-  handles `policies: []` by converting to a list and creates a valid
-  `policies:` block when the key is absent without emitting a bare
-  top-level sequence. Follows the shipped LF line endings and column-0
-  top-level keys with two-space list items convention. Idempotency uses
-  exact-line `grep -qxF` on `  - url: http://localhost:8765/policies/<name>`
-  to avoid substring collisions (`foo` vs `foo-bar`); a pre-misfiled entry
-  under `complypacks:` warns with the misfiled line number and enclosing block (`line N under '<block>:'`) on stderr and, on success, reports
-  `misfiled` on stdout (on success, tokens `inserted|present|misfiled`; error paths print no token) without
-  duplicating, with no automatic self-heal. Rewrites use a same-directory
-  `mktemp` with `trap` cleanup and preserve the original file mode via
-  atomic `mv`. Offline fixture-driven regression suite
-  `tests/post_create_registration_test.sh` runnable as
-  `make test-post-create-registration` (no Docker/registry/network) and
-  wired into `ci_local.yml` and `release.yml` `ci_checks` (release-gating). (#749)
+  correct for the shipped order (`policies:` -> `complypacks:` ->
+  `targets:`), `complypacks:` before `policies:`, `targets:` before
+  `policies:`, and `policies:` last. Handles `policies: []` and creates a
+  valid `policies:` block when the key is absent without a bare top-level
+  sequence. Follows LF line endings, column-0 top-level keys, and
+  two-space list items. Idempotency uses exact-line `grep -qxF` to avoid
+  `foo`/`foo-bar` substring collisions. A pre-misfiled entry under
+  `complypacks:` warns on stderr with `line N under '<block>:'`; on
+  success, stdout is one token (`inserted`, `present`, or `misfiled`),
+  and error paths print no token. No automatic self-heal. Rewrites use a
+  same-directory `mktemp` with `trap` cleanup and preserve the original
+  file mode via atomic `mv`. Offline suite
+  `tests/post_create_registration_test.sh` runs via
+  `make test-post-create-registration` (no Docker/registry/network) and is
+  wired into `ci_local.yml`. (#749)
+  Spec:
+  `openspec/changes/fix-post-create-policy-anchor/specs/devcontainer-bundle-registration/spec.md`
 
 - Cleanup now refuses inventory globally, for both preview and execution, when
   a publication manifest binds a report that is already missing. The affected

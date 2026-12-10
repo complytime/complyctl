@@ -172,6 +172,7 @@ if [[ -d "${BUNDLES_DIR}" ]]; then
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
     BUNDLE_COUNT=0
+    BUNDLE_WARNINGS=0
     NEW_BUNDLES_ADDED=false
     for bundle_dir in "${BUNDLES_DIR}"/*/; do
         # Guard against glob matching nothing
@@ -201,6 +202,7 @@ if [[ -d "${BUNDLES_DIR}" ]]; then
         # points at the mock registry URL served via seedFromDirectory().
         if ! token="$("${SCRIPT_DIR}/register-bundle-policy.sh" \
                 "${CONFIG_FILE}" "${bundle_name}")"; then
+            BUNDLE_WARNINGS=$((BUNDLE_WARNINGS + 1))
             echo "    WARNING: failed to register ${bundle_name}; continuing." >&2
         else
             case "${token}" in
@@ -212,9 +214,11 @@ if [[ -d "${BUNDLES_DIR}" ]]; then
                     echo "    ${bundle_name} already in complytime.yaml, skipping."
                     ;;
                 misfiled)
-                    echo "    ${bundle_name} is present but misfiled; see warning above."
+                    BUNDLE_WARNINGS=$((BUNDLE_WARNINGS + 1))
+                    echo "    ${bundle_name} is present but misfiled; check the warning on stderr."
                     ;;
                 *)
+                    BUNDLE_WARNINGS=$((BUNDLE_WARNINGS + 1))
                     echo "    WARNING: unexpected helper output for ${bundle_name}" >&2
                     ;;
             esac
@@ -224,7 +228,10 @@ if [[ -d "${BUNDLES_DIR}" ]]; then
     done
 
     if [[ ${BUNDLE_COUNT} -gt 0 ]]; then
-        echo "    Registered ${BUNDLE_COUNT} bundle(s) for mock registry."
+        echo "    Processed ${BUNDLE_COUNT} bundle(s) for mock registry."
+        if [[ ${BUNDLE_WARNINGS} -gt 0 ]]; then
+            echo "    ${BUNDLE_WARNINGS} bundle(s) need attention; see warnings above." >&2
+        fi
         echo "    After registry starts, use: complyctl get && complyctl generate"
     else
         echo "    No valid Gemara policy directories found in ${BUNDLES_DIR}."

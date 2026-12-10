@@ -14,8 +14,9 @@
 #     misfiled  an exact matching item exists under another top-level block;
 #               a warning naming the line and block is written to stderr and
 #               the item is NOT duplicated
-#   Warnings and errors go to stderr. Exit 0 on success or no-op; non-zero
-#   only for an unproducible config shape or an I/O failure.
+#   Warnings and errors go to stderr. Exit 0 on success or no-op; exit 2
+#   for invalid usage or bundle name; exit 1 for a missing/unreadable
+#   config, an unproducible config shape, or an I/O failure.
 #
 # Supported config convention:
 #   LF line endings, column-0 top-level keys (`policies:`, `complypacks:`,
@@ -57,9 +58,13 @@ if [[ ! -r "${config_file}" ]]; then
     exit 1
 fi
 
+# Shared policy URL prefix. The rendered line and the awk insertion use the
+# same value so detection cannot drift from insertion.
+policy_url_prefix="http://localhost:8765/policies"
+
 # Exact rendered policy URL line. Matching is whole-line (-x) and fixed-string
 # (-F) so registering `foo` is not suppressed by an existing `foo-bar` entry.
-url_line="  - url: http://localhost:8765/policies/${bundle_name}"
+url_line="  - url: ${policy_url_prefix}/${bundle_name}"
 
 if grep -qxF -- "${url_line}" "${config_file}"; then
     # Locate every matching line and the top-level block enclosing it. Any
@@ -128,9 +133,10 @@ if grep -q -- '^policies:' "${config_file}"; then
     has_policies=1
 fi
 
-if ! awk -v name="${bundle_name}" -v has_policies="${has_policies}" '
+if awk -v name="${bundle_name}" -v prefix="${policy_url_prefix}" \
+        -v has_policies="${has_policies}" '
     BEGIN {
-        entry1 = "  - url: http://localhost:8765/policies/" name
+        entry1 = "  - url: " prefix "/" name
         entry2 = "    id: " name
         found_policies = 0
         in_policies = 0
@@ -171,8 +177,6 @@ if ! awk -v name="${bundle_name}" -v has_policies="${has_policies}" '
                     inserted = 1
                     in_policies = 1
                 } else if (line ~ /^policies:[[:space:]]*[^[:space:]#]/) {
-                    print "error: unsupported flow-style or scalar policies value" \
-                        > "/dev/stderr"
                     bad = 1
                     exit 3
                 } else {
@@ -233,7 +237,14 @@ if ! awk -v name="${bundle_name}" -v has_policies="${has_policies}" '
         }
     }
 ' "${config_file}" > "${tmp}"; then
-    echo "error: could not produce a valid policies: block in ${config_file}" >&2
+    :
+else
+    awk_status=$?
+    if [[ ${awk_status} -eq 3 ]]; then
+        echo "error: unsupported flow-style or scalar policies value in ${config_file}" >&2
+    else
+        echo "error: could not produce a valid policies: block in ${config_file}" >&2
+    fi
     exit 1
 fi
 

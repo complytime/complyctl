@@ -455,9 +455,8 @@ case_h() { # FR-003: pre-misfiled entry warns without duplicating (misfiled)
     assert "h: helper exits 0 (warning-only baseline)" test "${HELPER_STATUS}" -eq 0
     assert "h: stdout token is exactly 'misfiled'" test "${HELPER_STDOUT}" = "misfiled"
     assert "h: warning on stderr names the bundle" contains "${HELPER_STDERR}" "misfiled-bundle"
-    assert "h: warning on stderr names the misfiled block" \
-        contains "${HELPER_STDERR}" "under 'complypacks:'"
-    assert "h: warning on stderr names the line" contains "${HELPER_STDERR}" "line "
+    assert "h: warning on stderr names line and block" \
+        line_matches "${HELPER_STDERR}" "line [0-9]+ under 'complypacks:'"
     assert "h: file unchanged (no self-heal)" cmp "${cfg}.pre" "${cfg}"
     assert "h: misfiled entry not duplicated" \
         test "$(count_exact "${cfg}" '  - url: http://localhost:8765/policies/misfiled-bundle')" -eq 1
@@ -639,6 +638,22 @@ case_p() { # review A-2: present under policies: plus a stale copy elsewhere
         line_matches "${HELPER_STDERR}" 'line [0-9]+'
 }
 
+case_q() { # contract: invalid usage exits 2 with no stdout token
+    HELPER_STATUS=0
+    HELPER_STDOUT="$("${HELPER}" 2>"${WORK}/.helper.err")" || HELPER_STATUS=$?
+    HELPER_STDERR="$(cat "${WORK}/.helper.err")"
+    assert "q: no arguments exits 2" test "${HELPER_STATUS}" -eq 2
+    assert "q: no arguments writes no stdout token" test -z "${HELPER_STDOUT}"
+    assert "q: usage error on stderr" contains "${HELPER_STDERR}" "usage:"
+}
+
+case_r() { # contract: missing config exits 1 with no stdout token
+    run_helper "${WORK}/does-not-exist.yaml" some-bundle
+    assert "r: missing config exits 1" test "${HELPER_STATUS}" -eq 1
+    assert "r: missing config writes no stdout token" test -z "${HELPER_STDOUT}"
+    assert "r: missing config error on stderr" contains "${HELPER_STDERR}" "not found"
+}
+
 case_negative_control() { # FR-005: the suite must catch the original regression
     local old new substring_cfg
     # Old logic on the shipped-order fixture: the case-(a) assertion must fail.
@@ -748,6 +763,8 @@ run "m: scalar policies value rejected with file intact" case_m
 run "n: targets before policies does not duplicate the policies: key" case_n
 run "o: temp file uses a unique same-directory template (not TMPDIR)" case_o
 run "p: present plus stale copy warns without rewriting" case_p
+run "q: invalid usage exits non-zero without a stdout token" case_q
+run "r: missing config exits non-zero without a stdout token" case_r
 run "FR-005 negative control: old ^targets: logic fails this suite" case_negative_control
 run "task 5.1 wiring: post-create.sh Step 4b delegates to the helper" case_wiring
 

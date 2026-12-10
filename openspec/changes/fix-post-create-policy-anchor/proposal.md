@@ -61,8 +61,7 @@ spec.
   fixtures derived from `tests/cross-repo/testdata/complytime.yaml`;
   a `Makefile` target to run it without Docker or a registry.
 - **CI**: a step in `.github/workflows/ci_local.yml` runs the offline
-  regression target; if it must gate releases, the hard-coded
-  `ci_checks` list in `.github/workflows/release.yml` includes it.
+  regression target. Release gating is intentionally unchanged.
 - **Docs**: `docs/TESTING_ENVIRONMENT.md` Private Bundles section and
   Troubleshooting remediation, `AGENTS.md` Recent Changes plus Build
   & Test Commands and Project Structure, and `CHANGELOG.md` entry.

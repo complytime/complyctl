@@ -155,7 +155,7 @@ For the full release process reference, see the [org-infra release process](http
 Core release tests run in CI for every PR. The
 preflight job verifies that the following CI checks have passed on HEAD before
 allowing a release: `buf-lint`, `api-compatibility`, `unit-test`, `e2e-test`,
-`integration-test`, and `post-create-registration`.
+and `integration-test`.
 
 For changes to Homebrew publishing, run the isolated offline regression test:
 

@@ -82,14 +82,12 @@
 - [x] 5.3 Add a `make test-post-create-registration` target that runs
   the suite offline (no Docker, registry, or network) and verify it
   passes from a clean checkout.
-- [x] 5.3a Wire the offline suite into CI: add a step that runs
+- [x] 5.4 Wire the offline suite into CI: add a step that runs
   `make test-post-create-registration` to
   `.github/workflows/ci_local.yml`. Verify the job needs no Go setup,
-  Docker, registry, credentials, or network. If the job must gate
-  releases, add it to the hard-coded `ci_checks` list in
-  `.github/workflows/release.yml` and verify the release preflight
-  accepts it.
-- [x] 5.4 Update `docs/TESTING_ENVIRONMENT.md` (test target,
+  Docker, registry, credentials, or network. Release gating is
+  intentionally unchanged.
+- [x] 5.5 Update `docs/TESTING_ENVIRONMENT.md` (test target,
   behavior, and misfiled-entry remediation in Troubleshooting),
   `AGENTS.md` (Recent Changes, Build & Test Commands table, and
   Project Structure tree for the helper, suite, and make target),
