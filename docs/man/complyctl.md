@@ -578,7 +578,7 @@ verification:
 
 **issuer** (keyless)
 : OIDC token issuer URL (e.g.,
-  **https://token.actions.githubusercontent.com**). Requires
+  `https://token.actions.githubusercontent.com`). Requires
   **identity**.
 
 **identity** (keyless)
