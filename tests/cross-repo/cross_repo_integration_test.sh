@@ -37,6 +37,8 @@ POLICY_ID="test-ampel-bp"
 AMPEL_REPOSITORY="policies/test-branch-protection"
 AMPEL_TARGET="complyctl-repo"
 AMPEL_REQUIREMENT="block-force-push"
+AMPEL_CATALOG_ID="test-branch-protection"
+AMPEL_CONTROL_ID="force-push-protection"
 OPA_POLICY_ID="test-opa-k8s"
 AMPEL_TARGET_URL="https://github.com/complytime/complyctl"
 

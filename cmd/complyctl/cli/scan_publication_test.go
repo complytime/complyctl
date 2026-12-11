@@ -322,7 +322,7 @@ func TestScanPublication_SecondaryWarningAndMetadataFailurePolicies(t *testing.T
 			err := withProviderOperation(workspace, workspacecoord.OperationScan, func(op *providerOperation) error {
 				// A successful evaluated scan plus unsupported secondary format
 				// preserves its warning-only exit, while the successful log binds.
-				eval := output.NewEvaluator("policy", "target", "", nil, nil, nil, nil)
+				eval := output.NewLegacyEvaluator("policy", "target", "", nil, nil, nil, nil)
 				eval.AddTarget([]provider.AssessmentLog{{RequirementID: "requirement",
 					Steps: []provider.Step{{Name: "check", Result: provider.ResultPassed}}}})
 				if metadataFailure {

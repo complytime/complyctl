@@ -21,6 +21,8 @@ SKIPPED=0
 POLICY='policies/test-branch-protection'
 TARGET='complyctl-repo'
 REQUIREMENT='block-force-push'
+CATALOG='test-branch-protection'
+CONTROL='force-push-protection'
 WORKSPACE="${FIXTURES}/workspace with spaces % café"
 mkdir -p "${WORKSPACE}/${EVIDENCE_SCAN_SUBDIR}"
 
@@ -80,15 +82,20 @@ publish_fixture() {
             --arg url "${url}" '$entries + [{id:$id, url:$url}]')
     done
     jq -n --arg policy "${POLICY}" --arg target "${TARGET}" --arg requirement "${REQUIREMENT}" \
+        --arg catalog "${CATALOG}" --arg control "${CONTROL}" \
         --argjson evidence "${evidence}" --argjson references "${references}" '
-        {metadata:{id:$policy, "mapping-references":$references}, target:{id:$target},
-        evaluations:[{"assessment-logs":[{requirement:{"entry-id":$requirement,
-            "reference-id":$policy}, evidence:$evidence}]}]}
+        {metadata:{id:$policy, "mapping-references":($references +
+            [{id:$catalog, title:"Test Branch Protection Controls", version:"1.0.0"}])},
+        target:{id:$target},
+        evaluations:[{control:{"reference-id":$catalog, "entry-id":$control},
+            "assessment-logs":[{requirement:{"entry-id":$requirement,
+            "reference-id":$catalog}, evidence:$evidence}]}]}
     ' > "${WORKSPACE}/${EVIDENCE_SCAN_SUBDIR}/evaluation-log-${token}.json"
 }
 
 check_log() {
-    validate_mapped_evidence "${WORKSPACE}" "$1" "${POLICY}" "${TARGET}" "${REQUIREMENT}"
+    validate_mapped_evidence "${WORKSPACE}" "$1" "${POLICY}" "${TARGET}" "${REQUIREMENT}" \
+        "${CATALOG}" "${CONTROL}"
 }
 
 select_log() {
@@ -114,6 +121,8 @@ WORK_DIR="${WORKSPACE}"
 AMPEL_REPOSITORY="${POLICY}"
 AMPEL_TARGET="${TARGET}"
 AMPEL_REQUIREMENT="${REQUIREMENT}"
+AMPEL_CATALOG_ID="${CATALOG}"
+AMPEL_CONTROL_ID="${CONTROL}"
 before_passed=${PASSED}
 before_failed=${FAILED}
 assert_mapped_ampel_evidence "${REPORT}" >/dev/null
@@ -154,6 +163,30 @@ expect_failure 'scan directory symlink cannot escape workspace' 'escapes workspa
 mutate_log --arg root "${WORKSPACE}/" \
     '(.evaluations[]."assessment-logs"[].evidence[].source.coordinate) |= ($root + .)'
 expect_success 'absolute legacy coordinates inside workspace' check_log "${MUTATED}"
+
+mutate_log --arg policy "${POLICY}" \
+    '.evaluations[0]."assessment-logs"[0].requirement."reference-id" = $policy'
+expect_failure 'routing repository cannot replace catalog ownership' \
+    'missing or malformed evidence' check_log "${MUTATED}"
+mutate_log '.evaluations[0].control."reference-id" = "other-catalog"'
+expect_failure 'control and requirement must share the expected catalog' \
+    'missing or malformed evidence' check_log "${MUTATED}"
+mutate_log '.evaluations[0].control."entry-id" = "other-control"'
+expect_failure 'control entry must belong to the source fixture' \
+    'missing or malformed evidence' check_log "${MUTATED}"
+mutate_log --arg catalog "${CATALOG}" \
+    '.metadata."mapping-references" |= map(select(.id != $catalog))'
+expect_failure 'catalog ownership requires a mapping reference' \
+    'missing or malformed evidence' check_log "${MUTATED}"
+mutate_log --arg catalog "${CATALOG}" \
+    '.metadata."mapping-references" += [.metadata."mapping-references"[] | select(.id == $catalog)]'
+expect_failure 'catalog ownership requires exactly one mapping reference' \
+    'missing or malformed evidence' check_log "${MUTATED}"
+mutate_log '.evaluations[0]."assessment-logs"[0].requirement."reference-id" = "other-catalog" |
+    .evaluations[0].control."reference-id" = "other-catalog" |
+    .metadata."mapping-references" += [{id:"other-catalog", title:"Test Branch Protection Controls"}]'
+expect_failure 'matching titles do not establish catalog ownership' \
+    'missing or malformed evidence' check_log "${MUTATED}"
 
 for field in id source.coordinate 'source."reference-id"' source.digest; do
     mutate_log "del(.evaluations[0].\"assessment-logs\"[0].evidence[0].${field})"
@@ -257,7 +290,8 @@ jq -en --argjson first "$(check_log "${FIRST}")" --argjson second "$(check_log "
 ' >/dev/null
 history() {
     validate_evidence_history "${WORKSPACE}" "${FIXTURES}/snapshot-first.json" \
-        "${FIXTURES}/snapshot-second.json" "${POLICY}" "${TARGET}" "${REQUIREMENT}"
+        "${FIXTURES}/snapshot-second.json" "${POLICY}" "${TARGET}" "${REQUIREMENT}" \
+        "${CATALOG}" "${CONTROL}"
 }
 expect_success 'two retained equal-content evaluations remain independently addressable' history
 first_file=$(jq -r '.evaluations[0]."assessment-logs"[0].evidence[0].source.coordinate' "${FIRST}")
@@ -282,6 +316,7 @@ printf '{"supporting":"metadata, not an attestation"}' \
     > "${WORKSPACE}/.complytime/ampel/evaluations/second/metadata.json"
 expect_success 'nearby supporting metadata is not evidence' check_log "${SECOND}"
 expect_failure 'assertion runner recognizes injected mapping failure' 'missing or malformed' \
-    validate_mapped_evidence "${WORKSPACE}" "${SECOND}" "wrong-policy" "${TARGET}" "${REQUIREMENT}"
+    validate_mapped_evidence "${WORKSPACE}" "${SECOND}" "wrong-policy" "${TARGET}" "${REQUIREMENT}" \
+        "${CATALOG}" "${CONTROL}"
 echo "Evidence regressions: ${PASSED} passed, ${FAILED} failed, ${SKIPPED} skipped"
 [[ "${FAILED}" -eq 0 ]]
