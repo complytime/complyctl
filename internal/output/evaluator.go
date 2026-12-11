@@ -54,9 +54,9 @@ func defaultMap(m map[string]string) map[string]string {
 //     catalog is unavailable.
 //   - reqToPlan: maps requirement IDs to assessment plan IDs for populating
 //     the Plan field; pass nil when unavailable.
-//   - reqToComplypackRef: maps requirement IDs directly to OCI references
-//     (repository@digest) for step identity; pass nil when no complypacks
-//     are configured.
+//   - reqToComplypackRef: maps match IDs (resolved plan ID, otherwise
+//     requirement ID) to OCI references (repository@digest) for step
+//     identity; pass nil when no complypacks are configured.
 //   - mappingReferences: policy-level mapping references propagated into
 //     the EvaluationLog metadata so downstream consumers (OSCAL BackMatter,
 //     evidence source cross-references) can resolve reference IDs found in
@@ -385,10 +385,13 @@ func formatStepIdentity(complypackRef, stepName string) string {
 	return stepName
 }
 
-// resolveComplypackRef returns the pre-resolved OCI reference for the
-// complypack associated with the given requirement ID.
-func (e *Evaluator) resolveComplypackRef(requirementID string) string {
-	return e.reqToComplypackRef[requirementID]
+// assessmentMatchID selects the resolved identity for exact source lookup.
+// A resolved plan never borrows a requirement's source.
+func assessmentMatchID(assessment *gemara.AssessmentLog) string {
+	if assessment.Plan != nil && assessment.Plan.EntryId != "" {
+		return assessment.Plan.EntryId
+	}
+	return assessment.Requirement.EntryId
 }
 
 // toSerializable converts a gemara.EvaluationLog into the shadow struct,
@@ -400,7 +403,7 @@ func (e *Evaluator) toSerializable(log *gemara.EvaluationLog) *serializableEvalu
 		controlNames := e.controlStepNames[controlID]
 		sLogs := make([]*serializableAssessmentLog, len(ce.AssessmentLogs))
 		for j, al := range ce.AssessmentLogs {
-			complypackRef := e.resolveComplypackRef(al.Requirement.EntryId)
+			complypackRef := e.reqToComplypackRef[assessmentMatchID(al)]
 			var names []string
 			if j < len(controlNames) {
 				names = controlNames[j]

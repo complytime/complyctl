@@ -30,7 +30,7 @@ func TestNewEvaluator_NilMapsInitialized(t *testing.T) {
 func TestNewEvaluator_NonNilMapsPreserved(t *testing.T) {
 	reqToControl := map[string]string{"req-1": "ctrl-1"}
 	reqToPlan := map[string]string{"req-1": "plan-1"}
-	reqToComplypackRef := map[string]string{"req-1": "registry.example.com/complypacks/opa@sha256:abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"}
+	reqToComplypackRef := map[string]string{"plan-1": "registry.example.com/complypacks/opa@sha256:abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"}
 	eval := output.NewEvaluator("pol", "tgt", "", reqToControl, reqToPlan, reqToComplypackRef, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
@@ -276,7 +276,7 @@ func TestEvaluator_Write(t *testing.T) {
 func TestEvaluator_Write_StepIdentityWithComplypackRef(t *testing.T) {
 	outDir := t.TempDir()
 	reqToPlan := map[string]string{"req-1": "plan-1"}
-	reqToComplypackRef := map[string]string{"req-1": "registry.example.com/complypacks/opa@sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"}
+	reqToComplypackRef := map[string]string{"plan-1": "registry.example.com/complypacks/opa@sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"}
 	eval := output.NewEvaluator("pol", "tgt", "", nil, reqToPlan, reqToComplypackRef, nil)
 	eval.AddTarget([]provider.AssessmentLog{
 		{
