@@ -82,3 +82,27 @@ func TestNewDefinitionContext_CatalogOwnershipAndMissingMetadata(t *testing.T) {
 	assert.Empty(t, context.Requirements["req-b"].Document.ID, "never promote internal fallback IDs")
 	assert.Equal(t, "fallback-b", context.Requirements["req-b"].Document.Source)
 }
+
+func TestNewDefinitionContext_GuidanceDocumentInventory(t *testing.T) {
+	owner := DefinitionDocument{ID: "shared", Title: "Policy", Source: "policy.yaml"}
+	graph := &DependencyGraph{
+		Policies: []DefinitionDocument{owner},
+		Guidelines: []Guideline{
+			{ID: "unparsed"},
+			{ID: "guidance-source", Parsed: &gemara.GuidanceCatalog{
+				Metadata: gemara.Metadata{Id: "shared", Version: "v2"}, Title: "Guidance",
+			}},
+			{ID: "fallback-guidance", Parsed: &gemara.GuidanceCatalog{}},
+		},
+	}
+	context := NewDefinitionContext(graph)
+	assert.Equal(t, map[string][]DefinitionDocument{
+		"shared": {
+			owner,
+			{ID: "shared", Title: "Guidance", Version: "v2", Source: "guidance-source"},
+		},
+		"": {{Source: "fallback-guidance"}},
+	}, context.Documents)
+	assert.Empty(t, context.Requirements, "guidance does not own reported requirements")
+	assert.Empty(t, context.Plans, "guidance does not declare assessment plans")
+}

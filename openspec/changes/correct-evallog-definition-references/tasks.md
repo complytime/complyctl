@@ -192,3 +192,34 @@
   scan/schema checks pass. All 17 new functions retain 100% line
   coverage, maximum CRAP 14, and no new branch violations. The
   unrelated stored-baseline comparison remains separately documented.
+
+### PR #1015 guidance-identity review correction
+
+- [x] Rebase onto locally synced `upstream/main` at `91c5fb53`,
+  retaining upstream step-source qualification and adapting its tests
+  to strict definition binding or explicit legacy fixture replay.
+- [x] Reproduce review discussion `4890447242`: a resolved guidance
+  catalog sharing the declaring Policy ID allowed an authored guidance
+  mapping to redirect the published plan reference in JSON and YAML.
+  The publication-refusal regression failed before the fix.
+- [x] Include parsed guidance document metadata in the ambiguity
+  inventory without making guidance an owner of requirements or plans.
+  Collision regressions now refuse publication; distinct guidance
+  still permits correct joins without synthesized guidance mappings.
+  Unit coverage also checks nil parsed guidance and missing IDs.
+- [x] Verify focused race tests with `-count=1`, full `make test-unit`,
+  `make test-e2e`, `make test-integration`, `make lint`, `make vet`,
+  isolated `make api-compatibility`, `make test-cross-repo-evidence`,
+  `make test-schema-validation-regression`, strict OpenSpec validation,
+  formatting, and diff whitespace. All passed.
+  Logs: `/tmp/complyctl-review-1015.iCNvq2/`.
+- Targeted Gaze analysis reports `NewDefinitionContext` at 100% line
+  and contract coverage, with CRAP/GazeCRAP 10. Its baseline comparison
+  remains nonpassing on six other functions, with no new violations;
+  this does not resolve or waive the previously recorded baseline issue.
+- Documentation assessment: `CHANGELOG.md` clarifies guidance
+  ambiguity refusal. Existing ownership guidance remains accurate;
+  no structural, command, convention, or description changes require
+  further `AGENTS.md` or `README.md` edits.
+- The separate nonblocking terminal-summary comment remains unchanged.
+  No push, remote review reply, or review-thread resolution performed.

@@ -45,6 +45,16 @@ func NewDefinitionContext(graph *DependencyGraph) *DefinitionContext {
 	for _, document := range graph.Policies {
 		context.Documents[document.ID] = append(context.Documents[document.ID], document)
 	}
+	for _, guideline := range graph.Guidelines {
+		if guideline.Parsed == nil {
+			continue
+		}
+		document := DefinitionDocument{
+			ID: guideline.Parsed.Metadata.Id, Title: guideline.Parsed.Title,
+			Version: guideline.Parsed.Metadata.Version, Source: guideline.ID,
+		}
+		context.Documents[document.ID] = append(context.Documents[document.ID], document)
+	}
 	for _, catalog := range graph.Controls {
 		if catalog.Parsed == nil {
 			continue

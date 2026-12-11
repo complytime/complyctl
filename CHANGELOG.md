@@ -23,6 +23,8 @@
   through metadata mapping references; JSON/YAML field shapes and
   provider APIs remain unchanged. Missing or ambiguous ownership and
   conflicting new definition/evidence mappings refuse publication.
+  Ambiguity detection includes resolved guidance catalogs, so an authored
+  guidance mapping cannot mask a same-ID declaring Policy.
   Evidence tokens, routing selectors, target names, filenames, cleanup
   rules, and historical files remain unchanged. Authored URLs are not
   repaired. See `docs/EVIDENCE.md#resolve-definition-references`.

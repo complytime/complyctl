@@ -287,6 +287,74 @@ func TestScanReporting_RefusesInvalidBindingsBeforePublication(t *testing.T) {
 	}
 }
 
+func TestScanReporting_GuidanceIdentityAmbiguity(t *testing.T) {
+	for _, guidanceID := range []string{"declaring-policy", "unrelated-guidance"} {
+		for _, format := range []string{"json", "yaml"} {
+			t.Run(guidanceID+"/"+format, func(t *testing.T) {
+				guidance := fmt.Sprintf(`metadata:
+  id: %s
+  type: GuidanceCatalog
+  version: v2
+title: Separate guidance
+`, guidanceID)
+				graph, err := policy.NewResolver(definitionLoader{bundle: true, imports: []bundle.File{{
+					Name: "guidance.yaml", Type: "GuidanceCatalog", Data: []byte(guidance),
+				}}}).ResolvePolicyGraph("selector", "v1")
+				require.NoError(t, err)
+				require.Len(t, graph.Guidelines, 1)
+				var authored []gemara.MappingReference
+				collision := guidanceID == "declaring-policy"
+				if collision {
+					authored = []gemara.MappingReference{{
+						Id: guidanceID, Title: "Separate guidance", Url: "guidance.yaml",
+					}}
+				}
+				directory := t.TempDir()
+				err = processScanOutput(nil, format, &scanOutput{
+					assessments: []provider.AssessmentLog{{
+						RequirementID: "authored-requirement", PlanID: "explicit-check",
+						Steps: []provider.Step{{Name: "check", Result: provider.ResultPassed}},
+					}}, assessmentTargets: []string{"target"},
+				}, "selector", &resolvedMappings{
+					definitions:  policy.NewDefinitionContext(graph),
+					reqToControl: extractReqToControlMap(graph),
+					reqToPlan:    reverseMap(extractPlanToReqMap(graph)),
+				}, authored, []complytime.TargetConfig{{ID: "target"}},
+					"unchanged-provider", []string{"target"}, directory, true)
+				outDir := filepath.Join(directory, complytime.WorkspaceDir, complytime.ScanOutputDir)
+				if collision {
+					require.ErrorContains(t, err, `definition ID "declaring-policy" has ambiguous document owners`)
+					assert.Contains(t, err.Error(), `policy "selector" target "target"`)
+					_, statErr := os.Stat(outDir)
+					assert.True(t, os.IsNotExist(statErr), "ambiguous joins must refuse publication")
+					return
+				}
+				require.NoError(t, err)
+				paths, err := filepath.Glob(filepath.Join(outDir, "*."+format))
+				require.NoError(t, err)
+				require.Len(t, paths, 1)
+				data, err := os.ReadFile(paths[0])
+				require.NoError(t, err)
+				var parsed definitionLog
+				if format == "json" {
+					require.NoError(t, json.Unmarshal(data, &parsed))
+				} else {
+					require.NoError(t, yaml.Unmarshal(data, &parsed))
+				}
+				assert.Equal(t, []gemara.MappingReference{
+					{Id: "owning-catalog", Title: "Owning catalog", Version: "v1"},
+					{Id: "declaring-policy", Title: "Declaring Policy"},
+				}, parsed.Metadata.MappingReferences, "do not synthesize unreported guidance mappings")
+				require.Len(t, parsed.Evaluations, 1)
+				require.Len(t, parsed.Evaluations[0].Assessments, 1)
+				require.NotNil(t, parsed.Evaluations[0].Assessments[0].Plan)
+				assert.Equal(t, gemara.EntryMapping{ReferenceId: "declaring-policy", EntryId: "explicit-check"},
+					*parsed.Evaluations[0].Assessments[0].Plan)
+			})
+		}
+	}
+}
+
 func TestScanReporting_PreservesHealthyTargetsWhenAnotherBindingFails(t *testing.T) {
 	for _, reverse := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reverse=%v", reverse), func(t *testing.T) {
