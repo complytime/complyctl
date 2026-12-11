@@ -318,8 +318,9 @@ Pipeline: `constitution → specify → clarify → plan → tasks →
 analyze → checklist → implement`
 
 **Ordering**: Constitution before specs. Spec before plan. Plan
-before tasks. Tasks before implementation. Spec artifacts MUST
-be committed/pushed before implementation begins.
+before tasks. Tasks before implementation. Local spec artifacts
+are sufficient to begin implementation; committing or pushing
+them is not a prerequisite.
 
 **Branches**: Speckit: `NNN-<name>`. OpenSpec: `opsx/<name>`.
 
