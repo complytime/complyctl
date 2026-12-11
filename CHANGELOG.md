@@ -157,6 +157,14 @@
   wired into `ci_local.yml`. (#749)
   Spec:
   `openspec/changes/fix-post-create-policy-anchor/specs/devcontainer-bundle-registration/spec.md`
+- EvaluationLog steps now use the resolved plan ID to select their
+  complypack source, preserving digest qualifiers when plan and
+  requirement IDs differ. Requirement-scoped assessments retain exact
+  requirement lookup. Missing or empty plan references keep provider
+  step names bare rather than borrowing a requirement's source.
+  JSON and YAML share this behavior; provider names and historical
+  reports remain unchanged. See `docs/EVIDENCE.md`.
+  Spec: `openspec/changes/fix-step-complypack-lookup/`.
 
 - Cleanup now refuses inventory globally, for both preview and execution, when
   a publication manifest binds a report that is already missing. The affected

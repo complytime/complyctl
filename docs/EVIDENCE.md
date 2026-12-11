@@ -104,6 +104,27 @@ target:
   type: Software
 ```
 
+## Step Source Qualification
+
+In both JSON and YAML EvaluationLogs, `assessment-logs[].steps`
+contains provider step names. When a selected complypack reference
+is available, the host qualifies each nonempty name as
+`<repository>@<digest>#<step-name>`. This identifies the selected
+source without renaming the provider's check.
+
+Source lookup uses the assessment's resolved plan ID when nonempty;
+only assessments without a resolved plan use their exact requirement
+ID. A unique plan fallback counts as a resolved plan. Two plans
+sharing a requirement retain their own selected references. An
+ambiguous requirement-only result does not select an arbitrary plan.
+
+If the selected key has no reference (including a missing complypack
+or cached digest), or its reference is empty, the provider name stays
+bare. A resolved plan never borrows a requirement-keyed reference.
+Empty step names remain empty. Qualification does not invent digests
+or repair registry URLs, change evidence provenance, or rewrite
+historical reports such as the excerpt above.
+
 ## Tracing the Evidence Trail
 
 Follow these five steps to trace any compliance finding back to its
