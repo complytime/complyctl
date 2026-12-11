@@ -136,6 +136,28 @@
 
 ### Fixed
 
+- Devcontainer bundle registration now inserts mounted bundles inside the
+  `policies:` list via `.devcontainer/scripts/register-bundle-policy.sh`
+  instead of before `^targets:`, fixing silent misplacement under
+  `complypacks:` that broke the private-bundle workflow. Placement is
+  correct for the shipped order (`policies:` -> `complypacks:` ->
+  `targets:`), `complypacks:` before `policies:`, `targets:` before
+  `policies:`, and `policies:` last. Handles `policies: []` and creates a
+  valid `policies:` block when the key is absent without a bare top-level
+  sequence. Follows LF line endings, column-0 top-level keys, and
+  two-space list items. Idempotency uses exact-line `grep -qxF` to avoid
+  `foo`/`foo-bar` substring collisions. A pre-misfiled entry under
+  `complypacks:` warns on stderr with `line N under '<block>:'`; on
+  success, stdout is one token (`inserted`, `present`, or `misfiled`),
+  and error paths print no token. No automatic self-heal. Rewrites use a
+  same-directory `mktemp` with `trap` cleanup and preserve the original
+  file mode via atomic `mv`. Offline suite
+  `tests/post_create_registration_test.sh` runs via
+  `make test-post-create-registration` (no Docker/registry/network) and is
+  wired into `ci_local.yml`. (#749)
+  Spec:
+  `openspec/changes/fix-post-create-policy-anchor/specs/devcontainer-bundle-registration/spec.md`
+
 - Cleanup now refuses inventory globally, for both preview and execution, when
   a publication manifest binds a report that is already missing. The affected
   evaluation links cannot be bounded, so no evidence is deleted instead of
