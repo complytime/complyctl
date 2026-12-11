@@ -1,0 +1,72 @@
+# Data Model: Cleanup and Coordination Hardening
+
+This feature changes control-flow and validation, not the on-disk schemas of
+reports or manifests. The entities below describe the state that governs the new
+behavior.
+
+## Workspace Activity Record
+
+- **Location**: `{workspace}/.complytime/coordination/operations/`
+- **Purpose**: Gate `clean`/`get`/`init` while a provider operation is in flight
+  or ends in an uncertain state.
+- **Lifecycle**:
+  - Created before a provider operation, with an activity ID and start time.
+  - `CompleteNormal()` removes it when shutdown is confirmed.
+  - Retained (fail-closed) on uncertain shutdown, forced termination, operation
+    failure, or startup/handshake failure.
+- **Change**: A discovery-only `Describe` failure with confirmed normal shutdown
+  completes normally instead of retaining.
+- **Invariant**: The record is removed only when shutdown is confirmed; all
+  other uncertain paths retain it.
+
+## Provider Client Lifecycle State
+
+- **Fields (existing)**: `uncertain`, `startupUncertain`, process state.
+- **New/clarified field**: `servedOperation` (or discovery-only classification)
+  — true once `Generate`/`Scan` is invoked; distinguishes operation failures
+  from discovery-only noise.
+- **Transition rules**:
+
+| Event | uncertain | startupUncertain | Record outcome |
+|-------|-----------|------------------|----------------|
+| `Describe` fails, provider exits 0, no op served | not set | not set | removed |
+| `Describe` fails, provider force-killed | (not set) | not set | retained (`!Success`) |
+| `Describe` fails, provider self-exits/crashes | (not set) | not set | retained (`exited`) |
+| Handshake/start fails before `Describe` | not set | set | retained |
+| `Generate`/`Scan` fails or is force-killed | set | — | retained |
+
+## Generation State
+
+- **Location**: `{workspace}/.complytime/generation/<policyID>.json`
+- **Purpose**: Record resolved-tree and complypack digests; decide whether
+  evaluator artifacts are fresh.
+- **Change**: Invalidation must be atomic with cache/state mutation or reliably
+  retried; a busy retry must remove generation state and evaluator artifacts.
+- **Backstop**: `IsFresh` digest comparison forces regeneration on mismatch even
+  if invalidation was skipped.
+
+## Report Publication Manifest
+
+- **Location**: `{workspace}/.complytime/coordination/report-publications/`
+- **Purpose**: Bind successful report paths and hashes to an activity
+  ID/start.
+- **Bounds**: per-report `MaxBytes` (currently 8 MiB), aggregate
+  `MaxInventoryBytes` (256 MiB), `MaxEntries` (10,000).
+- **Change**: Per-report size failure must not become a global inventory
+  refusal; aggregate caps remain global.
+
+## Managed Report and Evaluation Group
+
+- **Managed report**: file under `{workspace}/.complytime/scan/`.
+- **Evaluation group**: the connected report + evaluation log + metadata unit
+  removed or retained together.
+- **Change**: A single oversized, legacy, or delimiter-affected report yields a
+  localized group reason while independent groups remain plannable/removable.
+
+## Markdown Report Framing
+
+- **Writer**: picks the smallest backtick fence length (>= 3) not present in the
+  embedded log.
+- **Parser**: anchors on the last `markdownLogStart` occurrence and requires the
+  exact matching closing suffix.
+- **Invariant**: Embedded YAML bytes are never escaped or rewritten.
