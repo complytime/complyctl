@@ -81,9 +81,10 @@ fail-closed.
   `withWorkspaceMutation` succeeds.
 - [ ] T010 [P] [US1] Keep/extend `TestProviderCommands_ForcedShutdownRetainsRecord`
   and add self-exit and startup-failure assertions (record retained).
-- [ ] T011 [US1] Add a cross-story regression note/test: a manually retained
-  record still fails `CheckNoActivity` inside `withWorkspaceMutation`
-  (`cmd/complyctl/cli/workspace_access.go:44`), to be fixed by US3's retry logic.
+- [ ] T011 [US1] Add a cross-story regression: after US1, a discovery-only
+  Describe failure no longer leaves a record that fails `CheckNoActivity` inside
+  `withWorkspaceMutation` (`cmd/complyctl/cli/workspace_access.go:44`). Retain a
+  separate test that a genuinely uncertain record still blocks (fail-closed).
 
 **Checkpoint**: Recovery and all fail-closed boundaries covered; PR-1 ready.
 
@@ -166,8 +167,9 @@ retry reliably re-invalidates; no stale artifacts remain.
 - [ ] T027 [P] [US3] Assert the self-heal backstop remains: a subsequent scan
   regenerates on digest mismatch (`scan.go:699-714`,
   `generation_state.go:75-79`).
-- [ ] T028 [P] [US3] Cross-story: a retained Describe-only record no longer
-  silently wedges invalidation on retry.
+- [ ] T028 [P] [US3] Cross-story: with US1 applied, no Describe-only record
+  remains to wedge invalidation; assert pure lock contention is handled by
+  re-invalidation on retry.
 
 **Checkpoint**: MEDIUM invalidation defect closed; PR-3 ready.
 

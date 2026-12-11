@@ -92,8 +92,6 @@ cmd/complyctl/cli/
 ├── clean_human_test.go  # output assertions
 └── scan_publication.go  # bind report -> validate
 
-internal/provider-lifecycle? # (no new package; state stays in pkg/provider)
-
 internal/workspacecoord/
 ├── activity*.go         # activity records, CheckNoActivity
 ├── directory*.go        # workspace lock (shared/exclusive)
