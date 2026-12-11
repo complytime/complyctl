@@ -31,7 +31,8 @@ behavior.
 |-------|-----------|------------------|----------------|
 | `Describe` fails, provider exits 0, no op served | not set | not set | removed |
 | `Describe` fails, provider force-killed | (not set) | not set | retained (`!Success`) |
-| `Describe` fails, provider self-exits/crashes | (not set) | not set | retained (`exited`) |
+| `Describe` fails, provider self-exits/crashes non-zero | (not set) | not set | retained (`exited` or `!Success`) |
+| `Describe` fails, provider self-exits 0 in the pre-shutdown sample window | (not set) | not set | removed (bounded limitation) |
 | Handshake/start fails before `Describe` | not set | set | retained |
 | `Generate`/`Scan` fails or is force-killed | set | — | retained |
 

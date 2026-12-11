@@ -56,35 +56,39 @@ fail-closed.
 
 ### Implementation
 
-- [ ] T004 [US1] Add discovery-only/served-operation state beside the existing
+- [x] T004 [US1] Add discovery-only/served-operation state beside the existing
   `uncertain`/`startupUncertain` flags in `pkg/provider/client.go` (clear naming,
   document why it exists).
-- [ ] T005 [US1] Stop calling `uncertain.Store(true)` on `Describe` error in
+- [x] T005 [US1] Stop calling `uncertain.Store(true)` on `Describe` error in
   `pkg/provider/client.go:240`; keep the `Generate` (`:271`) and `Scan` (`:294`)
   store calls.
-- [ ] T006 [US1] Ensure `pkg/provider/manager.go` retains the client for shutdown
+- [x] T006 [US1] Ensure `pkg/provider/manager.go` retains the client for shutdown
   accounting but does not treat discovery-only noise as uncertain; preserve
   `startupUncertain` (`:70,145`) and `CleanupNormal` (`:143-152`) semantics.
-- [ ] T007 [US1] Confirm the `closeNormal` exit predicate
-  (`pkg/provider/client.go:215-233`, `:227-228`) still retains on force-kill
-  (`!Success`), prior self-exit (`exited`), missing process state, and
-  `startupUncertain`.
+- [x] T007 [US1] Confirm the `closeNormal` exit predicate still retains on
+  force-kill (`!Success`), non-zero prior self-exit, missing process state, and
+  `startupUncertain`. A status-0 self-exit racing the pre-shutdown sample is a
+  documented bounded limitation (see spec Clarifications), not a regression.
 
 ### Tests
 
-- [ ] T008 [P] [US1] Update/extend `TestManager_CleanupNormal_TracksRPCCompletion`
+- [x] T008 [P] [US1] Update/extend `TestManager_CleanupNormal_TracksRPCCompletion`
   so `describe-rpc` expects no error while `generate-rpc`/`scan-rpc` still
   expect uncertainty.
-- [ ] T009 [P] [US1] Update `TestProviderCommands_HandledVersusUncertain` so
+- [x] T009 [P] [US1] Update `TestProviderCommands_HandledVersusUncertain` so
   `describe-error` with graceful exit yields `unresolved=false`, no
   "retaining uncertain activity record" log, and a subsequent no-op
   `withWorkspaceMutation` succeeds.
-- [ ] T010 [P] [US1] Keep/extend `TestProviderCommands_ForcedShutdownRetainsRecord`
-  and add self-exit and startup-failure assertions (record retained).
-- [ ] T011 [US1] Add a cross-story regression: after US1, a discovery-only
-  Describe failure no longer leaves a record that fails `CheckNoActivity` inside
-  `withWorkspaceMutation` (`cmd/complyctl/cli/workspace_access.go:44`). Retain a
-  separate test that a genuinely uncertain record still blocks (fail-closed).
+- [x] T010 [P] [US1] Keep `TestProviderCommands_ForcedShutdownRetainsRecord` and
+  add CLI `describe-exit` (exit 44) and `startup-fail` rows asserting the record
+  is retained, plus the manager-level startup-failure test.
+- [x] T011 [US1] Add a cross-story regression (tagged `// T011` at the
+  `withWorkspaceMutation` assertion in `workspace_access_test.go`): after US1, a
+  discovery-only Describe failure no longer leaves a record that fails
+  `CheckNoActivity` inside `withWorkspaceMutation`
+  (`cmd/complyctl/cli/workspace_access.go:44`). Keep
+  `TestWorkspaceMutation_UnresolvedActivityPreventsRemoval` as the fail-closed
+  counterpart.
 
 **Checkpoint**: Recovery and all fail-closed boundaries covered; PR-1 ready.
 

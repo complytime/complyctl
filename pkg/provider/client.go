@@ -199,9 +199,18 @@ type Client struct {
 	gopluginClient *goplugin.Client
 	grpcClient     pluginv2.PluginClient
 	cmd            *exec.Cmd
-	uncertain      atomic.Bool
-	closeOnce      sync.Once
-	closeErr       error
+	// uncertain is set when a served Generate or Scan RPC fails. It does not
+	// cover Describe: a discovery failure is not evidence that a later
+	// operation's outcome is unknown. closeNormal still rejects abnormal
+	// process exits independently of this flag.
+	uncertain atomic.Bool
+	// servedOperation records that Generate or Scan was invoked on this
+	// client. It distinguishes an operation-bearing provider from a
+	// discovery-only one so a shutdown error names the actual risk, without
+	// weakening the fail-closed predicate in closeNormal.
+	servedOperation atomic.Bool
+	closeOnce       sync.Once
+	closeErr        error
 }
 
 // Close shuts down the managed provider. It is safe to call repeatedly.
@@ -224,9 +233,23 @@ func (c *Client) closeNormal() error {
 		// may force-kill. Per Testability, inspect our own exec.Cmd only after
 		// that join; PID disappearance or returning from Kill is not evidence
 		// of normal completion. This does not certify arbitrary descendants.
+		//
+		// Exited() samples a flag the go-plugin wait goroutine sets only after
+		// cmd.Wait() plus logging. A provider that self-exits with status 0
+		// inside that stale sample window is indistinguishable from a
+		// host-initiated graceful exit, so it is treated as normal shutdown
+		// rather than retained. Non-zero exits, forced kills, and uncertain
+		// operations are unaffected by this bounded limitation.
 		if exited || c.uncertain.Load() || c.cmd == nil ||
 			c.cmd.ProcessState == nil || !c.cmd.ProcessState.Success() {
-			c.closeErr = fmt.Errorf("provider %s completion or shutdown is uncertain", c.executablePath)
+			kind := "operation"
+			if !c.servedOperation.Load() {
+				kind = "discovery-only"
+			}
+			c.closeErr = fmt.Errorf(
+				"provider %s %s completion or shutdown is uncertain",
+				c.executablePath, kind,
+			)
 		}
 	})
 	return c.closeErr
@@ -237,7 +260,6 @@ func (c *Client) Describe(ctx context.Context, req *DescribeRequest) (*DescribeR
 
 	protoResp, err := c.grpcClient.Describe(ctx, &pluginv2.DescribeRequest{})
 	if err != nil {
-		c.uncertain.Store(true)
 		return nil, fmt.Errorf("Describe RPC failed: %w", err)
 	}
 
@@ -252,6 +274,7 @@ func (c *Client) Describe(ctx context.Context, req *DescribeRequest) (*DescribeR
 }
 
 func (c *Client) Generate(ctx context.Context, req *GenerateRequest) (*GenerateResponse, error) {
+	c.servedOperation.Store(true)
 	protoConfigs := make([]*pluginv2.AssessmentConfiguration, 0, len(req.Configuration))
 	for _, cfg := range req.Configuration {
 		protoConfigs = append(protoConfigs, &pluginv2.AssessmentConfiguration{
@@ -279,6 +302,7 @@ func (c *Client) Generate(ctx context.Context, req *GenerateRequest) (*GenerateR
 }
 
 func (c *Client) Scan(ctx context.Context, req *ScanRequest) (*ScanResponse, error) {
+	c.servedOperation.Store(true)
 	protoTargets := make([]*pluginv2.Target, 0, len(req.Targets))
 	for _, t := range req.Targets {
 		protoTargets = append(protoTargets, &pluginv2.Target{

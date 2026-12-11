@@ -37,6 +37,11 @@ func (lifecycleProvider) Describe(context.Context, *provider.DescribeRequest) (*
 	if os.Getenv(lifecycleHelperEnv) == "describe-rpc" {
 		return nil, status.Error(codes.Unavailable, "Describe transport failure")
 	}
+	if os.Getenv(lifecycleHelperEnv) == "describe-exit" {
+		// Stale/incompatible provider that self-exits during discovery:
+		// shutdown is not confirmed, so the activity record must be kept.
+		os.Exit(44)
+	}
 	return &provider.DescribeResponse{Healthy: true, Version: "lifecycle-test"}, nil
 }
 
@@ -55,7 +60,10 @@ func (lifecycleProvider) Scan(context.Context, *provider.ScanRequest) (*provider
 }
 
 func TestManager_CleanupNormal_TracksRPCCompletion(t *testing.T) {
-	for _, mode := range []string{"handled", "describe-rpc", "generate-rpc", "scan-rpc"} {
+	modes := []string{
+		"handled", "describe-rpc", "describe-exit", "generate-rpc", "scan-rpc",
+	}
+	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv(lifecycleHelperEnv, mode)
 			t.Setenv(complytime.SystemProviderDirEnvVar, t.TempDir())
@@ -68,7 +76,7 @@ func TestManager_CleanupNormal_TracksRPCCompletion(t *testing.T) {
 			// Safe fallback if an assertion stops the test before explicit cleanup.
 			defer func() { _ = mgr.CleanupNormal() }()
 			require.NoError(t, mgr.LoadProviders())
-			if mode == "describe-rpc" {
+			if mode == "describe-rpc" || mode == "describe-exit" {
 				assert.Empty(t, mgr.ListProviders(), "skipped clients still belong to cleanup")
 			} else {
 				loaded, err := mgr.GetProvider("lifecycle")
@@ -90,10 +98,13 @@ func TestManager_CleanupNormal_TracksRPCCompletion(t *testing.T) {
 				}
 			}
 			err = mgr.CleanupNormal()
-			if mode == "handled" {
-				require.NoError(t, err)
-			} else {
-				require.ErrorContains(t, err, "completion or shutdown is uncertain")
+			switch mode {
+			case "handled", "describe-rpc":
+				require.NoError(t, err, "discovery-only failure with graceful shutdown must not retain")
+			case "describe-exit":
+				require.ErrorContains(t, err, "discovery-only completion or shutdown is uncertain")
+			default:
+				require.ErrorContains(t, err, "operation completion or shutdown is uncertain")
 			}
 			assert.Equal(t, err, mgr.CleanupNormal(), "later cleanup cannot erase uncertainty")
 		})

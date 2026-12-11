@@ -25,8 +25,10 @@ Causal chain confirmed:
 **Decision**: remove `uncertain.Store(true)` from `Describe`; keep it for
 `Generate` (`:271`) and `Scan` (`:294`). Keep `startupUncertain`
 (`manager.go:70,145`) untouched. Recovery applies only when shutdown is
-confirmed by the exit-0 predicate. Force-kill (`!Success`), prior self-exit
-(`exited` captured before kill), and handshake failures remain fail-closed.
+confirmed by the exit-0 predicate. Force-kill (`!Success`), non-zero prior
+self-exit, and handshake failures remain fail-closed. A status-0 self-exit that
+races the pre-kill `Exited()` sample is treated as normal shutdown; this is a
+documented bounded limitation (a race-free re-probe is a follow-up).
 
 ## R2. Cleanup correctness (FR-006..FR-011)
 

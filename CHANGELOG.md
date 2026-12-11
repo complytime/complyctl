@@ -195,6 +195,13 @@
   end-of-life Fedora 43; retain Fedora 44/45, Rawhide, and existing
   CentOS Stream 9/10 build and RPM smoke coverage.
 
+- Provider recovery no longer leaves a workspace activity record that blocks
+  `clean`, `get`, or `init` after a discovery-only `Describe` RPC failure when
+  the provider then shuts down normally with exit 0. `CleanupNormal` errors now
+  name `discovery-only` versus `operation` risk, while force-kill, non-zero
+  self-exit, startup or handshake failure, and uncertain `Generate`/`Scan`
+  outcomes remain fail-closed. Spec:
+  `specs/006-cleanup-coordination-hardening/`.
 - Cleanup now refuses inventory globally, for both preview and execution, when
   a publication manifest binds a report that is already missing. The affected
   evaluation links cannot be bounded, so no evidence is deleted instead of

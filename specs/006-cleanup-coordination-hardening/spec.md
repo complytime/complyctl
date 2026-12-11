@@ -41,9 +41,11 @@ implementation begins.
   Markdown-delimiter finding remains **MEDIUM**.
 - Q: Should `Describe` failures recover unconditionally? -> A: No. Recovery is
   limited to a discovery-only failure whose provider shut down normally (exit
-  0). Force-killed-hung, prior-self-exit, and `startupUncertain` handshake
-  failures stay fail-closed per the "when provider shutdown is confirmed"
-  criterion.
+  0). Force-killed-hung, non-zero prior-self-exit, and `startupUncertain`
+  handshake failures stay fail-closed per the "when provider shutdown is
+  confirmed" criterion. A status-0 self-exit that races the pre-shutdown
+  sample is treated as confirmed normal shutdown; this bounded limitation is
+  documented at `closeNormal` and a race-free re-probe is a follow-up.
 - Q: Should the 8 MiB report bound be removed? -> A: No. Reads stay bounded.
   The bound may be raised and/or streamed, but per-report failures must be
   localized so one bad report cannot globally refuse cleanup inventory.
@@ -185,7 +187,9 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
 
 ### Edge Cases
 
-- Provider crashes or self-exits during `Describe` (record retained).
+- Provider crashes or self-exits non-zero during `Describe` (record retained).
+- Provider self-exits 0 during `Describe` within the pre-shutdown sample window
+  (treated as confirmed normal shutdown; bounded limitation).
 - Provider hangs during `Describe` and is force-killed (record retained).
 - Provider fails handshake before `Describe` (`startupUncertain` retained).
 - `get` invalidation races a concurrent scan holding a shared lock.
@@ -208,9 +212,11 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
   discovery-only `Describe` failure when the provider shut down normally
   (exit 0).
 - **FR-003**: The system MUST keep fail-closed behavior (retain the activity
-  record) for force-killed-hung providers, providers that self-exit/crash during
-  `Describe`, `startupUncertain` handshake/start failures, and any uncertain
-  `Generate` or `Scan` outcome.
+  record) for force-killed-hung providers, providers that self-exit/crash with
+  a non-zero status during `Describe`, `startupUncertain` handshake/start
+  failures, and any uncertain `Generate` or `Scan` outcome. A status-0
+  self-exit that races the pre-shutdown sample is treated as normal shutdown
+  (bounded limitation; see Clarifications).
 - **FR-004**: The system SHOULD track whether a client actually served an
   operation (or an explicit startup-skipped state) so discovery-only noise is
   classified distinctly from operation failures.

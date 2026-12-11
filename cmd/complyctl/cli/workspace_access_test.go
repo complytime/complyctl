@@ -122,6 +122,9 @@ func coordProviderMain() {
 		[]byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
 		os.Exit(27)
 	}
+	if os.Getenv(coordModeEnv) == "startup-fail" {
+		os.Exit(1)
+	}
 	coordBarrier("startup")
 	provider.Serve(coordTestProvider{})
 	// Serve has returned but the process has not exited. The host must still
@@ -135,6 +138,9 @@ func coordProviderMain() {
 type coordTestProvider struct{}
 
 func (coordTestProvider) Describe(context.Context, *provider.DescribeRequest) (*provider.DescribeResponse, error) {
+	if os.Getenv(coordModeEnv) == "describe-exit" {
+		os.Exit(44)
+	}
 	if os.Getenv(coordModeEnv) == "describe-error" {
 		return nil, status.Error(codes.Unavailable, "describe interrupted")
 	}
@@ -404,7 +410,9 @@ func TestProviderCommands_HandledVersusUncertain(t *testing.T) {
 		{"generate-handled", workspacecoord.OperationGenerate, false},
 		{"scan-rpc", workspacecoord.OperationScan, true},
 		{"generate-rpc", workspacecoord.OperationGenerate, true},
-		{"describe-error", workspacecoord.OperationScan, true},
+		{"describe-error", workspacecoord.OperationScan, false},
+		{"describe-exit", workspacecoord.OperationScan, true},
+		{"startup-fail", workspacecoord.OperationScan, true},
 		{"crash", workspacecoord.OperationScan, true},
 		{"timeout", workspacecoord.OperationScan, true},
 		{"abnormal-shutdown", workspacecoord.OperationScan, true},
@@ -416,6 +424,14 @@ func TestProviderCommands_HandledVersusUncertain(t *testing.T) {
 			assertCoordResolved(t, workspace, tc.unresolved)
 			if tc.unresolved {
 				assert.Contains(t, logs.String(), "retaining uncertain activity record")
+			} else {
+				assert.NotContains(t, logs.String(), "retaining uncertain activity record")
+			}
+			if tc.mode == "describe-error" {
+				// T011: a discovery-only failure must not fail CheckNoActivity
+				// inside withWorkspaceMutation.
+				require.NoError(t, withWorkspaceMutation(workspace, func() error { return nil }),
+					"discovery-only failure must not block later mutations")
 			}
 		})
 	}
