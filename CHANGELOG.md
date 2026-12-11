@@ -45,7 +45,7 @@
 - Linux cleanup mount-refusal tests have an opt-in `make test-filesystem`
   target with all 12 scenarios in race/CGO=1 and CGO=0 modes, retained execution
   evidence, and offline false-green regressions. An independent source-checkout
-  Testing Farm plan targets Fedora 43/44/45/rawhide x86_64; existing Fedora and
+  Testing Farm plan targets Fedora 44/45/rawhide x86_64; existing Fedora and
   CentOS RPM smoke checks keep their own plan. Historical four-target evidence
   at `b8d6c80f` verifies 96 child transcripts; it is not current-head native
   certification. The broader task 5.4 matrix and human task 10.9 verification
@@ -166,6 +166,9 @@
   reports remain unchanged. See
   [docs/EVIDENCE.md#step-source-qualification](docs/EVIDENCE.md#step-source-qualification).
   Spec: `openspec/changes/fix-step-complypack-lookup/`.
+- **ci**: Stop requesting Packit builds, tests, and downstream updates for
+  end-of-life Fedora 43; retain Fedora 44/45, Rawhide, and existing
+  CentOS Stream 9/10 build and RPM smoke coverage.
 
 - Cleanup now refuses inventory globally, for both preview and execution, when
   a publication manifest binds a report that is already missing. The affected

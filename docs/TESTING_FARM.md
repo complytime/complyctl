@@ -5,10 +5,10 @@ Packit checks in [.packit.yaml](../.packit.yaml). TMT selects one plan per job:
 
 - `rpm-smoke` waits for the existing Copr builds and selects only
   `^/plans/test-RPM-provide-content$`. It checks the installed RPM's version
-  and help on Fedora 43, 44, 45, rawhide, and CentOS Stream 9/10 x86_64.
+  and help on Fedora 44, 45, rawhide, and CentOS Stream 9/10 x86_64.
 - `filesystem` runs automatically for pull requests, independently of Copr
   (`skip_build: true`). It selects only `^/plans/test-filesystem$` on Fedora
-  43, 44, 45, and rawhide x86_64. It tests the PR source checkout, not an RPM.
+  44, 45, and rawhide x86_64. It tests the PR source checkout, not an RPM.
   It does not run on CentOS or duplicate the RPM smoke check.
 
 ## Run the Linux filesystem check
@@ -25,7 +25,7 @@ The first command requires Linux, make, Python 3.10+, Git, Go compatible with
 diagnostic utilities. The TMT plan installs these prerequisites. The runner
 forces `GOTOOLCHAIN=local`: it uses the Go binary on `PATH`, without downloading
 a replacement toolchain. `go.mod` requires Go 1.26.11. The user-provided distro
-versions are Fedora 43/44 Go 1.26.11 and Fedora 45 Go 1.27.4. Every run records
+versions are Fedora 44 Go 1.26.11 and Fedora 45 Go 1.27.4. Every run records
 the actual version, including rawhide; an incompatible version fails the check.
 
 The check needs private user and mount namespaces, bind mounts, tmpfs,

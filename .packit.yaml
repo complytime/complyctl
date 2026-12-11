@@ -28,7 +28,6 @@ jobs:
           fedora-rawhide-x86_64: {}
           fedora-45-x86_64: {}
           fedora-44-x86_64: {}
-          fedora-43-x86_64: {}
           centos-stream-10-x86_64:
               additional_repos:
                   - https://dl.fedoraproject.org/pub/epel/10/Everything/x86_64/
@@ -45,7 +44,6 @@ jobs:
           fedora-rawhide-x86_64: {}
           fedora-45-x86_64: {}
           fedora-44-x86_64: {}
-          fedora-43-x86_64: {}
           centos-stream-10-x86_64:
               additional_repos:
                   - https://dl.fedoraproject.org/pub/epel/10/Everything/x86_64/
@@ -64,7 +62,6 @@ jobs:
           fedora-rawhide-x86_64: {}
           fedora-45-x86_64: {}
           fedora-44-x86_64: {}
-          fedora-43-x86_64: {}
 
     # https://packit.dev/docs/fedora-releases-guide
     # Propose Downstream PRs once a Upstream release is out
@@ -74,7 +71,6 @@ jobs:
           - rawhide
           - f45
           - f44
-          - f43
 
     # Automatically submit builds to Koji after PR is merged into dist-git
     - job: koji_build
@@ -83,7 +79,6 @@ jobs:
           - rawhide
           - f45
           - f44
-          - f43
 
     # Trigger Bodhi update for released Fedora versions
     - job: bodhi_update
@@ -91,4 +86,3 @@ jobs:
       dist_git_branches:
           - f45
           - f44
-          - f43
