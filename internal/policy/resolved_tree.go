@@ -32,6 +32,7 @@ type resolvedCatalog struct {
 
 type resolvedAssessment struct {
 	ID                 string             `json:"id"`
+	OwnerID            string             `json:"owner_id"`
 	RequirementID      string             `json:"requirement_id"`
 	EvaluatorID        string             `json:"evaluator_id"`
 	Parameters         map[string]string  `json:"parameters,omitempty"`
@@ -71,7 +72,11 @@ func ResolvedTreeDigest(graph *DependencyGraph) (string, error) {
 	sortCatalogs(tree.Controls)
 	sortCatalogs(tree.Guidelines)
 	for _, assessment := range graph.Assessments {
-		tree.Assessments = append(tree.Assessments, resolvedAssessment(assessment))
+		tree.Assessments = append(tree.Assessments, resolvedAssessment{
+			ID: assessment.ID, OwnerID: graph.PlanOwners[assessment.ID].ID,
+			RequirementID: assessment.RequirementID, EvaluatorID: assessment.EvaluatorID,
+			Parameters: assessment.Parameters, AuthoredParameters: assessment.AuthoredParameters,
+		})
 	}
 	// encoding/json sorts map keys, including assessment parameter maps.
 	data, err := json.Marshal(tree)

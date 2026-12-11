@@ -382,6 +382,15 @@ packages organized by domain responsibility.
 
 ## Recent Changes
 - fix-post-create-policy-anchor: devcontainer bundle registration anchored to `policies:` via `.devcontainer/scripts/register-bundle-policy.sh` regardless of section order (`policies:` -> `complypacks:` -> `targets:`, reordered, or `policies:` last); exact-line `grep -qxF` idempotency avoids `foo` vs `foo-bar` substring collisions; warning-only baseline for entries misfiled under `complypacks:` (on success, stdout tokens `inserted|present|misfiled`, warning names misfiled line number and enclosing block `line N under '<block>:'`, no automatic self-heal; error paths print no token); atomic same-directory `mktemp` rewrite with `trap` cleanup and mode preservation; LF/two-space/column-0 convention documented; offline suite `tests/post_create_registration_test.sh` as `make test-post-create-registration` (no Docker/registry/network) and CI wiring in `ci_local.yml` (#749)
+- correct-evallog-definition-references: `internal/policy/` retains declaring
+  Policy documents and plan owners; `internal/output/` binds controls and
+  requirements to their actual catalog and plans to their declaring Policy.
+  New canonical mappings use source metadata without URL repair. Unknown or
+  conflicting ownership and newly claimed evidence tokens refuse the affected
+  target while valid targets retain their reports. `NewEvaluator` requires
+  bindings for nonempty results; `NewLegacyEvaluator` is explicit historical
+  replay/fixture support, not a scan path. `Err()` and report writers guard
+  sticky assembly failures. Evidence/routing/filenames/cleanup remain unchanged.
 - target-name-evallog: `complyctl scan` accepts optional `targets[].name`
   in workspace config and writes it to `target.name` in YAML and JSON
   EvaluationLogs. `TargetConfig` gains `Name` and `EffectiveName()`;

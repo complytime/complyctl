@@ -96,21 +96,26 @@ select_evaluation_log() {
 # instance across assessments is allowed; inconsistent instance identities fail.
 validate_mapped_evidence() {
     local workspace="$1" log="$2" policy="$3" target="$4" requirement="$5"
+    local catalog="$6" control="$7"
     local sources source coordinate digest reference url path url_path actual role records='[]'
     sources=$(jq -ecs --arg policy "${policy}" --arg target "${target}" \
-        --arg requirement "${requirement}" '
+        --arg requirement "${requirement}" --arg catalog "${catalog}" --arg control "${control}" '
         def text: type == "string" and length > 0 and
             (test("[\u0000-\u001f\u007f]") | not);
-        # Provider IDs distinguish attestation roles. References use the
-        # resolved repository identity, not a workspace policy alias.
+        # The repository identifies the log, while the known fixture catalog
+        # owns the expected control and requirement. Resolve its mapping once.
         def role($prefix): (.id | type == "string") and (.id | startswith($prefix));
         select(length == 1) | .[0] |
         select(.metadata.id == $policy and .target.id == $target) |
         select((.evaluations | type == "array") and
             (.metadata."mapping-references" | type == "array")) |
-        [.evaluations[]."assessment-logs"[] |
+        .metadata."mapping-references" as $references |
+        select(([$references[] | select(.id == $catalog)] | length) == 1) |
+        [.evaluations[] |
+            select(.control."reference-id" == $catalog and .control."entry-id" == $control) |
+            ."assessment-logs"[] |
             select(.requirement."entry-id" == $requirement and
-                .requirement."reference-id" == $policy)] |
+                .requirement."reference-id" == $catalog)] |
         select(length > 0) |
         if any(.[]; (.evidence | type) != "array") then error("evidence must be an array")
         else . end |
@@ -183,11 +188,12 @@ validate_mapped_evidence() {
 # instances even if the two evaluations returned identical artifact bytes.
 validate_evidence_history() {
     local workspace="$1" first="$2" second="$3" policy="$4" target="$5" requirement="$6"
+    local catalog="$7" control="$8"
     local earlier later
     earlier=$(validate_mapped_evidence "${workspace}" "${first}" "${policy}" \
-        "${target}" "${requirement}") || return 1
+        "${target}" "${requirement}" "${catalog}" "${control}") || return 1
     later=$(validate_mapped_evidence "${workspace}" "${second}" "${policy}" \
-        "${target}" "${requirement}") || return 1
+        "${target}" "${requirement}" "${catalog}" "${control}") || return 1
     jq -en --argjson earlier "${earlier}" --argjson later "${later}" '
         all(["id", "reference", "coordinate", "path"][]; . as $key |
             all($earlier[]; .[$key] as $value | all($later[]; .[$key] != $value)))

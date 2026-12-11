@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,6 +42,7 @@ type scanOptions struct {
 // Bundling them into a struct prevents parameter-transposition bugs across
 // the identically-typed map[string]string arguments.
 type resolvedMappings struct {
+	definitions        *policy.DefinitionContext
 	reqToControl       map[string]string
 	reqToPlan          map[string]string
 	reqToComplypackRef map[string]string
@@ -472,6 +474,7 @@ func ensureGenerated(ctx context.Context, cacheDir, dataDir, baseDir string, mgr
 func runScanAndReport(ctx context.Context, formats []string, logFormat string, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, reqToComplypackRef map[string]string, policyTargets []complytime.TargetConfig, repository, eid string, graph *policy.DependencyGraph, targetIDs []string, baseDir string, showPassing bool, publications ...*scanPublication) error {
 	planToReq := extractPlanToReqMap(graph)
 	mappings := resolvedMappings{
+		definitions:        policy.NewDefinitionContext(graph),
 		reqToControl:       extractReqToControlMap(graph),
 		reqToPlan:          reverseMap(planToReq),
 		reqToComplypackRef: reqToComplypackRef,
@@ -493,7 +496,7 @@ func runScanAndReport(ctx context.Context, formats []string, logFormat string, m
 func processScanOutput(formats []string, logFormat string, scanOut *scanOutput, repository string, mappings *resolvedMappings, policyRefs []gemara.MappingReference, policyTargets []complytime.TargetConfig, eid string, targetIDs []string, baseDir string, showPassing bool, publications ...*scanPublication) error {
 	reportOperationalWarnings(scanOut.errors)
 
-	evaluators, collisions, discardedTitles := buildEvaluators(
+	evaluators, collisions, discardedTitles, bindingErr := buildEvaluators(
 		repository, mappings, policyRefs,
 		scanOut.mappingReferences, policyTargets,
 		scanOut.assessments, scanOut.assessmentTargets,
@@ -502,18 +505,27 @@ func processScanOutput(formats []string, logFormat string, scanOut *scanOutput, 
 	reportDiscardedMappingRefs(discardedTitles)
 
 	outDir := filepath.Join(baseDir, complytime.WorkspaceDir, complytime.ScanOutputDir)
-	for _, eval := range evaluators {
-		if err := writeScanReports(formats, logFormat, eval, outDir, repository, publications...); err != nil {
-			return err
-		}
+	if err := writeTargetReports(formats, logFormat, evaluators, outDir, repository, publications...); err != nil {
+		return errors.Join(bindingErr, err)
 	}
 
 	fmt.Println(output.FormatScanSummary(scanOut.assessments, scanOut.assessmentTargets, mappings.reqToControl, eid, targetIDs, showPassing))
 
 	if err := checkOperationalErrors(scanOut.errors); err != nil {
-		return err
+		return errors.Join(bindingErr, err)
 	}
-	return checkNothingAssessed(scanOut.assessments)
+	return errors.Join(bindingErr, checkNothingAssessed(scanOut.assessments))
+}
+
+func writeTargetReports(formats []string, logFormat string, evaluators []*output.Evaluator,
+	outDir, repository string, publications ...*scanPublication,
+) error {
+	for _, evaluator := range evaluators {
+		if err := writeScanReports(formats, logFormat, evaluator, outDir, repository, publications...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // reportOperationalWarnings prints provider-reported operational errors as
@@ -591,48 +603,56 @@ func buildEvaluators(
 	policyTargets []complytime.TargetConfig,
 	allAssessments []provider.AssessmentLog,
 	assessmentTargets []string,
-) ([]*output.Evaluator, []output.MappingCollision, []string) {
+) ([]*output.Evaluator, []output.MappingCollision, []string, error) {
 	evaluators := make([]*output.Evaluator, 0, len(policyTargets))
 	seenCollision := make(map[string]bool)
 	var allCollisions []output.MappingCollision
 	var allDiscarded []string
+	var bindingErrors []error
 
 	for _, target := range policyTargets {
 		targetProviderRefs := perTargetRefs[target.ID]
-		mergedRefs, collisions, discarded :=
-			output.MergeMappingReferences(
-				policyRefs, targetProviderRefs,
-			)
-
-		// Deduplicate collisions across targets: the same
-		// policy-vs-provider collision on two targets is one
-		// user-facing warning.
-		for _, c := range collisions {
-			if !seenCollision[c.ID] {
-				seenCollision[c.ID] = true
-				allCollisions = append(allCollisions, c)
-			}
-		}
-		allDiscarded = append(allDiscarded, discarded...)
-
 		eval := output.NewEvaluator(
 			repository, target.ID, target.Name,
 			mappings.reqToControl, mappings.reqToPlan,
-			mappings.reqToComplypackRef, mergedRefs,
+			mappings.reqToComplypackRef, nil,
 		)
 
-		var targetAssessments []provider.AssessmentLog
-		for j, a := range allAssessments {
-			if assessmentTargets[j] == target.ID {
-				targetAssessments = append(
-					targetAssessments, a,
-				)
+		targetAssessments := assessmentsForTarget(target.ID, allAssessments, assessmentTargets)
+		collisions, discarded, err := eval.BindDefinitions(mappings.definitions, targetAssessments,
+			policyRefs, targetProviderRefs)
+		if err != nil {
+			bindingErrors = append(bindingErrors, err)
+			continue
+		}
+		// The same authored/provider collision across targets is one warning.
+		for _, collision := range collisions {
+			if !seenCollision[collision.ID] {
+				seenCollision[collision.ID] = true
+				allCollisions = append(allCollisions, collision)
 			}
 		}
+		allDiscarded = append(allDiscarded, discarded...)
 		eval.AddTarget(targetAssessments)
+		if err := eval.Err(); err != nil {
+			bindingErrors = append(bindingErrors, err)
+			continue
+		}
 		evaluators = append(evaluators, eval)
 	}
-	return evaluators, allCollisions, allDiscarded
+	return evaluators, allCollisions, allDiscarded, errors.Join(bindingErrors...)
+}
+
+func assessmentsForTarget(targetID string, assessments []provider.AssessmentLog,
+	assessmentTargets []string,
+) []provider.AssessmentLog {
+	var result []provider.AssessmentLog
+	for index, assessment := range assessments {
+		if assessmentTargets[index] == targetID {
+			result = append(result, assessment)
+		}
+	}
+	return result
 }
 
 // filterTargetByID narrows a target slice to the single target matching the
@@ -860,6 +880,9 @@ func scanSingleTarget(
 }
 
 func writeScanReports(formats []string, logFormat string, eval *output.Evaluator, outDir, repository string, publications ...*scanPublication) error {
+	if err := eval.Err(); err != nil {
+		return err
+	}
 	logPath, err := eval.Write(outDir, logFormat)
 	if err != nil {
 		return fmt.Errorf("failed to write evaluation log: %w", err)
@@ -877,6 +900,10 @@ func writeScanReports(formats []string, logFormat string, eval *output.Evaluator
 // rather than aborting the scan — secondary reports are best-effort outputs
 // derived from the EvaluationLog (which is already written).
 func writeFormatReports(formats []string, eval *output.Evaluator, logPath, outDir, repository string, publications ...*scanPublication) {
+	if err := eval.Err(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: secondary reports refused: %v\n", err)
+		return
+	}
 	var warnings []string
 	for _, f := range formats {
 		var err error

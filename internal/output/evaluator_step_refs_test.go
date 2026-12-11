@@ -84,7 +84,7 @@ func TestEvaluator_Write_StepReferenceMatchIdentity(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, format := range []string{"json", "yaml"} {
 				t.Run(format, func(t *testing.T) {
-					eval := output.NewEvaluator("pol", "tgt", "", nil, tt.fallback, tt.refs, nil)
+					eval := output.NewLegacyEvaluator("pol", "tgt", "", nil, tt.fallback, tt.refs, nil)
 					eval.AddTarget([]provider.AssessmentLog{{
 						PlanID: tt.plan, RequirementID: "req-1",
 						Steps: []provider.Step{
@@ -120,7 +120,7 @@ func TestEvaluator_Write_SharedRequirementStepReferences(t *testing.T) {
 		t.Run(plans[0], func(t *testing.T) {
 			for _, format := range []string{"json", "yaml"} {
 				t.Run(format, func(t *testing.T) {
-					eval := output.NewEvaluator("pol", "tgt", "", nil, nil, refs, nil)
+					eval := output.NewLegacyEvaluator("pol", "tgt", "", nil, nil, refs, nil)
 					for _, plan := range plans {
 						eval.AddTarget([]provider.AssessmentLog{{
 							PlanID: plan, RequirementID: "shared-requirement",

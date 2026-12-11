@@ -20,7 +20,8 @@ assert_mapped_ampel_evidence() {
         return 1
     fi
     if ! records=$(validate_mapped_evidence "${WORK_DIR}" "${log}" \
-        "${AMPEL_REPOSITORY}" "${AMPEL_TARGET}" "${AMPEL_REQUIREMENT}"); then
+        "${AMPEL_REPOSITORY}" "${AMPEL_TARGET}" "${AMPEL_REQUIREMENT}" \
+        "${AMPEL_CATALOG_ID}" "${AMPEL_CONTROL_ID}"); then
         fail 'scan: mapped Ampel/Snappy evidence integrity, linkage, and requirement content'
         return 1
     fi

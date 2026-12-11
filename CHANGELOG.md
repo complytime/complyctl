@@ -17,6 +17,26 @@
   consumers can select the control-level format.
   Spec: `openspec/specs/oscal-assessment-results/spec.md`
 
+- **BREAKING**: EvaluationLog definition references now identify the owning control
+  catalog and each plan's declaring Policy, including imports, rather
+  than the configured policy selector. Consumers MUST resolve these IDs
+  through metadata mapping references; JSON/YAML field shapes and
+  provider APIs remain unchanged. Missing or ambiguous ownership and
+  conflicting new definition/evidence mappings refuse publication.
+  Ambiguity detection includes resolved guidance catalogs, so an authored
+  guidance mapping cannot mask a same-ID declaring Policy.
+  Evidence tokens, routing selectors, target names, filenames, cleanup
+  rules, and historical files remain unchanged. Authored URLs are not
+  repaired. See `docs/EVIDENCE.md#resolve-definition-references`.
+  Before upgrading, give owning catalogs authored `metadata.id` values and
+  bind plan `requirement-id` values to actual catalog assessment requirements,
+  not control IDs. Known mapping/document versions must agree, and duplicate
+  Policy metadata IDs are refused. New definition IDs that claim undeclared
+  evidence tokens or overlap provider mappings with unproven document identity
+  now refuse the affected target with a non-zero scan exit; valid targets still
+  publish. The first scan may automatically regenerate provider artifacts.
+  Spec: `openspec/changes/correct-evallog-definition-references/`.
+
 ### Added
 
 - `complyctl scan` accepts an optional `targets[].name` in the workspace

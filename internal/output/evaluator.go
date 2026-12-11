@@ -15,12 +15,19 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"github.com/complytime/complyctl/internal/complytime"
+	"github.com/complytime/complyctl/internal/policy"
 	"github.com/complytime/complyctl/pkg/provider"
 )
 
 // Evaluator accumulates provider assessments for a single target and produces
 // a gemara.EvaluationLog grouped by control.
 type Evaluator struct {
+	definitions        *policy.DefinitionContext
+	legacyReferences   bool
+	assemblyErr        error
+	addedReferences    map[string]gemara.MappingReference
+	boundDocuments     map[string]policy.DefinitionDocument
+	providerReferences []provider.MappingReference
 	policyID           string
 	targetID           string
 	targetName         string
@@ -44,7 +51,9 @@ func defaultMap(m map[string]string) map[string]string {
 	return m
 }
 
-// NewEvaluator creates an Evaluator scoped to a single target.
+// NewEvaluator creates an Evaluator scoped to a single target. Nonempty results
+// require a successful BindDefinitions call before AddTarget. Empty evaluation
+// logs need no definition bindings.
 //
 // Parameters:
 //   - targetName: raw configured display name for the target, written to the
@@ -75,6 +84,25 @@ func NewEvaluator(policyID, targetID, targetName string, reqToControl, reqToPlan
 	}
 }
 
+// NewLegacyEvaluator constructs historical selector-qualified logs for replay
+// and compatibility fixtures. New scan paths MUST use NewEvaluator and bind
+// resolved definitions instead; this constructor deliberately retains old joins.
+func NewLegacyEvaluator(policyID, targetID, targetName string,
+	reqToControl, reqToPlan, reqToComplypackRef map[string]string,
+	mappingReferences []gemara.MappingReference,
+) *Evaluator {
+	evaluator := NewEvaluator(policyID, targetID, targetName,
+		reqToControl, reqToPlan, reqToComplypackRef, mappingReferences)
+	evaluator.legacyReferences = true
+	return evaluator
+}
+
+// Err returns the first result-assembly failure. A failed evaluator MUST NOT
+// be passed to formatters; Write refuses it before performing any filesystem I/O.
+func (e *Evaluator) Err() error {
+	return e.assemblyErr
+}
+
 // TargetID returns the target identifier for this evaluator.
 func (e *Evaluator) TargetID() string {
 	return e.targetID
@@ -88,23 +116,32 @@ func (e *Evaluator) TargetName() string {
 }
 
 // AddTarget converts provider assessment results for one target into
-// gemara ControlEvaluations, grouping assessments by control.
+// gemara ControlEvaluations, grouping assessments by control. It validates
+// ownership before mutation and records failures in Err. After a failure,
+// subsequent calls leave all accumulated state unchanged.
 func (e *Evaluator) AddTarget(assessments []provider.AssessmentLog) {
+	if e.assemblyErr != nil {
+		return
+	}
+	if err := e.validateBoundAssessments(assessments); err != nil {
+		e.assemblyErr = err
+		return
+	}
+	e.addValidatedTarget(assessments)
+}
+
+func (e *Evaluator) addValidatedTarget(assessments []provider.AssessmentLog) {
 	for i := range assessments {
 		a := &assessments[i]
-		controlID := e.resolveControl(a.RequirementID)
+		control := e.controlMapping(a.RequirementID)
+		controlID := control.EntryId
 
 		gemaraAssessment, stepNames := e.providerToGemaraAssessment(a)
 
 		ce, exists := e.controlEvals[controlID]
 		if !exists {
 			ce = &gemara.ControlEvaluation{
-				Name:   controlID,
-				Result: gemara.NotRun,
-				Control: gemara.EntryMapping{
-					ReferenceId: e.policyID,
-					EntryId:     controlID,
-				},
+				Name: controlID, Result: gemara.NotRun, Control: control,
 			}
 			e.controlEvals[controlID] = ce
 			e.controlOrder = append(e.controlOrder, controlID)
@@ -123,7 +160,8 @@ func (e *Evaluator) AddTarget(assessments []provider.AssessmentLog) {
 }
 
 // GemaraLog returns the assembled gemara.EvaluationLog with fully populated
-// metadata, aggregated result, and target resource.
+// metadata, aggregated result, and target resource. Callers MUST check Err
+// before using the result, especially when calling secondary formatters directly.
 func (e *Evaluator) GemaraLog() *gemara.EvaluationLog {
 	evals := make([]*gemara.ControlEvaluation, 0, len(e.controlEvals))
 	for _, id := range e.controlOrder {
@@ -171,6 +209,9 @@ func (e *Evaluator) GemaraLog() *gemara.EvaluationLog {
 // YAML. It uses a shadow struct to replace gemara.AssessmentStep function
 // closures with human-readable step identity strings.
 func (e *Evaluator) Write(outDir, logFormat string) (string, error) {
+	if err := e.Err(); err != nil {
+		return "", err
+	}
 	evalLog := e.GemaraLog()
 	serializable := e.toSerializable(evalLog)
 
@@ -228,10 +269,7 @@ func (e *Evaluator) providerToGemaraAssessment(a *provider.AssessmentLog) (*gema
 	}
 
 	gemaraLog := &gemara.AssessmentLog{
-		Requirement: gemara.EntryMapping{
-			ReferenceId: e.policyID,
-			EntryId:     a.RequirementID,
-		},
+		Requirement:     e.requirementMapping(a.RequirementID),
 		Description:     desc,
 		Result:          result,
 		Message:         msg,
@@ -275,10 +313,8 @@ func (e *Evaluator) providerToGemaraAssessment(a *provider.AssessmentLog) (*gema
 		planID = e.reqToPlan[a.RequirementID]
 	}
 	if planID != "" {
-		gemaraLog.Plan = &gemara.EntryMapping{
-			ReferenceId: e.policyID,
-			EntryId:     planID,
-		}
+		plan := e.planMapping(planID)
+		gemaraLog.Plan = &plan
 	}
 
 	// Collect step names so the shadow struct serialization can produce
