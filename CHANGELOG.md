@@ -162,8 +162,9 @@
   requirement IDs differ. Requirement-scoped assessments retain exact
   requirement lookup. Missing or empty plan references keep provider
   step names bare rather than borrowing a requirement's source.
-  JSON and YAML share this behavior; provider names and historical
-  reports remain unchanged. See `docs/EVIDENCE.md`.
+  JSON and YAML share this behavior; provider step names and historical
+  reports remain unchanged. See
+  [docs/EVIDENCE.md#step-source-qualification](docs/EVIDENCE.md#step-source-qualification).
   Spec: `openspec/changes/fix-step-complypack-lookup/`.
 
 - Cleanup now refuses inventory globally, for both preview and execution, when

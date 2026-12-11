@@ -28,6 +28,14 @@ was performed.
 - `CHANGELOG.md`: records the user-visible qualification fix.
 - `AGENTS.md`: the separately requested local-first workflow edit
   remains; no new structure, command, or convention needs documenting.
+  Its Recent Changes index is intentionally unchanged; the behavior fix
+  is documented in `CHANGELOG.md` and `docs/EVIDENCE.md`.
+- `.opencode/commands/uf.agent-brief.md` section 7 still emits the
+  superseded planning commit/push prerequisite. This `uf v0.17.0`
+  scaffolded template needs an upstream unbound-force correction, not
+  a local fork. Until that correction, the maintainer-amended
+  `AGENTS.md` is authoritative; regeneration must preserve its
+  local-first rule.
 - `README.md`: no overview or invocation changes.
 - `docs/man/complyctl.md` and `docs/man/complyctl.1`: no CLI flags,
   arguments, defaults, or configuration changes.
@@ -44,8 +52,13 @@ was performed.
   names/references and missing cache sources.
 - FR-005: builder-to-report tests use actual persisted cache state
   and exact builder keys for parsed JSON/YAML steps.
+  They assemble `resolvedMappings` directly; the unchanged scan
+  call-site wiring remains covered by existing E2E execution rather
+  than a new scan-entrypoint qualifier assertion.
 - FR-006: integration assertions preserve unrelated fields and
   retained bytes; production changes only source lookup and GoDoc.
+  Provider-request shape and generation reuse rely on existing E2E
+  regressions, not newly added provider-request assertions.
 
 ## Verification environment
 
@@ -119,11 +132,11 @@ removed; constructor and builder contracts remain unchanged.
   branch-caused finding is absent. See `crapload-final.log`,
   `crapload-final.json`, and `crapload-baseline.log`.
 - Gaze reports unchanged `toSerializable` and `formatStepIdentity`
-  scores of 5 and 3. It omits pure `assessmentMatchID` from both full
-  and package-local score output; no tool-generated score is claimed
-  for it. Its cyclomatic complexity is 3 (two boolean decisions),
-  and 100% statement coverage gives a calculated CRAP of 3, below
-  30. The package-local diagnostic is retained in
+  scores of 5 and 3. Its `new_functions` output reports
+  `assessmentMatchID` with complexity 3, 100% line coverage, CRAP 3,
+  and status `new`, below the new-function threshold of 30.
+  The quality reporter does not map the new tests; that is separate
+  from CRAP scoring. The package-local diagnostic is retained in
   `gaze-output-final.json`/`gaze-output-final.log`; its five baseline
   regressions concern unchanged output functions.
 - Final `make api-compatibility` repeats the inherited Git-template
@@ -138,3 +151,6 @@ removed; constructor and builder contracts remain unchanged.
   Review council and
   outstanding inherited verification remain follow-up prerequisites
   for submission/finalization.
+- The baseline still lists removed `resolveComplypackRef`; prune it
+  only through a separately authorized baseline refresh, not by
+  changing this branch's gates.

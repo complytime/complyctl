@@ -107,8 +107,8 @@ target:
 ## Step Source Qualification
 
 In both JSON and YAML EvaluationLogs, `assessment-logs[].steps`
-contains provider step names. When a selected complypack reference
-is available, the host qualifies each nonempty name as
+contains one entry per provider step. When a selected complypack
+reference is available, the host qualifies each nonempty name as
 `<repository>@<digest>#<step-name>`. This identifies the selected
 source without renaming the provider's check.
 
