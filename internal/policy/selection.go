@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/opencontainers/go-digest"
@@ -68,7 +69,11 @@ func ResolveControlSelection(
 		}
 		_, known := catalog[id]
 		if !known {
-			available := strings.Join(slices.Sorted(maps.Keys(catalog)), ", ")
+			ids := slices.Sorted(maps.Keys(catalog))
+			for i := range ids {
+				ids[i] = printableControlID(ids[i])
+			}
+			available := strings.Join(ids, ", ")
 			if available == "" {
 				available = "none"
 			}
@@ -116,6 +121,18 @@ func ResolveControlSelection(
 	return ControlSelection{
 		ControlIDs: controlIDs, ExcludedControlIDs: excludedIDs, Configs: configs,
 	}, nil
+}
+
+func printableControlID(id string) string {
+	if strings.TrimSpace(id) != id || strings.ContainsAny(id, ",\"\\") {
+		return strconv.Quote(id)
+	}
+	for _, r := range id {
+		if !strconv.IsPrint(r) {
+			return strconv.Quote(id)
+		}
+	}
+	return id
 }
 
 // ScopeDigest identifies the distinct requirement IDs that generation will use.

@@ -26,14 +26,20 @@ func splitControlIDs(values []string) []string {
 	return ids
 }
 
-func validateControlItems(values []string, flag string) error {
+func validateControlItems(values []string, flag, policyID, target string) error {
+	selectionContext := " (policy not resolved)"
+	if policyID != "" {
+		selectionContext = fmt.Sprintf(" for policy %q", policyID)
+	} else if target != "" {
+		selectionContext = fmt.Sprintf(" for target %q", target)
+	}
 	ids := splitControlIDs(values)
 	if len(ids) == 0 {
-		return fmt.Errorf("--%s: empty control selection", flag)
+		return fmt.Errorf("--%s: empty control selection%s", flag, selectionContext)
 	}
 	for _, id := range ids {
 		if strings.TrimSpace(id) == "" {
-			return fmt.Errorf("--%s: empty control item", flag)
+			return fmt.Errorf("--%s: empty control item%s", flag, selectionContext)
 		}
 	}
 	return nil

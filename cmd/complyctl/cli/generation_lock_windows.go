@@ -87,7 +87,7 @@ func verifyWindowsGenerationDir(dir *os.Root, before os.FileInfo) error {
 }
 
 func checkWindowsGenerationFile(dir *os.Root, create bool) error {
-	info, err := dir.Lstat("generation.lock")
+	info, err := dir.Lstat(generationLockFilename)
 	if err != nil {
 		if os.IsNotExist(err) && create {
 			return nil
@@ -108,7 +108,7 @@ func openWindowsGenerationFile(dir *os.Root, create bool) (*os.File, error) {
 	if create {
 		flags |= os.O_CREATE
 	}
-	file, err := dir.OpenFile("generation.lock", flags, 0o600)
+	file, err := dir.OpenFile(generationLockFilename, flags, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open generation lock file: %w", err)
 	}
@@ -123,7 +123,7 @@ func verifyWindowsGenerationFile(dir *os.Root, file *os.File) error {
 	if err != nil {
 		return fmt.Errorf("inspect opened generation lock file: %w", err)
 	}
-	currentLock, err := dir.Lstat("generation.lock")
+	currentLock, err := dir.Lstat(generationLockFilename)
 	if err != nil {
 		return fmt.Errorf("reinspect generation lock file: %w", err)
 	}

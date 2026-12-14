@@ -12,7 +12,10 @@ import (
 	"github.com/complytime/complyctl/internal/workspacecoord"
 )
 
-const generationLockRetry = 25 * time.Millisecond
+const (
+	generationLockFilename = "generation.lock"
+	generationLockRetry    = 25 * time.Millisecond
+)
 
 // Keep the lock file in place so competing commands always lock the same file.
 func lockWorkspaceGeneration(ctx context.Context, baseDir string) (func(), error) {

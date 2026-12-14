@@ -213,11 +213,12 @@ Output written to `./.complytime/scan/`.
 | Exit Code | Meaning |
 | :--- | :--- |
 | `0` | Scan completed without operational errors and at least one requirement was assessed |
-| non-zero | Operational or report-writing error, or zero requirements assessed (partial results may be written) |
+| non-zero | Operational error, EvaluationLog write failure, or zero requirements assessed (partial results may be written) |
 
 Policy violations (failed requirements) do **not** cause a non-zero exit.
 Operational errors (missing tools, clone failures, auth errors, zero
 requirements assessed) do.
+Secondary formatter failures produce warnings and do not change the exit code.
 
 For a filtered multi-target scan, a target without selected assessments
 receives no report and produces a warning. The scan can still exit `0`
