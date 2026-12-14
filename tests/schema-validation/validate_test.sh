@@ -3,6 +3,7 @@
 # Exercise the real pinned CUE validator, not a stand-in schema or parser.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 FIXTURES=$(mktemp -d)
 trap 'rm -rf "${FIXTURES}"' EXIT
 for tool in cue jq; do
@@ -46,12 +47,12 @@ evaluations:
 YAML
 # CUE supplies the already-required parser; no extra YAML dependency is needed.
 cue export "${FIXTURES}/valid.yaml" > "${FIXTURES}/json/evaluation-log-ampel.json"
-sed -e 's/result: Passed/result: Not Run/g' \
-    -e 's/message: Force push blocked/message: Not executed because the control was excluded from the scan/g' \
-    -e 's/steps: \[check\]/steps: [Not executed]/' \
-    -e '/start: /d' "${FIXTURES}/valid.yaml" > "${FIXTURES}/excluded/evaluation-log-excluded.yaml"
-cue export "${FIXTURES}/excluded/evaluation-log-excluded.yaml" \
-    > "${FIXTURES}/excluded/evaluation-log-excluded.json"
+(cd "${REPO_ROOT}" && go run ./tests/schema-validation/fixture "${FIXTURES}/excluded")
+jq -e 'any(.evaluations[]; .control["entry-id"] == "AC-1" and
+    .result == "Not Run" and (.message | contains("excluded")) and
+    any(.["assessment-logs"][]; .requirement["entry-id"] == "req-1" and
+        .result == "Not Run" and .steps == ["Not executed"]))' \
+    "${FIXTURES}"/excluded/evaluation-log-*.json >/dev/null
 cp "${FIXTURES}/valid.yaml" "${FIXTURES}/mixed/evaluation-log-opa.yaml"
 cp "${FIXTURES}/json/evaluation-log-ampel.json" "${FIXTURES}/mixed/"
 sed 's/name: complyctl-repo/name: APP-001/' "${FIXTURES}/valid.yaml" \

@@ -68,6 +68,8 @@ Specify a target to scope the scan to a single target from complytime.yaml.
 When the target references exactly one policy, --policy-id is inferred.
 When no target is given, --policy-id is required and all matching targets are scanned.
 
+Control filters require verified provider builds; see docs/QUICK_START.md.
+
 EXIT CODES:
   0  Scan completed (findings are reported, not errors)
   1  Operational error (provider failure, bad config, zero assessed)`,
@@ -143,9 +145,11 @@ EXIT CODES:
 	}
 	cmd.Flags().StringVarP(&o.policyID, "policy-id", "p", "", "Policy ID to scan (see complyctl list)")
 	cmd.Flags().StringSliceVarP(&o.formats, "format", "f", nil, "Output format(s): oscal, pretty, sarif, all (comma-separated or repeated)")
-	cmd.Flags().StringArrayVar(&o.controlIDs, includeControlFlag, nil, "Control IDs to scan (comma-separated or repeated)")
+	cmd.Flags().StringArrayVar(&o.controlIDs, includeControlFlag, nil,
+		"Control IDs to scan (comma-separated or repeated; requires verified provider builds)")
 	cmd.Flags().StringArrayVar(&o.excludedIDs, excludeControlFlag, nil,
-		"Control IDs to exclude (comma-separated or repeated; cannot combine with --include-control)")
+		"Control IDs to exclude (comma-separated or repeated; requires verified provider builds; "+
+			"cannot combine with --include-control)")
 	cmd.Flags().DurationVarP(&o.timeout, "timeout", "t", complytime.DefaultCommandTimeout, "Maximum time for the scan operation (e.g. 5m, 10m, 1h)")
 	cmd.Flags().BoolVar(&o.showPassing, "show-passing", true,
 		fmt.Sprintf("Include passing controls in scan summary table (env: %s)", complytime.ShowPassingEnvVar))
@@ -397,7 +401,7 @@ func loadWorkspaceConfig(baseDir string) (*complytime.WorkspaceConfig, error) {
 }
 
 func (o *scanOptions) scanPolicy(ctx context.Context, cfg *complytime.WorkspaceConfig, entry complytime.PolicyEntry, targetID, baseDir string) error {
-	return withProviderOperation(baseDir, workspacecoord.OperationScan, func(op *providerOperation) error {
+	return withSerializedProviderOperation(ctx, baseDir, workspacecoord.OperationScan, func(op *providerOperation) error {
 		return o.scanProtected(ctx, cfg, entry, targetID, baseDir, op)
 	})
 }
@@ -418,12 +422,16 @@ func (o *scanOptions) scanProtected(ctx context.Context, cfg *complytime.Workspa
 	assessmentConfigs := policy.ExtractAssessmentConfigs(graph)
 	var selection *policy.ControlSelection
 	var requirementScope string
+	controlFlag := includeControlFlag
+	if o.controlMode == policy.ExcludeControls {
+		controlFlag = excludeControlFlag
+	}
 	if o.filterControls {
 		resolved, err := policy.ResolveControlSelection(
 			graph, splitControlIDs(o.controlIDs), o.controlMode,
 		)
 		if err != nil {
-			return err
+			return fmt.Errorf("--%s: %w", controlFlag, err)
 		}
 		selection = &resolved
 		assessmentConfigs = resolved.Configs
@@ -441,21 +449,11 @@ func (o *scanOptions) scanProtected(ctx context.Context, cfg *complytime.Workspa
 	}
 
 	if selection != nil {
-		flag := includeControlFlag
-		if o.controlMode == policy.ExcludeControls {
-			flag = excludeControlFlag
-		}
-		if err := verifyScopedProviders(ctx, mgr.GetProvider, groups, flag); err != nil {
+		if err := verifyScopedProviders(ctx, mgr.GetProvider, groups, controlFlag); err != nil {
 			return err
 		}
 	}
 	evaluatorIDs := evaluatorIDList(groups)
-
-	unlock, err := lockWorkspaceGeneration(ctx, baseDir)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 
 	// Generation runs for ALL targets referencing the policy (per D7:
 	// generation freshness is policy-scoped, not target-scoped). Narrowing
@@ -921,8 +919,9 @@ func invalidateGenerationBeforeWrite(workspace string, mgr generationRouter, gro
 		if err != nil {
 			return fmt.Errorf("invalidate generation for %q: %w", evaluatorID, err)
 		}
-		for _, warning := range warnings {
-			logger.Debug("Generation state invalidation", "warning", warning)
+		if len(warnings) > 0 {
+			return fmt.Errorf("cannot safely invalidate generation for %q: %s",
+				evaluatorID, strings.Join(warnings, "; "))
 		}
 	}
 	return nil

@@ -42,10 +42,16 @@
 - `complyctl scan --exclude-control` omits named controls from scoped
   provider execution. Excluded controls with requirements appear as Not Run
   in EvaluationLogs; those without requirements are omitted. The flag
-  cannot be combined with `--include-control`.
+  cannot be combined with `--include-control`. Verified provider builds
+  are required. Spec: `openspec/changes/scan-control-exclusion/`.
 - `complyctl scan --include-control` scopes evaluation to selected Gemara
   controls for provider builds verified to support it. The EvaluationLog
   contains only selected controls with returned assessment results.
+  Scans in the same workspace serialize through provider shutdown.
+  Unresolved provider activity blocks new scans and generation until
+  recovery; complypack synchronization checks workspace access before
+  updating its cache.
+  Spec: `openspec/changes/scan-control-id-filter/`.
 - `complyctl scan` accepts an optional `targets[].name` in the workspace
   configuration and writes it to `target.name` in the EvaluationLog
   (YAML and JSON). The name defaults to the target `id` when omitted;
@@ -59,8 +65,8 @@
   output retains progress without borrowing a green completion heading.
 - First-party scan publication metadata lets cleanup expire strictly empty
   EvaluationLogs and their embedded-log Markdown reports using the captured
-  UTC scan start, without changing Gemara schemas, provider APIs, concurrent
-  scans, or secondary formatter warning exits. Legacy zero-evaluation reports
+  UTC scan start, without changing Gemara schemas, provider APIs, or secondary
+  formatter warning exits. Legacy zero-evaluation reports
   without metadata remain protected. Metadata binds successful paths/hashes,
   counts as neither reports nor evaluations, and is removed only after group
   evidence and reports. Changed bindings and partial failures remain fail-closed.

@@ -17,6 +17,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
 	"time"
 
 	"github.com/hashicorp/go-hclog"
@@ -47,11 +51,39 @@ func (t *testEvaluator) Generate(_ context.Context, req *provider.GenerateReques
 	for _, cfg := range req.Configuration {
 		t.matchIDs = append(t.matchIDs, cfg.MatchID())
 	}
+	if err := traceScope("generate", t.matchIDs); err != nil {
+		return nil, err
+	}
 
 	// Log complypack content path receipt for E2E test observability.
 	logComplypackPath(req.ComplypackContentPath)
 
 	return &provider.GenerateResponse{Success: true}, nil
+}
+
+func traceScope(method string, ids []string) (err error) {
+	dir := os.Getenv("COMPLYCTL_TEST_SCOPE_TRACE")
+	if dir == "" {
+		return nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("open test scope trace directory: %w", err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	file, err := root.OpenFile("provider-scope.jsonl", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("open test scope trace: %w", err)
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	event := struct {
+		Method string   `json:"method"`
+		IDs    []string `json:"ids"`
+	}{Method: method, IDs: ids}
+	if err := json.NewEncoder(file).Encode(event); err != nil {
+		return fmt.Errorf("write test scope trace: %w", err)
+	}
+	return nil
 }
 
 // logComplypackPath logs the complypack content path when non-empty.
@@ -93,6 +125,9 @@ func (t *testEvaluator) Scan(_ context.Context, req *provider.ScanRequest) (*pro
 			},
 			Recommendation: "No action needed",
 		})
+	}
+	if err := traceScope("scan", t.matchIDs); err != nil {
+		return nil, err
 	}
 	return &provider.ScanResponse{
 		Assessments: assessments,

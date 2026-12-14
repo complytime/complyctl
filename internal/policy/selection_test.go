@@ -56,7 +56,7 @@ func TestResolveControlSelection_RejectsInvalidItems(t *testing.T) {
 			_, err := ResolveControlSelection(selectionTestGraph(), test.requested, IncludeControls)
 			require.ErrorContains(t, err, test.want)
 			assert.ErrorContains(t, err, "sample-policy")
-			assert.ErrorContains(t, err, "--include-control")
+			assert.NotContains(t, err.Error(), "--include-control")
 		})
 	}
 }
@@ -126,7 +126,7 @@ func TestResolveControlSelection_ExcludeInvalid(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := ResolveControlSelection(selectionTestGraph(), test.ids, ExcludeControls)
 			require.ErrorContains(t, err, test.want)
-			assert.ErrorContains(t, err, "--exclude-control")
+			assert.NotContains(t, err.Error(), "--exclude-control")
 			assert.ErrorContains(t, err, "sample-policy")
 			if test.name == "unknown" || test.name == "case" {
 				assert.ErrorContains(t, err, "available controls: AC-1, AC-2, AC-3")
@@ -156,6 +156,29 @@ func TestResolveControlSelection_ExcludeDuplicateControlOwnership(t *testing.T) 
 	_, err := ResolveControlSelection(graph, []string{"AC-1"}, ExcludeControls)
 	require.ErrorContains(t, err, "AC-1")
 	require.ErrorContains(t, err, "ambiguous")
+}
+
+func TestResolveControlSelection_IncludeDuplicateControlOwnership(t *testing.T) {
+	graph := selectionTestGraph()
+	graph.Controls = append(graph.Controls, Control{ID: "duplicate", Parsed: &gemara.ControlCatalog{
+		Controls: []gemara.Control{{
+			Id: "AC-1", AssessmentRequirements: []gemara.AssessmentRequirement{{Id: "other-req"}},
+		}},
+	}})
+	_, err := ResolveControlSelection(graph, []string{"AC-1"}, IncludeControls)
+	require.ErrorContains(t, err, "AC-1")
+	require.ErrorContains(t, err, "ambiguous")
+}
+
+func TestResolveControlSelection_IncludeAmbiguousRequirement(t *testing.T) {
+	graph := selectionTestGraph()
+	graph.Controls[1].Parsed.Controls[0].AssessmentRequirements =
+		append(graph.Controls[1].Parsed.Controls[0].AssessmentRequirements,
+			gemara.AssessmentRequirement{Id: "req-1"})
+	_, err := ResolveControlSelection(graph, []string{"AC-1"}, IncludeControls)
+	require.ErrorContains(t, err, "req-1")
+	require.ErrorContains(t, err, "AC-1")
+	require.ErrorContains(t, err, "AC-2")
 }
 
 func selectionTestGraph() *DependencyGraph {
