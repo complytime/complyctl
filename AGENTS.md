@@ -426,6 +426,11 @@ packages organized by domain responsibility.
   `CleanupNormal` errors name `discovery-only` vs `operation`; a status-0
   self-exit in the pre-shutdown sample window is a documented bounded
   limitation. See `specs/006-cleanup-coordination-hardening/`.
+- scan-control-exclusion: `scan --exclude-control` accepts repeated or
+  comma-separated catalog IDs through the shared inclusion selection
+  pipeline; conflicting flags and unknown IDs fail. Excluded controls
+  with real requirements appear as Not Run with a Not executed step;
+  controls without requirements are omitted. No plans means no report.
 - fix-post-create-policy-anchor: devcontainer bundle registration anchored to `policies:` via `.devcontainer/scripts/register-bundle-policy.sh` regardless of section order (`policies:` -> `complypacks:` -> `targets:`, reordered, or `policies:` last); exact-line `grep -qxF` idempotency avoids `foo` vs `foo-bar` substring collisions; warning-only baseline for entries misfiled under `complypacks:` (on success, stdout tokens `inserted|present|misfiled`, warning names misfiled line number and enclosing block `line N under '<block>:'`, no automatic self-heal; error paths print no token); atomic same-directory `mktemp` rewrite with `trap` cleanup and mode preservation; LF/two-space/column-0 convention documented; offline suite `tests/post_create_registration_test.sh` as `make test-post-create-registration` (no Docker/registry/network) and CI wiring in `ci_local.yml` (#749)
 - correct-evallog-definition-references: `internal/policy/` retains declaring
   Policy documents and plan owners; `internal/output/` binds controls and

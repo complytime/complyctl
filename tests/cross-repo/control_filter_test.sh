@@ -90,7 +90,7 @@ write_scope_policy() {
     while [[ $# -gt 0 ]]; do
         control=$1 requirement=$2
         shift 2
-        printf '    - id: %s\n      title: %s\n      assessment-requirements:\n          - id: %s\n' \
+        printf '    - id: %s\n      title: %s\n      assessment-requirements:\n          - id: %s\n            text: Fixture requirement\n            applicability: [all]\n' \
             "$control" "$control" "$requirement" >> "$dir/extra-controls"
         printf '        - id: %s\n          requirement-id: %s\n' "$requirement" "$requirement" \
             >> "$dir/policy.yaml"
@@ -157,6 +157,24 @@ scan() {
     actual=$(sort "$SCOPE_TRACE" | paste -sd, -)
     [[ "$actual" == "$checks" ]] || { echo "$target: expected engine checks $checks, got $actual"; return 1; }
     [[ $(wc -l < "$ENGINE_CALLS") -eq 1 ]]
+    local exclude= control
+    while [[ $# -gt 0 ]]; do
+        if [[ $1 == --exclude-control ]]; then
+            exclude=$2
+            shift
+        fi
+        shift
+    done
+    if [[ -n $exclude ]]; then
+        IFS=, read -r -a excluded_ids <<< "$exclude"
+        for control in "${excluded_ids[@]}"; do
+            jq -e --arg id "$control" \
+                'any(.evaluations[]; .control["entry-id"] == $id and .result == "Not Run" and
+                     (.message | contains("excluded")))' "$log" >/dev/null
+        done
+    fi
+    [[ $(dirname -- "$log") == "$workspace/.complytime/scan" ]] || return 1
+    rm -- "$log"
     printf 'PASS %s: %s\n' "$target" "$controls"
 }
 
@@ -178,11 +196,15 @@ no_match() {
 }
 
 scan ampel-target force-push-protection,review-required block-force-push,require-review
+scan ampel-target ampel-unmapped,force-push-protection,review-required require-review \
+    --exclude-control force-push-protection,ampel-unmapped
 scan ampel-target review-required require-review --include-control review-required,ampel-unmapped
 no_match ampel-target ampel-unmapped 'no granular policies matched'
 scan ampel-target force-push-protection,review-required block-force-push,require-review
 
 scan opa-target container-resource-limits,container-run-as-nonroot kubernetes.resource_limits,kubernetes.run_as_nonroot
+scan opa-target container-resource-limits,container-run-as-nonroot,opa-unmapped kubernetes.resource_limits \
+    --exclude-control container-run-as-nonroot,opa-unmapped
 scan opa-target container-resource-limits kubernetes.resource_limits --include-control container-resource-limits,opa-unmapped
 no_match opa-target opa-unmapped 'no selected assessments'
 scan opa-target container-resource-limits,container-run-as-nonroot kubernetes.resource_limits,kubernetes.run_as_nonroot

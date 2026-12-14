@@ -45,6 +45,10 @@
   preserve production behavior and existing release gates.
   Partially addresses #1033; broader coverage remains deferred.
   Plan: `openspec/changes/1033-release-functional-coverage/`.
+- `complyctl scan --exclude-control` omits named controls from scoped
+  provider execution. Excluded controls with requirements appear as Not Run
+  in EvaluationLogs; those without requirements are omitted. The flag
+  cannot be combined with `--include-control`.
 - `complyctl scan --include-control` scopes evaluation to selected Gemara
   controls for provider builds verified to support it. The EvaluationLog
   contains only selected controls with returned assessment results. AIX

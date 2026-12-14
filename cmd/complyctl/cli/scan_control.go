@@ -28,12 +28,12 @@ func splitControlIDs(values []string) []string {
 
 func verifyScopedProviders(
 	ctx context.Context, lookup func(string) (*provider.LoadedProvider, error),
-	groups map[string]policy.EvaluatorGroup,
+	groups map[string]policy.EvaluatorGroup, flag string,
 ) error {
 	for _, evaluatorID := range slices.Sorted(maps.Keys(groups)) {
 		if evaluatorID == "" {
 			return fmt.Errorf("--%s requires an explicit evaluator binding for each selected assessment",
-				includeControlFlag)
+				flag)
 		}
 		loaded, err := lookup(evaluatorID)
 		if err != nil {
@@ -45,7 +45,7 @@ func verifyScopedProviders(
 		}
 		if !description.Healthy || !supportsScopedGeneration(evaluatorID, description.Version) {
 			return fmt.Errorf("evaluator %q version %q is not verified to support --%s",
-				evaluatorID, description.Version, includeControlFlag)
+				evaluatorID, description.Version, flag)
 		}
 	}
 	return nil
@@ -69,6 +69,27 @@ var scopedGenerationVersions = map[string]string{
 	"ampel": ampelScopedGenerationVersion,
 	"opa":   opaScopedGenerationVersion,
 	"test":  testScopedGenerationVersion,
+}
+
+func exclusionRequirementIDs(graph *policy.DependencyGraph, controlIDs []string) []string {
+	if graph == nil || len(controlIDs) == 0 {
+		return nil
+	}
+	var requirements []string
+	for _, catalog := range graph.Controls {
+		if catalog.Parsed == nil {
+			continue
+		}
+		for _, control := range catalog.Parsed.Controls {
+			if slices.Contains(controlIDs, control.Id) {
+				for _, requirement := range control.AssessmentRequirements {
+					requirements = append(requirements, requirement.Id)
+				}
+			}
+		}
+	}
+	return requirements
+>>>>>>> 9ba97857 (feat(scan): add control exclusions)
 }
 
 func supportsScopedGeneration(evaluatorID, version string) bool {

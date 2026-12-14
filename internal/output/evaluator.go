@@ -37,6 +37,7 @@ type Evaluator struct {
 	mappingReferences  []gemara.MappingReference
 	controlEvals       map[string]*gemara.ControlEvaluation
 	controlOrder       []string
+	excludedControls   map[string]bool
 	// controlStepNames tracks step name strings parallel to each control's
 	// AssessmentLogs slice. Keyed by control ID, each value is a slice of
 	// step name slices (one per assessment log under that control).
@@ -80,6 +81,7 @@ func NewEvaluator(policyID, targetID, targetName string, reqToControl, reqToPlan
 		reqToComplypackRef: defaultMap(reqToComplypackRef),
 		mappingReferences:  mappingReferences,
 		controlEvals:       make(map[string]*gemara.ControlEvaluation),
+		excludedControls:   make(map[string]bool),
 		controlStepNames:   make(map[string][][]string),
 	}
 }
@@ -404,7 +406,7 @@ type serializableAssessmentLog struct {
 	Applicability   []string               `json:"applicability" yaml:"applicability"`
 	Steps           []string               `json:"steps" yaml:"steps"`
 	StepsExecuted   int64                  `json:"steps-executed,omitempty" yaml:"steps-executed,omitempty"`
-	Start           gemara.Datetime        `json:"start" yaml:"start"`
+	Start           gemara.Datetime        `json:"start,omitempty" yaml:"start,omitempty"`
 	End             gemara.Datetime        `json:"end,omitempty" yaml:"end,omitempty"`
 	Recommendation  string                 `json:"recommendation,omitempty" yaml:"recommendation,omitempty"`
 	ConfidenceLevel gemara.ConfidenceLevel `json:"confidence-level,omitempty" yaml:"confidence-level,omitempty"`
@@ -440,6 +442,9 @@ func (e *Evaluator) toSerializable(log *gemara.EvaluationLog) *serializableEvalu
 		sLogs := make([]*serializableAssessmentLog, len(ce.AssessmentLogs))
 		for j, al := range ce.AssessmentLogs {
 			complypackRef := e.reqToComplypackRef[assessmentMatchID(al)]
+			if e.excludedControls[controlID] {
+				complypackRef = ""
+			}
 			var names []string
 			if j < len(controlNames) {
 				names = controlNames[j]

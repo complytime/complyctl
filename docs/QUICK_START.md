@@ -383,12 +383,22 @@ Gemara catalog IDs as a comma-separated list or repeat the flag:
 ```bash
 complyctl scan my-target --include-control AC-2,AC-3
 complyctl scan my-target --include-control AC-2 --include-control AC-3 --log-format json
+complyctl scan my-target --exclude-control AC-4,AC-5
 ```
 
-The EvaluationLog contains only selected controls with assessment
-results. Targets with no matching results do not get a new report.
-If none of the selected controls have plans, the command exits nonzero.
-Omit the flag to run the full policy again; changing the effective scope
+Use either `--include-control` or `--exclude-control`, not both.
+IDs are case-sensitive; unknown and empty IDs are errors.
+
+For inclusion, the EvaluationLog contains only selected controls with
+assessment results. For exclusion, explicitly excluded controls with
+assessment requirements appear as `Not Run`, with a `Not executed` step
+and an exclusion message. Excluded controls without requirements are
+omitted. Missing required catalog applicability prevents report
+publication rather than inventing it.
+
+Targets with no matching results do not get a new report. If no
+assessment plans remain, the command exits nonzero. Omit both flags
+to run the full policy again; changing the effective scope
 causes generation to refresh. Unverified provider builds are rejected
 before evaluation. The verified development builds are Ampel
 `0.3.0-dev.g7ff0a37` and OPA `0.3.0-89-g6d934f8`.
