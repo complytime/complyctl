@@ -82,6 +82,8 @@ func TestScanCommand_NoControlFlags(t *testing.T) {
 func TestScanCommand_HelpExplainsScopedProviderRequirement(t *testing.T) {
 	cmd := scanCmd(&Common{})
 	assert.Contains(t, cmd.UsageString(), "verified provider builds")
+	assert.Contains(t, cmd.Long, "https://github.com/complytime/complyctl/")
+	assert.NotContains(t, cmd.Long, "see docs/QUICK_START.md")
 }
 
 func TestScanCommand_ShowsExclusionAndRejectsOldFlags(t *testing.T) {
@@ -112,6 +114,29 @@ func TestScanCommand_ConflictPrecedesRootHooks(t *testing.T) {
 	require.ErrorContains(t, err, "--include-control")
 	assert.ErrorContains(t, err, "--exclude-control")
 	assert.NotContains(t, string(stderr), "Debug log:")
+}
+
+func TestScanCommand_EmptyControlItemPrecedesRootHooks(t *testing.T) {
+	for _, flag := range []string{"--include-control", "--exclude-control"} {
+		t.Run(flag, func(t *testing.T) {
+			original := os.Stderr
+			reader, writer, err := os.Pipe()
+			require.NoError(t, err)
+			os.Stderr = writer
+			t.Cleanup(func() { os.Stderr = original })
+
+			cmd := New()
+			cmd.SetArgs([]string{"scan", "--debug", flag, "AC-1, "})
+			err = cmd.Execute()
+			require.NoError(t, writer.Close())
+			stderr, readErr := io.ReadAll(reader)
+			require.NoError(t, readErr)
+			require.NoError(t, reader.Close())
+			require.ErrorContains(t, err, flag)
+			assert.ErrorContains(t, err, "empty")
+			assert.NotContains(t, string(stderr), "Debug log:")
+		})
+	}
 }
 
 func TestVerifyScopedProviders_RejectsUnverifiedEvaluator(t *testing.T) {

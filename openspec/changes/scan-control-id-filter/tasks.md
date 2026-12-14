@@ -92,12 +92,15 @@ cross-repository harness.
   `docs/QUICK_START.md`, and `CHANGELOG.md` with examples, scope,
   supported providers, and exit behavior. Assess documentation
   impact on `README.md` and `AGENTS.md`.
-- [ ] 5.2 Run `make lint`, `make test-unit`, `make test-e2e`,
+- [x] 5.2 Run `make lint`, `make test-unit`, `make test-e2e`,
   `make test-integration`, and `make test-cross-repo-evidence`.
   Run live `make test-cross-repo` with the provider builds from
   task 3.3 and record engine evidence with provider version details.
   The offline scoped-engine harness does not require a token.
-  The live Snappy collection run still needs `GITHUB_TOKEN`.
+  Linux tmpfs unit/E2E/integration passed; live cross-repo passed
+  19/19 with Ampel `0.3.0-dev.g7ff0a37`, OPA
+  `0.3.0-89-g6d934f8`, Ampel engine 1.4.2, Conftest 0.68.2,
+  and Snappy 0.2.6. All three exported logs passed CUE validation.
 
 ## 6. Inclusion input revision
 

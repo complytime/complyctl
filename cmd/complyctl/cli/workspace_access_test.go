@@ -479,6 +479,7 @@ func TestProviderCommands_UncertainPriorOperationBlocksNewWriter(t *testing.T) {
 	second, secondLogs := startCoordHost(t, root, workspacecoord.OperationGenerate, "", "")
 	require.Error(t, second.Wait())
 	assert.Contains(t, secondLogs.String(), "unresolved workspace activity")
+	assert.NotContains(t, secondLogs.String(), "cleanup blocked")
 	assertCoordResolved(t, workspace, true)
 }
 
@@ -534,6 +535,57 @@ func TestSyncComplypacks_BusyWorkspaceDoesNotCommitCache(t *testing.T) {
 	assert.False(t, exists, "busy workspace must fail before updating complypack state")
 }
 
+func TestSyncComplypacks_WaitsForGenerationLock(t *testing.T) {
+	workspace := t.TempDir()
+	layout, digest := createLocalComplypackLayoutForCLI(t)
+	opts := &getOptions{cacheDir: t.TempDir(), dataDir: t.TempDir(), fromOCILayout: layout}
+	config := &complytime.WorkspaceConfig{Complypacks: []complytime.PolicyEntry{{
+		ID: "pack", URL: "registry.invalid/packs/pack@" + digest,
+	}}}
+	unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if unlock != nil {
+			unlock()
+		}
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	err = opts.syncComplypacks(ctx, config, workspace, nil, nil)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	state, err := cache.LoadState(opts.dataDir)
+	require.NoError(t, err)
+	_, exists := state.GetComplypackState("packs/pack")
+	assert.False(t, exists, "waiting for the generation lock must not update the cache state")
+
+	started := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		close(started)
+		done <- opts.syncComplypacks(context.Background(), config, workspace, nil, nil)
+	}()
+	<-started
+	select {
+	case err := <-done:
+		t.Fatalf("synchronization returned before the generation lock was released: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	unlock()
+	unlock = nil
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(coordTestTimeout):
+		t.Fatal("synchronization did not resume after the generation lock was released")
+	}
+	state, err = cache.LoadState(opts.dataDir)
+	require.NoError(t, err)
+	pack, exists := state.GetComplypackState("packs/pack")
+	require.True(t, exists)
+	assert.Equal(t, digest, pack.Digest)
+}
+
 func TestLockWorkspaceGeneration_BusyWorkspaceDoesNotCreateLockFile(t *testing.T) {
 	workspace := t.TempDir()
 	access, err := workspacecoord.Acquire(workspacecoord.Options{
@@ -565,6 +617,65 @@ func TestLockWorkspaceGeneration_WaitsWhileExistingLockAndWorkspaceAreBusy(t *te
 	defer cancel()
 	_, err = lockWorkspaceGeneration(ctx, workspace)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestLockWorkspaceGeneration_RejectsEscapingSymlinks(t *testing.T) {
+	t.Run("workspace directory", func(t *testing.T) {
+		workspace, outside := t.TempDir(), t.TempDir()
+		require.NoError(t, os.Symlink(outside, filepath.Join(workspace, complytime.WorkspaceDir)))
+		unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+		if err == nil {
+			unlock()
+		}
+		require.Error(t, err)
+		assert.NoFileExists(t, filepath.Join(outside, "generation.lock"))
+	})
+
+	t.Run("lock file", func(t *testing.T) {
+		workspace, outside := t.TempDir(), t.TempDir()
+		target := filepath.Join(outside, "other-file")
+		require.NoError(t, os.WriteFile(target, []byte("keep"), 0o600))
+		require.NoError(t, os.MkdirAll(filepath.Join(workspace, complytime.WorkspaceDir), 0o700))
+		require.NoError(t, os.Symlink(target,
+			filepath.Join(workspace, complytime.WorkspaceDir, "generation.lock")))
+		unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+		if err == nil {
+			unlock()
+		}
+		require.Error(t, err)
+		content, err := os.ReadFile(target)
+		require.NoError(t, err)
+		assert.Equal(t, "keep", string(content))
+	})
+
+	t.Run("directory symlink within workspace", func(t *testing.T) {
+		workspace := t.TempDir()
+		inner := filepath.Join(workspace, "inner")
+		require.NoError(t, os.Mkdir(inner, 0o700))
+		require.NoError(t, os.Symlink(inner, filepath.Join(workspace, complytime.WorkspaceDir)))
+		unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+		if err == nil {
+			unlock()
+		}
+		require.Error(t, err)
+		assert.NoFileExists(t, filepath.Join(inner, "generation.lock"))
+	})
+
+	t.Run("hard-linked lock file", func(t *testing.T) {
+		workspace, outside := t.TempDir(), t.TempDir()
+		target := filepath.Join(outside, "other-file")
+		require.NoError(t, os.WriteFile(target, []byte("keep"), 0o600))
+		require.NoError(t, os.MkdirAll(filepath.Join(workspace, complytime.WorkspaceDir), 0o700))
+		require.NoError(t, os.Link(target, filepath.Join(workspace, complytime.WorkspaceDir, "generation.lock")))
+		unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+		if err == nil {
+			unlock()
+		}
+		require.Error(t, err)
+		content, err := os.ReadFile(target)
+		require.NoError(t, err)
+		assert.Equal(t, "keep", string(content))
+	})
 }
 
 func TestProviderCommands_ExclusiveRefusesBeforeStartup(t *testing.T) {

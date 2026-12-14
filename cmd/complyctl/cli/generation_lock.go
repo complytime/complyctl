@@ -7,10 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
-	"github.com/complytime/complyctl/internal/complytime"
 	"github.com/complytime/complyctl/internal/workspacecoord"
 )
 
@@ -50,13 +48,11 @@ func lockWorkspaceGeneration(ctx context.Context, baseDir string) (func(), error
 // Open an existing lock without mutating the workspace. Guard creation against
 // concurrent exclusive operations, then release access before waiting.
 func openWorkspaceGenerationLock(baseDir string) (file *os.File, err error) {
-	dir := filepath.Join(baseDir, complytime.WorkspaceDir)
-	path := filepath.Join(dir, "generation.lock")
-	file, err = os.OpenFile(path, os.O_RDWR, 0o600)
+	file, err = openGenerationLockFile(baseDir, false)
 	if err == nil {
 		return file, nil
 	}
-	if !os.IsNotExist(err) {
+	if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("open workspace generation lock: %w", err)
 	}
 
@@ -71,10 +67,7 @@ func openWorkspaceGenerationLock(baseDir string) (file *os.File, err error) {
 			file = nil
 		}
 	}()
-	if err := os.MkdirAll(dir, 0750); err != nil {
-		return nil, fmt.Errorf("create workspace generation lock directory: %w", err)
-	}
-	file, err = os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	file, err = openGenerationLockFile(baseDir, true)
 	if err != nil {
 		return nil, fmt.Errorf("open workspace generation lock: %w", err)
 	}

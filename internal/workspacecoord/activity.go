@@ -85,7 +85,7 @@ func (e *ActivityError) Error() string {
 	for i, path := range e.Paths {
 		paths[i] = fmt.Sprintf("%q", path)
 	}
-	return fmt.Sprintf("cleanup blocked in workspace %q: %v; "+
+	return fmt.Sprintf("operation blocked in workspace %q: %v; "+
 		"no evidence was deleted and no reports were deleted; "+
 		"unresolved activity paths: %s: %v. "+
 		"Manual recovery: pause scheduled jobs and prevent new scans against this workspace. "+

@@ -44,3 +44,26 @@ and FR-004 in
   between the scan's freshness check and its last provider Scan
 - **And** retained evaluation evidence MUST NOT be removed to switch
   scope
+
+### Requirement: FR-003 Safe generation coordination
+
+Generation protection MUST remain held through provider shutdown.
+Unresolved provider activity MUST block new scans and generation.
+Complypack synchronization MUST acquire exclusive workspace access
+before updating its cache or generated artifacts. Unreadable or
+malformed generation states MUST block provider writes when their
+ownership cannot be established. Generation lock paths MUST refuse
+symlinks and non-regular or multiply linked lock files.
+
+#### Scenario: A provider does not terminate normally
+
+- **Given** a scan leaves unresolved provider activity
+- **When** another scan or generation starts
+- **Then** it MUST fail before starting providers
+- **And** the unresolved activity MUST remain for recovery
+
+#### Scenario: A complypack update conflicts with workspace access
+
+- **Given** another operation holds shared workspace access
+- **When** complypack synchronization begins
+- **Then** it MUST fail before changing the complypack cache state

@@ -33,8 +33,9 @@ results.
   Never invent requirement IDs or provider evidence.
 - The pinned schema is `github.com/gemaraproj/gemara@v1.6.0`.
   Never weaken schema or other quality gates.
-- Keep unfiltered and inclusion behavior unchanged except for
-  internal refactoring. No direct commits to `main`.
+- Keep unfiltered control scope unchanged. Reject ambiguous
+  ownership and apply coordination safety in both modes.
+  No direct commits to `main`.
 
 ## Review focus
 
