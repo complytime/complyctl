@@ -12,9 +12,9 @@ naming the flag and explicit Policy ID if supplied, or the target if
 provided. Without either, the error MUST state that the Policy is
 unresolved.
 Unknown IDs MUST identify the resolved Policy and list available
-controls, escaping terminal control characters. Omitting the flag MUST
-retain the existing scan scope and behavior. `--control-id` and `-c`
-MUST NOT be aliases.
+controls, escaping terminal control characters. Omitting both selection
+flags MUST retain the existing scan scope and behavior. `--control-id`
+and `-c` MUST NOT be aliases.
 
 #### Scenario: Select controls using both forms
 
@@ -33,15 +33,13 @@ MUST NOT be aliases.
 - **Then** the command MUST exit nonzero before generating artifacts or
   scanning any target
 
-#### Scenario: Conflicting or unsupported exclusion input
+#### Scenario: Conflicting control filters
 
-- **Given** exclusion behavior is not yet implemented
+- **Given** inclusion and exclusion filters are available
 - **When** the user supplies both `--include-control` and
   `--exclude-control`, even with an empty value
 - **Then** the command MUST reject the combination before workspace
   or provider access with an error naming both flags
-- **And** exclusion alone MUST fail as unsupported rather than scan
-- **And** the exclusion guard MUST remain hidden from normal help
 
 ### Requirement: FR-002 Execute only selected assessments
 

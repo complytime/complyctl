@@ -8,12 +8,41 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 
 	"github.com/complytime/complyctl/internal/complytime"
 )
+
+func TestInvalidateForEvaluator_RejectsFIFOWithoutBlocking(t *testing.T) {
+	baseDir := t.TempDir()
+	dir := filepath.Join(baseDir, complytime.WorkspaceDir, "generation")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	path := filepath.Join(dir, "blocked.json")
+	require.NoError(t, unix.Mkfifo(path, 0o600))
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := InvalidateForEvaluator(baseDir, "opa")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		require.Error(t, err)
+	case <-time.After(time.Second):
+		writer, err := os.OpenFile(path, os.O_WRONLY|unix.O_NONBLOCK, 0)
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+		t.Logf("unblocked generation-state inspection: %v", <-done)
+		t.Fatal("generation-state inspection blocked on FIFO")
+	}
+	info, err := os.Lstat(path)
+	require.NoError(t, err)
+	assert.NotZero(t, info.Mode()&os.ModeNamedPipe)
+}
 
 func TestInvalidateForEvaluator_RejectsSymlinkedDirectories(t *testing.T) {
 	for _, test := range []struct {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -129,8 +130,27 @@ func InvalidateForEvaluator(baseDir, evaluatorID string) (warnings []string, err
 		if d.IsDir() || !strings.HasSuffix(d.Name(), ".json") {
 			return nil
 		}
+		if d.Type() != 0 {
+			return fmt.Errorf("generation state path %q is not a regular file", fullPath)
+		}
 		relPath := filepath.FromSlash(path)
-		data, readErr := root.ReadFile(relPath)
+		file, readErr := root.OpenFile(relPath, generationStateReadFlags, 0)
+		if readErr != nil {
+			warnings = append(warnings, fmt.Sprintf("skipped unreadable file %q: %q",
+				fullPath, readErr.Error()))
+			return nil
+		}
+		info, statErr := file.Stat()
+		if statErr != nil {
+			return errors.Join(fmt.Errorf("inspect generation state %q: %w", fullPath, statErr),
+				file.Close())
+		}
+		if !info.Mode().IsRegular() {
+			return errors.Join(fmt.Errorf("generation state path %q is not a regular file", fullPath),
+				file.Close())
+		}
+		data, readErr := io.ReadAll(file)
+		readErr = errors.Join(readErr, file.Close())
 		if readErr != nil {
 			warnings = append(warnings, fmt.Sprintf("skipped unreadable file %q: %q",
 				fullPath, readErr.Error()))
