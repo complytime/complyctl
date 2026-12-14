@@ -4,8 +4,10 @@
 
 ORAS 2.7.1 exposes an invalid SHA-384 sync test fixture in PR #1019:
 the mock labels SHA-256 manifest content with an unrelated SHA-384
-digest. That test fails in GitHub Actions and all six RPM builds,
-preventing the dependent RPM smoke tests from running.
+digest. PR #1019's recorded GitHub Actions and six RPM build logs
+show that failure, which prevents its dependent RPM smoke tests
+from running. That observed count describes the PR's original
+matrix, not the current Packit configuration.
 
 ## What Changes
 

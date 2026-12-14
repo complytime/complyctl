@@ -26,7 +26,7 @@
 - [x] 2.3 Derive required local checks from .github/workflows,
   run them including make test-unit, and classify any failures
   against main before claiming CI parity.
-- [ ] 2.4 Run /uf.review-council on the full branch diff and resolve
+- [x] 2.4 Run /uf.review-council on the full branch diff and resolve
   all REQUEST CHANGES; verify final approval with no subsequent
   code edits.
 - [ ] 2.5 Create signed-off Conventional Commit(s) with the actual
@@ -46,7 +46,9 @@
   pass with `-race -count=1`.
 - ORAS 2.7.1: the original test fails with the reported digest
   mismatch; the corrected cache suite passes with `-race -count=1`.
-  The fix branch retains its original dependency and vendor files.
+  The full `make test-unit` suite also passes in the isolated
+  ORAS 2.7.1 checkout. The fix branch retains its original dependency
+  and vendor files.
 - Local CI commands pass: `make test-unit`, `make test-e2e`,
   `make test-integration`, `buf lint`, and
   `make test-post-create-registration`. `make lint`,
@@ -68,3 +70,8 @@
   change. Normal pre-commit checks pass; no hook was bypassed.
 - Container acceptance, live cross-repository, native filesystem,
   and remote RPM evidence remain distinct from these local checks.
+- Council round 1: all nine discovered reviewers returned APPROVE.
+  No blocking findings remain. Documentation clarifies the observed
+  historical RPM target count and the actual fixture construction;
+  optional code suggestions remain non-blocking. No code changed
+  after the final approval.

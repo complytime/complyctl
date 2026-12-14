@@ -34,8 +34,9 @@ and unchanged quality gates.
 Replace the mock in `TestSync_SHA384Digest` with
 `cache.NewLocalPolicySource` backed by a temporary OCI layout.
 Create a valid manifest and its child content, compute the
-manifest descriptor using `digest.SHA384.FromBytes`, push it,
-and index it under its actual digest.
+manifest descriptor using `digest.SHA384.FromBytes`, and push it.
+ORAS indexes pushed manifests under their actual digest; the
+fixture also explicitly registers the same digest reference.
 
 This source rejects a tag-shaped lookup, preserving the original
 classification regression protection without a lookup recorder.
@@ -46,8 +47,9 @@ or to suppress ORAS's rejection.
 
 On success, assert a fresh fetch, the persisted digest/version,
 and resolution and availability of copied content by its SHA-384
-digest. On a different valid SHA-384 digest, assert a version-not-found
-error, no fresh fetch, and no installed policy store or state entry.
+digest. On a well-formed SHA-384 digest absent from the layout,
+assert a version-not-found error, no fresh fetch, and no installed
+policy store or state entry.
 Use `t.TempDir()` and project-standard require/assert assertions.
 
 ### Keep dependency validation separate
@@ -60,8 +62,9 @@ Run CI-derived checks before requesting council review.
 
 ## Risks / Trade-offs
 
-- A handwritten manifest can itself be invalid → Include required
-  OCI fields and real child descriptors, and verify copied bytes.
+- A re-addressed descriptor can diverge from its content → Reuse the
+  existing `oras.PackManifest` fixture, hash its unchanged bytes, and
+  verify the SHA-384 algorithm, copied bytes, and child availability.
 - A passing current-version test alone misses the trigger → Run the
   corrected regression against ORAS 2.7.1 as well.
 - Local checks cannot produce RPM-smoke evidence → Report local
