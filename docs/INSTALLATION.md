@@ -95,7 +95,8 @@ export PATH="$PWD/bin:$PATH"
 make build-test-provider
 ```
 
-Produces `bin/complyctl-provider-test` for use in E2E testing. See [E2E_INTEGRATION.md](E2E_INTEGRATION.md).
+Produces `bin/complyctl-provider-test` for use in E2E testing.
+See [tests/e2e/README.md](../tests/e2e/README.md).
 
 ## Next steps
 

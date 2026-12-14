@@ -75,7 +75,7 @@ the workspace configuration file.
 
 | Field | Type | Description |
 | ------- | ------ | ------------- |
-| URL | string | Repository URL (<https://github.com/org/repo>) |
+| URL | string | Repository URL (<https://github.com/complytime/complyctl>) |
 | Branches | []string | Branch names to evaluate protection rules on |
 | Specs | []string | Snappy spec file references (e.g., "builtin:github/branch-rules.yaml") |
 
