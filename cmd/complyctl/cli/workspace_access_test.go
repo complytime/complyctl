@@ -24,6 +24,7 @@ import (
 	"github.com/hashicorp/go-hclog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -36,6 +37,29 @@ import (
 	"github.com/complytime/complyctl/internal/workspacecoord"
 	"github.com/complytime/complyctl/pkg/provider"
 )
+
+func TestCheckGenerationFreshness_RejectsFIFOWithoutBlocking(t *testing.T) {
+	workspace, dataDir := t.TempDir(), t.TempDir()
+	dir := filepath.Join(workspace, complytime.WorkspaceDir, "generation")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	path := filepath.Join(dir, "policy.json")
+	require.NoError(t, unix.Mkfifo(path, 0o600))
+	done := make(chan error, 1)
+	go func() {
+		_, _, _, err := checkGenerationFreshness(dataDir, workspace, "policy", "policy", "", "", nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		require.Error(t, err)
+	case <-time.After(time.Second):
+		writer, err := os.OpenFile(path, os.O_WRONLY|unix.O_NONBLOCK, 0)
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+		t.Logf("unblocked freshness check: %v", <-done)
+		t.Fatal("freshness check blocked on FIFO")
+	}
+}
 
 const (
 	coordHelperEnv         = "COMPLYCTL_COORD_TEST_HELPER"

@@ -19,6 +19,8 @@ import (
 	"github.com/complytime/complyctl/internal/complytime"
 )
 
+const maxGenerationStateBytes = 8 << 20
+
 // GenerationState tracks the resolved Gemara tree at generation time for
 // freshness detection. Persisted per policy at
 // {workspace}/{WorkspaceDir}/generation/{policy-id}.json
@@ -47,6 +49,9 @@ func SaveGenerationState(baseDir, policyID string, state *GenerationState) error
 	if err != nil {
 		return fmt.Errorf("failed to marshal generation state: %w", err)
 	}
+	if len(data) > maxGenerationStateBytes {
+		return fmt.Errorf("generation state exceeds %d bytes", maxGenerationStateBytes)
+	}
 
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		return fmt.Errorf("failed to write generation state: %w", err)
@@ -56,10 +61,13 @@ func SaveGenerationState(baseDir, policyID string, state *GenerationState) error
 
 // LoadGenerationState reads a persisted GenerationState for the given policy.
 // Returns nil (no error) when no state file exists.
-func LoadGenerationState(baseDir, policyID string) (*GenerationState, error) {
-	path := filepath.Join(baseDir, complytime.WorkspaceDir, "generation", policyID+".json")
-
-	data, err := os.ReadFile(path)
+func LoadGenerationState(baseDir, policyID string) (state *GenerationState, err error) {
+	root, err := openGenerationStateRoot(baseDir)
+	if err != nil || root == nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	data, err := readGenerationStateFile(root, policyID+".json")
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
@@ -67,11 +75,41 @@ func LoadGenerationState(baseDir, policyID string) (*GenerationState, error) {
 		return nil, fmt.Errorf("failed to read generation state: %w", err)
 	}
 
-	var state GenerationState
-	if err := json.Unmarshal(data, &state); err != nil {
+	state = new(GenerationState)
+	if err := json.Unmarshal(data, state); err != nil {
 		return nil, fmt.Errorf("failed to parse generation state: %w", err)
 	}
-	return &state, nil
+	return state, nil
+}
+
+func readGenerationStateFile(root *os.Root, name string) (data []byte, err error) {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("generation state %q is not a regular file", name)
+	}
+	file, err := root.OpenFile(name, generationStateReadFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	opened, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return nil, fmt.Errorf("generation state %q changed or is not a regular file", name)
+	}
+	data, err = io.ReadAll(io.LimitReader(file, maxGenerationStateBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxGenerationStateBytes {
+		return nil, fmt.Errorf("generation state %q exceeds %d bytes", name, maxGenerationStateBytes)
+	}
+	return data, nil
 }
 
 // IsFresh compares resolved Gemara content and complypack digests. Legacy state
@@ -134,23 +172,7 @@ func InvalidateForEvaluator(baseDir, evaluatorID string) (warnings []string, err
 			return fmt.Errorf("generation state path %q is not a regular file", fullPath)
 		}
 		relPath := filepath.FromSlash(path)
-		file, readErr := root.OpenFile(relPath, generationStateReadFlags, 0)
-		if readErr != nil {
-			warnings = append(warnings, fmt.Sprintf("skipped unreadable file %q: %q",
-				fullPath, readErr.Error()))
-			return nil
-		}
-		info, statErr := file.Stat()
-		if statErr != nil {
-			return errors.Join(fmt.Errorf("inspect generation state %q: %w", fullPath, statErr),
-				file.Close())
-		}
-		if !info.Mode().IsRegular() {
-			return errors.Join(fmt.Errorf("generation state path %q is not a regular file", fullPath),
-				file.Close())
-		}
-		data, readErr := io.ReadAll(file)
-		readErr = errors.Join(readErr, file.Close())
+		data, readErr := readGenerationStateFile(root, relPath)
 		if readErr != nil {
 			warnings = append(warnings, fmt.Sprintf("skipped unreadable file %q: %q",
 				fullPath, readErr.Error()))
