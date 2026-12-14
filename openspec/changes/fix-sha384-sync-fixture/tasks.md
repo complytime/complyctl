@@ -29,7 +29,7 @@
 - [x] 2.4 Run /uf.review-council on the full branch diff and resolve
   all REQUEST CHANGES; verify final approval with no subsequent
   code edits.
-- [ ] 2.5 Create signed-off Conventional Commit(s) with the actual
+- [x] 2.5 Create signed-off Conventional Commit(s) with the actual
   Assisted-by trailer, push the fix branch, and open a PR against
   main using .github/pull_request_template.md. Verify its validated
   title, related link to PR #1019, and accurate validation summary.
@@ -75,3 +75,4 @@
   historical RPM target count and the actual fixture construction;
   optional code suggestions remain non-blocking. No code changed
   after the final approval.
+- Fix PR: https://github.com/complytime/complyctl/pull/1026
