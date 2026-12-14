@@ -45,7 +45,7 @@ exclusion under GRCAUTO-300.
   claim that a provider ran.
 - If no assessment plans remain, the command fails before
   provider execution and writes no new report. With neither
-  flag, existing scan behavior remains unchanged.
+  flag, the existing control scope remains unchanged.
 - The inclusion branch's existing scoped-generation and
   provider-safety mechanisms apply. Orchestration belongs to
   GRCAUTO-301; freshness and restoration guarantees belong

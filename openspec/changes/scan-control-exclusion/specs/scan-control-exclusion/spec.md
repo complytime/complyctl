@@ -32,7 +32,8 @@ execute at providers. Runtime exclusion MUST NOT change the
 source policy or rebuild OCI artifacts. If no assessment
 plans remain, the command MUST fail before provider execution
 and MUST NOT write a new report. An unfiltered scan MUST
-retain its existing behavior.
+retain its existing control scope. Generation coordination
+follows the policy-generation requirements.
 
 #### Scenario: Excluded requirements
 

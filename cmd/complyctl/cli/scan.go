@@ -68,7 +68,8 @@ Specify a target to scope the scan to a single target from complytime.yaml.
 When the target references exactly one policy, --policy-id is inferred.
 When no target is given, --policy-id is required and all matching targets are scanned.
 
-Control filters require verified provider builds; see docs/QUICK_START.md.
+Control filters require verified provider builds; see:
+https://github.com/complytime/complyctl/blob/main/docs/QUICK_START.md#scan-selected-controls
 
 EXIT CODES:
   0  Scan completed (findings are reported, not errors)
@@ -100,6 +101,16 @@ EXIT CODES:
 		Args: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed(excludeControlFlag) && cmd.Flags().Changed(includeControlFlag) {
 				return fmt.Errorf("--%s cannot be combined with --%s", includeControlFlag, excludeControlFlag)
+			}
+			if cmd.Flags().Changed(includeControlFlag) {
+				if err := validateControlItems(o.controlIDs, includeControlFlag); err != nil {
+					return err
+				}
+			}
+			if cmd.Flags().Changed(excludeControlFlag) {
+				if err := validateControlItems(o.excludedIDs, excludeControlFlag); err != nil {
+					return err
+				}
 			}
 			return cobra.MaximumNArgs(1)(cmd, args)
 		},

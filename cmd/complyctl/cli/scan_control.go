@@ -26,6 +26,19 @@ func splitControlIDs(values []string) []string {
 	return ids
 }
 
+func validateControlItems(values []string, flag string) error {
+	ids := splitControlIDs(values)
+	if len(ids) == 0 {
+		return fmt.Errorf("--%s: empty control selection", flag)
+	}
+	for _, id := range ids {
+		if strings.TrimSpace(id) == "" {
+			return fmt.Errorf("--%s: empty control item", flag)
+		}
+	}
+	return nil
+}
+
 func verifyScopedProviders(
 	ctx context.Context, lookup func(string) (*provider.LoadedProvider, error),
 	groups map[string]policy.EvaluatorGroup, flag string,
