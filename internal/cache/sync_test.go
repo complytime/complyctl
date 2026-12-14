@@ -3,6 +3,7 @@
 package cache_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,8 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/opencontainers/go-digest"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"oras.land/oras-go/v2/content"
+	ocistore "oras.land/oras-go/v2/content/oci"
 
 	"github.com/complytime/complyctl/internal/cache"
 	"github.com/complytime/complyctl/internal/cache/cachetest"
@@ -426,33 +431,87 @@ func TestBuildLookupRef_SHA384Digest(t *testing.T) {
 // TestSync_SHA384Digest verifies that a sha384 digest version string is
 // correctly classified and used as a digest (not a tag) in the sync path.
 func TestSync_SHA384Digest(t *testing.T) {
-	tmpDir := t.TempDir()
-	cacheDir := filepath.Join(tmpDir, "cache")
-	require.NoError(t, os.MkdirAll(cacheDir, 0755))
-
-	sha384Digest := "sha384:" + "a" + strings.Repeat("b", 95)
-	lookupRef := "test-policy@" + sha384Digest
-	mock := cachetest.NewMockPolicySource()
-	// Seed with the digest-based lookup ref so DefinitionVersion succeeds,
-	// and with the bare policyID so CopyPolicy can find it.
-	mock.SeedPolicy(lookupRef, "v1.0.0", cachetest.DigestA)
-	mock.SeedPolicy("test-policy", "v1.0.0", cachetest.DigestA)
-
+	ctx := context.Background()
+	layoutPath, manifestDesc, manifestData, layerDesc := createSHA384PolicyLayout(t, ctx)
+	cacheDir := t.TempDir()
 	cacheMgr := cache.NewCache(cacheDir)
 	state, err := cache.LoadState(cacheDir)
 	require.NoError(t, err)
 
-	sync := cache.NewSync(cacheMgr, state, mock, cacheDir, "")
+	source := cache.NewLocalPolicySource(layoutPath)
+	sync := cache.NewSync(cacheMgr, state, source, cacheDir, "")
+	sha384Digest := manifestDesc.Digest.String()
 
-	// Pass a sha384 digest as the version string. classifyVersion must
-	// detect it as a digest and BuildLookupRef must use "@" separator.
-	_, err = sync.SyncPolicy(context.Background(), "test-policy", sha384Digest)
+	// The local source requires an @digest lookup, so a tag-shaped
+	// reference cannot accidentally satisfy this classification regression.
+	fetched, err := sync.SyncPolicy(ctx, "test-policy", sha384Digest)
 	require.NoError(t, err, "sync with sha384 digest must succeed")
+	assert.True(t, fetched)
 
-	assert.Contains(t, mock.LastLookupRef, "@"+sha384Digest,
-		"sha384 digest must use @ separator, not : separator")
-	assert.NotContains(t, mock.LastLookupRef, ":"+sha384Digest,
-		"sha384 digest must not be treated as a tag")
+	persisted, err := cache.LoadState(cacheDir)
+	require.NoError(t, err)
+	policyState, ok := persisted.GetPolicyState("test-policy")
+	require.True(t, ok)
+	assert.Equal(t, sha384Digest, policyState.Digest)
+	assert.Equal(t, sha384Digest, policyState.Version)
+
+	store, err := ocistore.New(cacheMgr.PolicyStorePath("test-policy"))
+	require.NoError(t, err)
+	resolved, err := store.Resolve(ctx, sha384Digest)
+	require.NoError(t, err)
+	assert.Equal(t, manifestDesc.Digest, resolved.Digest)
+	copiedManifest, err := content.FetchAll(ctx, store, resolved)
+	require.NoError(t, err)
+	assert.Equal(t, manifestData, copiedManifest)
+	exists, err := store.Exists(ctx, layerDesc)
+	require.NoError(t, err)
+	assert.True(t, exists, "manifest layer must be copied with its parent")
+}
+
+func TestSync_SHA384Digest_NotFound(t *testing.T) {
+	ctx := context.Background()
+	layoutPath, manifestDesc, _, _ := createSHA384PolicyLayout(t, ctx)
+	missingDigest := digest.SHA384.FromString("absent policy manifest").String()
+	require.NotEqual(t, manifestDesc.Digest.String(), missingDigest)
+
+	cacheDir := t.TempDir()
+	cacheMgr := cache.NewCache(cacheDir)
+	state, err := cache.LoadState(cacheDir)
+	require.NoError(t, err)
+	source := cache.NewLocalPolicySource(layoutPath)
+	sync := cache.NewSync(cacheMgr, state, source, cacheDir, "")
+
+	fetched, err := sync.SyncPolicy(ctx, "test-policy", missingDigest)
+
+	require.ErrorIs(t, err, registry.ErrVersionNotFound)
+	assert.False(t, fetched)
+	assert.NoDirExists(t, cacheMgr.PolicyStorePath("test-policy"))
+	_, ok := state.GetPolicyState("test-policy")
+	assert.False(t, ok, "failed lookup must not update in-memory state")
+	persisted, err := cache.LoadState(cacheDir)
+	require.NoError(t, err)
+	_, ok = persisted.GetPolicyState("test-policy")
+	assert.False(t, ok, "failed lookup must not publish policy state")
+}
+
+func createSHA384PolicyLayout(
+	t *testing.T, ctx context.Context,
+) (string, ocispec.Descriptor, []byte, ocispec.Descriptor) {
+	t.Helper()
+	layoutPath, manifestDigest, layerDesc := createLocalPolicyLayout(t, ctx)
+	store, err := ocistore.New(layoutPath)
+	require.NoError(t, err)
+	manifestDesc, err := store.Resolve(ctx, manifestDigest)
+	require.NoError(t, err)
+	manifestData, err := content.FetchAll(ctx, store, manifestDesc)
+	require.NoError(t, err)
+
+	// Hash the actual manifest bytes, rather than assigning a fabricated
+	// digest reference to the SHA-256 descriptor built by PackManifest.
+	manifestDesc.Digest = digest.SHA384.FromBytes(manifestData)
+	require.NoError(t, store.Push(ctx, manifestDesc, bytes.NewReader(manifestData)))
+	require.NoError(t, store.Tag(ctx, manifestDesc, manifestDesc.Digest.String()))
+	return layoutPath, manifestDesc, manifestData, layerDesc
 }
 
 // TestBuildLookupRef_Regression_NoDoubleTag verifies that the original
