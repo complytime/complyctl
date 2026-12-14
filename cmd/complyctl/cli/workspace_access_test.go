@@ -727,6 +727,29 @@ func TestLockWorkspaceGeneration_RejectsEscapingSymlinks(t *testing.T) {
 	})
 }
 
+func TestGenerateForAllTargets_RejectsSymlinkedGenerationState(t *testing.T) {
+	workspace, outside := t.TempDir(), t.TempDir()
+	appDir := filepath.Join(workspace, complytime.WorkspaceDir)
+	require.NoError(t, os.MkdirAll(appDir, 0o750))
+	require.NoError(t, os.Symlink(outside, filepath.Join(appDir, "generation")))
+	for _, name := range []string{"first.json", "second.json"} {
+		require.NoError(t, os.WriteFile(filepath.Join(outside, name),
+			[]byte(`{"evaluator_ids":["opa"]}`), 0o600))
+	}
+	calls := 0
+	router := &failingGenerationRouter{generate: func(map[string]string) error {
+		calls++
+		return nil
+	}}
+	_, err := generateForAllTargets(context.Background(), t.TempDir(), t.TempDir(), router,
+		map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}},
+		[]complytime.TargetConfig{{ID: "target"}}, complytime.WithWorkspaceVar(nil, workspace))
+	require.Error(t, err)
+	assert.Zero(t, calls)
+	assert.FileExists(t, filepath.Join(outside, "first.json"))
+	assert.FileExists(t, filepath.Join(outside, "second.json"))
+}
+
 func TestProviderCommands_ExclusiveRefusesBeforeStartup(t *testing.T) {
 	for _, command := range []string{workspacecoord.OperationScan, workspacecoord.OperationGenerate} {
 		t.Run(command, func(t *testing.T) {

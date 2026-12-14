@@ -228,6 +228,23 @@ func TestInvalidateForEvaluator_NoGenerationDir(t *testing.T) {
 	assert.Empty(t, warnings)
 }
 
+func TestInvalidateForEvaluator_ReportsUnknownOwnership(t *testing.T) {
+	for _, contents := range []string{`{}`, `{"evaluator_ids":null}`, `{"evaluator_ids":[]}`} {
+		t.Run(contents, func(t *testing.T) {
+			baseDir := t.TempDir()
+			dir := filepath.Join(baseDir, complytime.WorkspaceDir, "generation")
+			require.NoError(t, os.MkdirAll(dir, 0o750))
+			path := filepath.Join(dir, "unknown.json")
+			require.NoError(t, os.WriteFile(path, []byte(contents), 0o600))
+			warnings, err := InvalidateForEvaluator(baseDir, "opa")
+			require.NoError(t, err)
+			require.Len(t, warnings, 1)
+			assert.Contains(t, warnings[0], "evaluator ownership")
+			assert.FileExists(t, path, "unknown state must be retained for recovery")
+		})
+	}
+}
+
 func TestInvalidateForEvaluator_MalformedJSON(t *testing.T) {
 	baseDir := t.TempDir()
 	genDir := filepath.Join(baseDir, complytime.WorkspaceDir, "generation")

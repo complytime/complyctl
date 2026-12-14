@@ -94,6 +94,7 @@ func TestResolveControlSelection_ExcludeControls(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"AC-2", "AC-3"}, selection.ControlIDs)
 	assert.Equal(t, []string{"AC-1"}, selection.ExcludedControlIDs)
+	assert.Equal(t, []string{"req-1"}, selection.ExcludedRequirementIDs)
 	assert.Equal(t, []provider.AssessmentConfiguration{
 		{PlanID: "plan-1", RequirementID: "req-2", EvaluatorID: "opa",
 			Parameters: map[string]string{"threshold": "strict"}},
@@ -111,6 +112,7 @@ func TestResolveControlSelection_ExcludeControlWithoutPlans(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"AC-1", "AC-2"}, selection.ControlIDs)
 	assert.Equal(t, []string{"AC-3"}, selection.ExcludedControlIDs)
+	assert.Empty(t, selection.ExcludedRequirementIDs)
 	assert.Len(t, selection.Configs, 3)
 }
 

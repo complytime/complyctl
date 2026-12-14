@@ -76,7 +76,8 @@ results.
   mode ControlSelectionMode) (ControlSelection, error)`.
 - Retain `ControlSelection.ControlIDs`, `Configs`, and
   `ScopeDigest()` for the effective selection; add
-  `ExcludedControlIDs []string` for explicit exclusions.
+  `ExcludedControlIDs []string` and
+  `ExcludedRequirementIDs []string` for reporting.
 
 1. Add failing tests in `selection_test.go` using the
    inclusion branch's `selectionTestGraph()`: excluding

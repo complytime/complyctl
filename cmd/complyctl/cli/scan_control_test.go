@@ -205,6 +205,7 @@ func TestProcessScanOutput_ExcludedControlRecordedNotRun(t *testing.T) {
 		reqToControl:       map[string]string{"req-1": "AC-1", "req-2": "AC-2"},
 		exclusionGraph:     graph,
 		excludedControlIDs: []string{"AC-1", "AC-3"},
+		excludedReqIDs:     []string{"req-1"},
 	}
 	out := &scanOutput{
 		assessments: []provider.AssessmentLog{
@@ -281,7 +282,7 @@ func TestVerifyScopedProviders_RejectsLookupDescribeAndHealthFailures(t *testing
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := verifyScopedProviders(context.Background(), tc.lookup,
-				map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}})
+				map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}}, includeControlFlag)
 			require.ErrorContains(t, err, tc.wantMessage)
 			if tc.wantErr != nil {
 				assert.ErrorIs(t, err, tc.wantErr)

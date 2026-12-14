@@ -29,10 +29,11 @@ exclusion under GRCAUTO-300.
   an explicit policy ID or target when available.
 - The shared selector receives an exclusion request,
   validates it against the resolved policy, and supplies the
-  remaining assessment configurations to the existing scan
-  pipeline. Excluded controls and their requirements MUST NOT
-  execute at providers. The source policy and OCI artifacts
-  remain unchanged.
+  remaining assessment configurations and excluded
+  requirement IDs to the existing scan pipeline. Excluded
+  controls and their requirements MUST NOT execute at
+  providers. The source policy and OCI artifacts remain
+  unchanged.
 - On a successful exclusion scan, each explicitly excluded
   control with assessment requirements appears as `Not Run`
   in the EvaluationLog with an exclusion message. An excluded

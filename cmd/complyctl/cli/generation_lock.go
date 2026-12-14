@@ -36,7 +36,7 @@ func lockWorkspaceGeneration(ctx context.Context, baseDir string) (func(), error
 	}
 	ticker := time.NewTicker(generationLockRetry)
 	defer ticker.Stop()
-	notified := false
+	reported := false
 	for ctx.Err() == nil {
 		locked, err := tryGenerationLock(file)
 		if err != nil {
@@ -46,9 +46,12 @@ func lockWorkspaceGeneration(ctx context.Context, baseDir string) (func(), error
 		if locked {
 			return release, nil
 		}
-		if !notified {
-			fmt.Fprintln(os.Stderr, "Waiting for workspace generation lock...")
-			notified = true
+		if !reported {
+			if _, writeErr := fmt.Fprintf(os.Stderr,
+				"Waiting for generation lock in workspace %q\n", baseDir); writeErr != nil {
+				logger.Warn("Failed to report generation lock wait", "error", writeErr)
+			}
+			reported = true
 		}
 		select {
 		case <-ctx.Done():
