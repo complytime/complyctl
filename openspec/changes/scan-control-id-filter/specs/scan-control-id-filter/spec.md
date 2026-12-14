@@ -85,19 +85,22 @@ Generate or Scan and identify the unsupported evaluator.
 
 ### Requirement: FR-003 Report only requested controls
 
-Every filtered EvaluationLog, in YAML or JSON, MUST contain one entry
-for each requested control that has a returned in-scope assessment
-for that target. Returned assessment IDs MUST be resolved using the
-Policy's plan and requirement mappings before output scoping. Only
-requirements in the selected plans MAY contribute results. The log
-MUST omit controls without in-scope assessments. If a target has no
+Every inclusion-filtered EvaluationLog, in YAML or JSON, MUST contain
+one entry for each requested control with a returned in-scope
+assessment for that target. Returned assessment IDs MUST be resolved
+using the Policy's plan and requirement mappings before output scoping.
+Only requirements in the selected plans MAY contribute results. The
+log MUST omit controls without in-scope assessments. If a target has no
 in-scope assessments, the CLI MUST skip writing its EvaluationLog and
 derived reports and identify the target in a diagnostic. Existing
-aggregate result rules, including
-`NotApplicable` and errors, MUST apply to returned assessments.
-Unselected results MUST NOT affect the terminal summary, derived
-reports, or the zero-assessed exit check. Provider operational failures
-MUST retain their existing effect on exit status.
+aggregate result rules, including `NotApplicable` and errors, MUST
+apply to returned assessments. Unselected provider results MUST NOT
+affect the terminal summary, derived reports, or the zero-assessed exit
+check. Provider operational failures MUST retain their existing effect
+on exit status. Exclusion reporting follows the
+[exclusion requirements][exclusion-spec].
+
+[exclusion-spec]: ../../../scan-control-exclusion/specs/scan-control-exclusion/spec.md
 
 #### Scenario: Some selected controls do not produce results
 

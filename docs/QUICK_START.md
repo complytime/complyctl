@@ -34,8 +34,8 @@ prerequisites for the provider(s) you plan to use.
 **Ampel:**
 
 ```bash
-go install github.com/carabiner-dev/snappy@v0.2.4
-go install github.com/carabiner-dev/ampel/cmd/ampel@v1.3.1
+go install github.com/carabiner-dev/snappy@v0.2.6
+go install github.com/policylabs/ampel/cmd/ampel@v1.4.2
 ```
 
 **OPA:**
@@ -378,12 +378,14 @@ Output written to `./.complytime/scan/`.
 ### Scan selected controls
 
 With a provider build verified to support control filtering, pass exact
-Gemara catalog IDs as a comma-separated list or repeat the flag:
+Gemara catalog IDs as a comma-separated list or repeat the flag. These
+examples use the `my-repo` target from Step 3; replace the `AC-*` IDs
+with controls from your resolved policy:
 
 ```bash
-complyctl scan my-target --include-control AC-2,AC-3
-complyctl scan my-target --include-control AC-2 --include-control AC-3 --log-format json
-complyctl scan my-target --exclude-control AC-4,AC-5
+complyctl scan my-repo --include-control AC-2,AC-3
+complyctl scan my-repo --include-control AC-2 --include-control AC-3 --log-format json
+complyctl scan my-repo --exclude-control AC-4,AC-5
 ```
 
 Use either `--include-control` or `--exclude-control`, not both.

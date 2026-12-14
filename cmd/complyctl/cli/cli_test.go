@@ -2113,6 +2113,12 @@ func TestNeedsRegeneration_FreshWithArtifacts(t *testing.T) {
 		"fresh digest with existing artifacts should not require regeneration")
 }
 
+func TestNeedsRegeneration_UnknownEvaluatorOwnership(t *testing.T) {
+	state := policy.NewGenerationState("test-policy", cachetest.DigestC, cachetest.DigestA, nil, nil)
+	assert.True(t, needsRegeneration(t.TempDir(), state, cachetest.DigestA, nil, "test-policy"),
+		"state without evaluator ownership must never be considered fresh")
+}
+
 func TestNeedsRegeneration_FreshButArtifactsMissing(t *testing.T) {
 	baseDir := t.TempDir()
 	// Do not create the evaluator directory — simulates deleted artifacts.

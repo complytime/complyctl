@@ -160,7 +160,7 @@ complyctl scan --policy-id my-policy --log-format json
 : Omit exact, case-sensitive control IDs from the resolved policy.
   Accepts comma-separated or repeated values. Unknown IDs list available
   controls; empty IDs are errors. Cannot be combined with
-  **--include-control**. The same provider verification applies.
+  **\--include-control**. The same provider verification applies.
   Excluded controls with requirements appear as **Not Run** in the
   EvaluationLog with an exclusion message and a **Not executed** step.
   Excluded controls without requirements are omitted. Missing required

@@ -52,8 +52,11 @@ Unresolved provider activity MUST block new scans and generation.
 Complypack synchronization MUST acquire exclusive workspace access
 before updating its cache or generated artifacts. Unreadable or
 malformed generation states MUST block provider writes when their
-ownership cannot be established. Generation lock paths MUST refuse
-symlinks and non-regular or multiply linked lock files.
+ownership cannot be established. States with no evaluator ownership
+MUST NOT be considered fresh and MUST block provider writes until
+repaired. Generation-state invalidation MUST refuse symlinks.
+Generation lock paths MUST refuse symlinks and non-regular or
+multiply linked lock files.
 
 #### Scenario: A provider does not terminate normally
 

@@ -942,6 +942,14 @@ lock, even when unfiltered; waiting counts against the command timeout.
 Complypack synchronization also waits for this lock and acquires
 exclusive workspace access before updating each complypack's cache or
 generated artifacts. The lock file is `.complytime/generation.lock`.
+The command reports when it waits for that lock.
+
+Generation refuses provider writes if a generation-state path is a
+symlink or a state file is unreadable, malformed, or lacks evaluator
+ownership. Pause workspace activity and inspect the named path. Back up
+any needed metadata, then repair the path or remove only the affected
+rebuildable generation-state file after confirming it is safe. Rerun
+generation; do not remove reports or evaluation evidence.
 
 Before starting providers, the host persists a uniquely owned activity
 record under `.complytime/coordination/operations/`. If locking or

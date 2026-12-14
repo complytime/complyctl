@@ -52,6 +52,7 @@ type resolvedMappings struct {
 	reqToComplypackRef map[string]string
 	exclusionGraph     *policy.DependencyGraph
 	excludedControlIDs []string
+	excludedReqIDs     []string
 }
 
 func scanCmd(common *Common) *cobra.Command {
@@ -554,6 +555,7 @@ func runScanAndReport(ctx context.Context, formats []string, logFormat string, m
 	if selection != nil && len(selection.ExcludedControlIDs) > 0 {
 		mappings.exclusionGraph = graph
 		mappings.excludedControlIDs = selection.ExcludedControlIDs
+		mappings.excludedReqIDs = selection.ExcludedRequirementIDs
 	}
 	targetsWithWorkspace := injectWorkspaceIntoTargets(policyTargets, baseDir)
 	scanOut, err := executeScan(ctx, mgr, groups, targetsWithWorkspace)
@@ -701,8 +703,6 @@ func buildEvaluators(
 	var allCollisions []output.MappingCollision
 	var allDiscarded []string
 	var bindingErrors []error
-	excludedRequirements := exclusionRequirementIDs(mappings.exclusionGraph, mappings.excludedControlIDs)
-
 	for _, target := range policyTargets {
 		targetProviderRefs := perTargetRefs[target.ID]
 		eval := output.NewEvaluator(
@@ -713,7 +713,7 @@ func buildEvaluators(
 
 		targetAssessments := assessmentsForTarget(target.ID, allAssessments, assessmentTargets)
 		collisions, discarded, err := eval.BindDefinitions(mappings.definitions, targetAssessments,
-			policyRefs, targetProviderRefs, excludedRequirements...)
+			policyRefs, targetProviderRefs, mappings.excludedReqIDs...)
 		if err != nil {
 			bindingErrors = append(bindingErrors, err)
 			continue
@@ -817,6 +817,10 @@ func filterComplypackDigests(allDigests map[string]string, availableEvaluators [
 func needsRegeneration(baseDir string, genState *policy.GenerationState, treeDigest string, complypackDigests map[string]string, eid string) bool {
 	if genState == nil {
 		fmt.Fprintf(os.Stderr, "No prior generation found — generating artifacts for %s\n", eid)
+		return true
+	}
+	if len(genState.EvaluatorIDs) == 0 {
+		fmt.Fprintf(os.Stderr, "Generation state has unknown evaluator ownership for %s — regenerating\n", eid)
 		return true
 	}
 	if !genState.IsFresh(treeDigest, complypackDigests) {

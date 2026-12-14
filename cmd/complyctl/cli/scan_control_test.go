@@ -204,6 +204,7 @@ func TestProcessScanOutput_ExcludedControlRecordedNotRun(t *testing.T) {
 		reqToControl:       map[string]string{"req-1": "AC-1", "req-2": "AC-2"},
 		exclusionGraph:     graph,
 		excludedControlIDs: []string{"AC-1", "AC-3"},
+		excludedReqIDs:     []string{"req-1"},
 	}
 	out := &scanOutput{
 		assessments: []provider.AssessmentLog{

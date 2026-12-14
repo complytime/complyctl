@@ -27,9 +27,10 @@ const (
 
 // ControlSelection contains the selected catalog IDs and their assessment plans.
 type ControlSelection struct {
-	ControlIDs         []string
-	ExcludedControlIDs []string
-	Configs            []provider.AssessmentConfiguration
+	ControlIDs             []string
+	ExcludedControlIDs     []string
+	ExcludedRequirementIDs []string
+	Configs                []provider.AssessmentConfiguration
 }
 
 // ResolveControlSelection validates explicitly supplied IDs against the resolved
@@ -87,6 +88,7 @@ func ResolveControlSelection(
 
 	controlIDs := make([]string, 0, len(catalog))
 	var excludedIDs []string
+	var excludedRequirements []string
 	requirements := make(map[string]bool)
 	owners := make(map[string]string)
 	for _, id := range slices.Sorted(maps.Keys(catalog)) {
@@ -107,6 +109,8 @@ func ResolveControlSelection(
 			owners[requirementID] = id
 			if selected {
 				requirements[requirementID] = true
+			} else if mode == ExcludeControls {
+				excludedRequirements = append(excludedRequirements, requirementID)
 			}
 		}
 		if selected {
@@ -118,8 +122,10 @@ func ResolveControlSelection(
 	configs = slices.DeleteFunc(configs, func(config provider.AssessmentConfiguration) bool {
 		return !requirements[config.RequirementID]
 	})
+	slices.Sort(excludedRequirements)
 	return ControlSelection{
-		ControlIDs: controlIDs, ExcludedControlIDs: excludedIDs, Configs: configs,
+		ControlIDs: controlIDs, ExcludedControlIDs: excludedIDs,
+		ExcludedRequirementIDs: slices.Compact(excludedRequirements), Configs: configs,
 	}, nil
 }
 
