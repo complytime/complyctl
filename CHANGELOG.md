@@ -55,9 +55,9 @@
   contains only selected controls with returned assessment results. AIX
   builds use process-scoped generation locks with in-process serialization.
   Scans in the same workspace serialize through provider shutdown.
-  Unresolved provider activity blocks new scans and generation until
-  recovery; complypack synchronization checks workspace access before
-  updating its cache.
+  On Linux and macOS, unresolved provider activity blocks new scans
+  and generation until recovery; complypack synchronization checks
+  workspace access before updating its cache.
   Spec: `openspec/changes/scan-control-id-filter/`.
 - `complyctl scan` accepts an optional `targets[].name` in the workspace
   configuration and writes it to `target.name` in the EvaluationLog

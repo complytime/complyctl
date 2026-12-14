@@ -1043,8 +1043,8 @@ within one process serialize even across different workspaces.
 The command reports when it waits for that lock.
 
 Generation refuses provider writes if a generation-state path is a
-symlink or a state file is unreadable, malformed, or lacks evaluator
-ownership. Pause workspace activity and inspect the named path. Back up
+symlink or a state file is non-regular, unreadable, malformed, or lacks
+evaluator ownership. Pause workspace activity and inspect the named path. Back up
 any needed metadata, then repair the path or remove only the affected
 rebuildable generation-state file after confirming it is safe. Rerun
 generation; do not remove reports or evaluation evidence.
