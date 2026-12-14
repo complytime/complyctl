@@ -9,7 +9,7 @@ reports in multiple formats (EvaluationLog, OSCAL, SARIF,
 Markdown).
 
 - **Type**: CLI tool (Cobra-based)
-- **Language**: Go 1.25 (`github.com/complytime/complyctl`)
+- **Language**: Go 1.26.11 (`github.com/complytime/complyctl`)
 - **License**: Apache-2.0
 - **Mission**: Automate compliance policy evaluation through
   a provider-extensible, OCI-native workflow

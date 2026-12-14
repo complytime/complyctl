@@ -30,7 +30,7 @@ behavior.
 
 | Event | uncertain | startupUncertain | Record outcome |
 |-------|-----------|------------------|----------------|
-| `Describe` fails, provider exits 0, no op served | not set | not set | removed |
+| `Describe` fails, provider exits 0 after host-confirmed shutdown, no op served | not set | not set | removed |
 | `Describe` fails, provider force-killed | (not set) | not set | retained (`!Success`) |
 | `Describe` fails, provider self-exits/crashes non-zero | (not set) | not set | retained (`exited` or `!Success`) |
 | `Describe` fails, provider self-exits 0 in the pre-shutdown sample window | (not set) | not set | removed (bounded limitation) |

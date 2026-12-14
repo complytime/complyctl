@@ -578,6 +578,30 @@ func TestProviderCommands_ForcedShutdownRetainsRecord(t *testing.T) {
 	assertCoordResolved(t, workspace, true)
 }
 
+// TestProviderCommands_DiscoveryOnlyForcedShutdownRetainsRecord covers spec
+// US1 scenario 2, FR-005, and SC-002 for the discovery-only case. Describe
+// fails, so no Generate or Scan is served, but the provider then refuses a
+// normal shutdown: it blocks at its exit barrier until go-plugin's bounded
+// graceful-shutdown wait expires and force-kills it. The activity record must
+// stay retained (fail-closed), and the retained risk must be named
+// discovery-only rather than operation. The operation-bearing forced-shutdown
+// test above cannot prove this because it runs Generate and Scan first.
+func TestProviderCommands_DiscoveryOnlyForcedShutdownRetainsRecord(t *testing.T) {
+	root, workspace := setupCoordHost(t)
+	listener := coordListener(t)
+	cmd, logs := startCoordHost(t, root, workspacecoord.OperationScan, "describe-error", listener.Addr().String())
+	releaseCoordStage(t, awaitCoordStage(t, listener, "startup"))
+	conn := awaitCoordStage(t, listener, "shutdown")
+	// Do not release the exit barrier: leaving it closed forces go-plugin's
+	// bounded graceful-shutdown wait to expire and force-kill the provider.
+	require.Error(t, cmd.Wait(), logs.String())
+	assert.Contains(t, logs.String(), "retaining uncertain activity record")
+	assert.Contains(t, logs.String(), "discovery-only completion or shutdown is uncertain")
+	_, err := io.ReadAll(conn)
+	require.NoError(t, err)
+	assertCoordResolved(t, workspace, true)
+}
+
 func TestProviderCommands_KilledHostRetainsRecord(t *testing.T) {
 	root, workspace := setupCoordHost(t)
 	listener := coordListener(t)

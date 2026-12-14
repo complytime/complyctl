@@ -39,7 +39,7 @@ func (lifecycleProvider) Describe(context.Context, *provider.DescribeRequest) (*
 	}
 	if os.Getenv(lifecycleHelperEnv) == "describe-exit" {
 		// Stale/incompatible provider that self-exits during discovery:
-		// shutdown is not confirmed, so the activity record must be kept.
+		// normal shutdown is not confirmed, so the activity record must be kept.
 		os.Exit(44)
 	}
 	return &provider.DescribeResponse{Healthy: true, Version: "lifecycle-test"}, nil

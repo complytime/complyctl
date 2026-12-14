@@ -200,7 +200,8 @@
   the provider then shuts down normally with exit 0. `CleanupNormal` errors now
   name `discovery-only` versus `operation` risk, while force-kill, non-zero
   self-exit, startup or handshake failure, and uncertain `Generate`/`Scan`
-  outcomes remain fail-closed. Spec:
+  outcomes remain fail-closed. A status-0 self-exit that races the pre-shutdown
+  sample remains a documented bounded limitation (T044). Spec:
   `specs/006-cleanup-coordination-hardening/`.
 - Cleanup now refuses inventory globally, for both preview and execution, when
   a publication manifest binds a report that is already missing. The affected

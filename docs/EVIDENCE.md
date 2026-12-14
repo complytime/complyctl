@@ -955,13 +955,13 @@ not mean that the scan succeeded or every report was published.
 Treat a remaining activity record as unresolved activity, not as an
 expired lock. A killed host can lose its kernel lock while a provider
 or provider-launched tool still runs. Host interruption, abnormal or
-forced provider termination, operation-bearing transport failure, or
+forced provider termination, operation-bearing RPC failure, or
 cancellation with uncertain completion leaves the record in place. A
-discovery-only `Describe` transport failure is not itself uncertain
+discovery-only `Describe` failure is not itself uncertain
 completion: when the provider then shuts down normally with exit 0,
 the record is released. A status-0 self-exit that races the pre-shutdown
 `Exited()` sample is also treated as normal shutdown and the record is released
-(bounded limitation; a race-free re-probe is a noted follow-up). Closing
+(bounded limitation; a race-free re-probe is tracked by T044). Closing
 workspace access alone does not remove a retained record.
 
 The coordination checks reject unresolved activity even after the

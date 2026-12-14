@@ -299,11 +299,13 @@ coordinate scan/generation, relevant **get** artifact removal, and
 through report publication and normal provider teardown. Normal RPC
 completion and teardown allow removal of the invocation's own activity
 record, including handled application errors. Host interruption, forced
-or abnormal termination, operation-bearing transport failure, or uncertain
+or abnormal termination, operation-bearing RPC failure, or uncertain
 cancellation leaves unresolved activity that blocks cleanup even after lock
-release. A discovery-only `Describe` transport failure is not itself
+release. A discovery-only `Describe` failure is not itself
 uncertain completion: when the provider then shuts down normally with exit 0,
-the record is released.
+the record is released. A status-0 self-exit that races the pre-shutdown
+`Exited()` sample is also treated as normal shutdown and the record is
+released (bounded limitation; tracked by T044).
 Normal completion is not proof that arbitrary descendant tools exited.
 
 Cleanup targets Linux and macOS on amd64 and arm64. Allowed local
