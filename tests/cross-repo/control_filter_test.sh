@@ -157,7 +157,7 @@ scan() {
     actual=$(sort "$SCOPE_TRACE" | paste -sd, -)
     [[ "$actual" == "$checks" ]] || { echo "$target: expected engine checks $checks, got $actual"; return 1; }
     [[ $(wc -l < "$ENGINE_CALLS") -eq 1 ]]
-    local exclude= control
+    local exclude='' control
     while [[ $# -gt 0 ]]; do
         if [[ $1 == --exclude-control ]]; then
             exclude=$2
