@@ -77,7 +77,7 @@ EXIT CODES:
   complyctl scan --policy-id nist-800-53-r5
 
   # Scan all targets for specific controls in a policy
-  complyctl scan --policy-id nist-800-53-r5 --control-id AC-2,AC-3
+  complyctl scan --policy-id nist-800-53-r5 --include-control AC-2,AC-3
 
   # Scan with a single output format
   complyctl scan --policy-id nist-800-53-r5 --format pretty
@@ -87,11 +87,19 @@ EXIT CODES:
 
   # Scan with all output formats (OSCAL, SARIF, Markdown)
   complyctl scan --policy-id nist-800-53-r5 --format all`,
-		SilenceUsage:      true,
-		Args:              cobra.MaximumNArgs(1),
+		SilenceUsage: true,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed(excludeControlFlag) {
+				if cmd.Flags().Changed(includeControlFlag) {
+					return fmt.Errorf("--%s cannot be combined with --%s", includeControlFlag, excludeControlFlag)
+				}
+				return fmt.Errorf("--%s is not supported", excludeControlFlag)
+			}
+			return cobra.MaximumNArgs(1)(cmd, args)
+		},
 		ValidArgsFunction: completeTargetIDs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.filterControls = cmd.Flags().Changed(controlIDFlag)
+			o.filterControls = cmd.Flags().Changed(includeControlFlag)
 			if len(args) > 0 {
 				o.target = args[0]
 			}
@@ -126,7 +134,11 @@ EXIT CODES:
 	}
 	cmd.Flags().StringVarP(&o.policyID, "policy-id", "p", "", "Policy ID to scan (see complyctl list)")
 	cmd.Flags().StringSliceVarP(&o.formats, "format", "f", nil, "Output format(s): oscal, pretty, sarif, all (comma-separated or repeated)")
-	cmd.Flags().StringArrayVarP(&o.controlIDs, controlIDFlag, "c", nil, "Gemara control IDs to scan (comma-separated or repeated)")
+	cmd.Flags().StringArrayVar(&o.controlIDs, includeControlFlag, nil, "Control IDs to scan (comma-separated or repeated)")
+	cmd.Flags().StringArray(excludeControlFlag, nil, "Control exclusion is not supported")
+	if err := cmd.Flags().MarkHidden(excludeControlFlag); err != nil {
+		logger.Error("Failed to hide exclusion guard", "error", err)
+	}
 	cmd.Flags().DurationVarP(&o.timeout, "timeout", "t", complytime.DefaultCommandTimeout, "Maximum time for the scan operation (e.g. 5m, 10m, 1h)")
 	cmd.Flags().BoolVar(&o.showPassing, "show-passing", true,
 		fmt.Sprintf("Include passing controls in scan summary table (env: %s)", complytime.ShowPassingEnvVar))

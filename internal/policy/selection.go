@@ -5,6 +5,7 @@ package policy
 import (
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -36,20 +37,24 @@ func ResolveControlSelection(graph *DependencyGraph, requested []string) (Contro
 	}
 
 	if len(requested) == 0 {
-		return ControlSelection{}, fmt.Errorf("empty --control-id selection for policy %q", graph.PolicyID)
+		return ControlSelection{}, fmt.Errorf("empty --include-control selection for policy %q", graph.PolicyID)
 	}
 	controlIDs := make([]string, 0, len(requested))
 	requirements := make(map[string]bool)
 	for _, item := range requested {
 		id := strings.TrimSpace(item)
 		if id == "" {
-			return ControlSelection{}, fmt.Errorf("empty --control-id item for policy %q", graph.PolicyID)
+			return ControlSelection{}, fmt.Errorf("empty --include-control item for policy %q", graph.PolicyID)
 		}
 		ids, known := catalog[id]
 		if !known {
+			available := strings.Join(slices.Sorted(maps.Keys(catalog)), ", ")
+			if available == "" {
+				available = "none"
+			}
 			return ControlSelection{}, fmt.Errorf(
-				"unknown --control-id %q for policy %q; use an ID from its Gemara control catalogs",
-				id, graph.PolicyID,
+				"unknown --include-control %q for policy %q; available controls: %s",
+				id, graph.PolicyID, available,
 			)
 		}
 		controlIDs = append(controlIDs, id)

@@ -164,7 +164,7 @@ no_match() {
     local target=$1 control=$2 message=$3 output
     : > "$SCOPE_TRACE"
     : > "$ENGINE_CALLS"
-    if output=$(run_complyctl scan "$target" --control-id "$control" 2>&1); then
+    if output=$(run_complyctl scan "$target" --include-control "$control" 2>&1); then
         printf 'Expected zero-match failure for %s: %s\n' "$target" "$output"
         return 1
     fi
@@ -178,11 +178,11 @@ no_match() {
 }
 
 scan ampel-target force-push-protection,review-required block-force-push,require-review
-scan ampel-target review-required require-review -c review-required,ampel-unmapped
+scan ampel-target review-required require-review --include-control review-required,ampel-unmapped
 no_match ampel-target ampel-unmapped 'no granular policies matched'
 scan ampel-target force-push-protection,review-required block-force-push,require-review
 
 scan opa-target container-resource-limits,container-run-as-nonroot kubernetes.resource_limits,kubernetes.run_as_nonroot
-scan opa-target container-resource-limits kubernetes.resource_limits -c container-resource-limits,opa-unmapped
+scan opa-target container-resource-limits kubernetes.resource_limits --include-control container-resource-limits,opa-unmapped
 no_match opa-target opa-unmapped 'no selected assessments'
 scan opa-target container-resource-limits,container-run-as-nonroot kubernetes.resource_limits,kubernetes.run_as_nonroot

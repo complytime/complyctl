@@ -56,8 +56,25 @@ func TestResolveControlSelection_RejectsInvalidItems(t *testing.T) {
 			_, err := ResolveControlSelection(selectionTestGraph(), test.requested)
 			require.ErrorContains(t, err, test.want)
 			assert.ErrorContains(t, err, "sample-policy")
+			assert.ErrorContains(t, err, "--include-control")
 		})
 	}
+}
+
+func TestResolveControlSelection_UnknownIDListsAvailableControls(t *testing.T) {
+	_, err := ResolveControlSelection(selectionTestGraph(), []string{"AC-9"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, `"AC-9"`)
+	assert.ErrorContains(t, err, "sample-policy")
+	assert.ErrorContains(t, err, "available controls: AC-1, AC-2, AC-3")
+}
+
+func TestResolveControlSelection_UnknownIDWithEmptyCatalog(t *testing.T) {
+	graph := &DependencyGraph{PolicyID: "empty-policy"}
+	_, err := ResolveControlSelection(graph, []string{"AC-9"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "empty-policy")
+	assert.ErrorContains(t, err, "available controls: none")
 }
 
 func selectionTestGraph() *DependencyGraph {

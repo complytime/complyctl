@@ -46,15 +46,20 @@ func TestE2E_ScanControlFilter(t *testing.T) {
 		return log.Evaluations
 	}
 
-	selected := scan("json", "-c", "AC-2, AC-2", "--control-id", "AC-3")
+	selected := scan("json", "--include-control", "AC-2")
 	require.Len(t, selected, 1)
 	assert.Equal(t, "AC-2", selected[0].Control.EntryId)
 	assert.Equal(t, gemara.Passed, selected[0].Result)
 
-	selectedYAML := scan("yaml", "-c", "AC-2", "-c", "AC-3")
+	selectedYAML := scan("yaml", "--include-control", "AC-2, AC-2", "--include-control", "AC-3")
 	require.Len(t, selectedYAML, 1)
 	assert.Equal(t, "AC-2", selectedYAML[0].Control.EntryId)
 	assert.Equal(t, gemara.Passed, selectedYAML[0].Result)
+
+	multiple := scan("json", "--include-control", "AC-1,AC-2")
+	require.Len(t, multiple, 2)
+	assert.Equal(t, "AC-1", multiple[0].Control.EntryId)
+	assert.Equal(t, "AC-2", multiple[1].Control.EntryId)
 
 	state, err := policy.LoadGenerationState(workDir, testPolicyID)
 	require.NoError(t, err)
@@ -71,7 +76,7 @@ func TestE2E_ScanControlFilter(t *testing.T) {
 
 	require.NoError(t, os.Remove(filepath.Join(dataDir(homeDir), "providers", "complyctl-provider-test")))
 	for _, format := range []string{"yaml", "json"} {
-		cmd := exec.Command(binary, "scan", "e2e-target", "--log-format", format, "-c", "AC-3")
+		cmd := exec.Command(binary, "scan", "e2e-target", "--log-format", format, "--include-control", "AC-3")
 		cmd.Dir, cmd.Env = workDir, env
 		out, err := cmd.CombinedOutput()
 		require.Error(t, err)
@@ -83,12 +88,23 @@ func TestE2E_ScanControlFilter(t *testing.T) {
 	assert.Empty(t, entries)
 
 	for _, ids := range []string{"AC-2,UNKNOWN", "AC-2,", ""} {
-		cmd := exec.Command(binary, "scan", "e2e-target", "--control-id", ids)
+		cmd := exec.Command(binary, "scan", "e2e-target", "--include-control", ids)
 		cmd.Dir, cmd.Env = workDir, env
 		out, err := cmd.CombinedOutput()
 		require.Error(t, err)
-		assert.Contains(t, string(out), "control-id")
+		assert.Contains(t, string(out), "--include-control")
+		if ids == "AC-2,UNKNOWN" {
+			assert.Contains(t, string(out), "available controls: AC-1, AC-2, AC-3")
+		}
 		assert.NotContains(t, string(out), "no providers found")
 		assert.NotContains(t, string(out), "Evaluation log written:")
 	}
+
+	cmd := exec.Command(binary, "scan", "e2e-target", "--include-control", "AC-2", "--exclude-control", "AC-1")
+	cmd.Dir, cmd.Env = workDir, env
+	out, err := cmd.CombinedOutput()
+	require.Error(t, err)
+	assert.Contains(t, string(out), "--include-control")
+	assert.Contains(t, string(out), "--exclude-control")
+	assert.NotContains(t, string(out), "no providers found")
 }

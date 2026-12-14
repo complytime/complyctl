@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,12 +19,72 @@ import (
 	"github.com/complytime/complyctl/pkg/provider"
 )
 
-func TestScanCommand_ControlIDsKeepExplicitEmptyOccurrences(t *testing.T) {
+func TestScanCommand_IncludeControlValues(t *testing.T) {
 	cmd := scanCmd(&Common{})
-	require.NoError(t, cmd.ParseFlags([]string{"-c", "AC-1, AC-2", "--control-id=", "-c", "AC-3"}))
-	values, err := cmd.Flags().GetStringArray(controlIDFlag)
+	require.NoError(t, cmd.ParseFlags([]string{
+		"--include-control", "AC-1, AC-2", "--include-control=", "--include-control", "AC-3",
+	}))
+	values, err := cmd.Flags().GetStringArray("include-control")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"AC-1", " AC-2", "", "AC-3"}, splitControlIDs(values))
+}
+
+func TestScanCommand_ControlFlagConflicts(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"include-first", []string{"--include-control", "AC-1", "--exclude-control", "AC-2"},
+			[]string{"--include-control", "--exclude-control"}},
+		{"exclude-first", []string{"--exclude-control", "AC-2", "--include-control", "AC-1"},
+			[]string{"--include-control", "--exclude-control"}},
+		{"empty", []string{"--include-control=", "--exclude-control="},
+			[]string{"--include-control", "--exclude-control"}},
+		{"exclude-only", []string{"--exclude-control", "AC-2"},
+			[]string{"--exclude-control", "not supported"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := scanCmd(&Common{})
+			cmd.SetArgs(tc.args)
+			err := cmd.Execute()
+			require.Error(t, err)
+			for _, part := range tc.want {
+				assert.ErrorContains(t, err, part)
+			}
+		})
+	}
+}
+
+func TestScanCommand_HidesExclusionAndRejectsOldFlags(t *testing.T) {
+	cmd := scanCmd(&Common{})
+	assert.NotContains(t, cmd.UsageString(), "--exclude-control")
+	for _, args := range [][]string{{"--control-id", "AC-1"}, {"-c", "AC-1"}} {
+		t.Run(args[0], func(t *testing.T) {
+			err := scanCmd(&Common{}).ParseFlags(args)
+			require.ErrorContains(t, err, "unknown")
+		})
+	}
+}
+
+func TestScanCommand_ConflictPrecedesRootHooks(t *testing.T) {
+	original := os.Stderr
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	os.Stderr = writer
+	t.Cleanup(func() { os.Stderr = original })
+
+	cmd := New()
+	cmd.SetArgs([]string{"scan", "--debug", "--include-control", "AC-1", "--exclude-control", "AC-2"})
+	err = cmd.Execute()
+	require.NoError(t, writer.Close())
+	stderr, readErr := io.ReadAll(reader)
+	require.NoError(t, readErr)
+	require.NoError(t, reader.Close())
+	require.ErrorContains(t, err, "--include-control")
+	assert.ErrorContains(t, err, "--exclude-control")
+	assert.NotContains(t, string(stderr), "Debug log:")
 }
 
 func TestVerifyScopedProviders_RejectsUnverifiedEvaluator(t *testing.T) {

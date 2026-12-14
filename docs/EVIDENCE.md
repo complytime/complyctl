@@ -935,6 +935,12 @@ waiting or starting conflicting work. Workspace aliases contend on
 the same directory, while separate workspaces remain independent.
 Acquiring access does not create a lock file.
 
+Separately, scan and generation hold a workspace generation lock while
+using provider artifacts. Scans in the same workspace currently wait
+for one another, even when unfiltered; waiting counts against the
+command timeout. Complypack synchronization also waits for this lock.
+The lock file is `.complytime/generation.lock`.
+
 Before starting providers, the host persists a uniquely owned activity
 record under `.complytime/coordination/operations/`. If locking or
 record persistence fails, provider startup stops. Generation nested
