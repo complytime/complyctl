@@ -433,6 +433,7 @@ func TestBuildLookupRef_SHA384Digest(t *testing.T) {
 func TestSync_SHA384Digest(t *testing.T) {
 	ctx := context.Background()
 	layoutPath, manifestDesc, manifestData, layerDesc := createSHA384PolicyLayout(t, ctx)
+	require.Equal(t, digest.SHA384, manifestDesc.Digest.Algorithm())
 	cacheDir := t.TempDir()
 	cacheMgr := cache.NewCache(cacheDir)
 	state, err := cache.LoadState(cacheDir)

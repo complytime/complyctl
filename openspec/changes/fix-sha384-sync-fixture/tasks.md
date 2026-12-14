@@ -62,5 +62,9 @@
 - One unchanged context-deadline cache test failed during concurrent
   validation. The serial cache rerun and full unit suite pass; the
   focused unchanged test also passes ten runs on clean `main`.
+- The explicit pre-push hook-stage run fails its fixed 30-second
+  unit-test hook. Clean `main` reproduces the timeouts and the
+  context-deadline failure, confirming these failures predate this
+  change. Normal pre-commit checks pass; no hook was bypassed.
 - Container acceptance, live cross-repository, native filesystem,
   and remote RPM evidence remain distinct from these local checks.
