@@ -118,7 +118,8 @@ listed in `tasks.md`.
 ## Complexity Tracking
 
 No violations. The only structural choice is to *not* extract a new provider
-lifecycle package: the client already owns `uncertain`/`startupUncertain`, so
+lifecycle package: the client owns `uncertain` and the manager owns
+`startupUncertain`, so
 adding a minimal `servedOperation` flag beside them is simpler than moving state.
 
 ## Phase 0: Research
@@ -161,9 +162,10 @@ matrix, the busy-then-retry path, and the publication/inventory behavior.
 
 ## Delivery Strategy
 
-- Four sequenced PRs, one per user story, all on `opsx/*`-style short-lived
-  branches derived from `main` after this spec is merged (or on the epic branch
-  until the spec is merged). Each PR references this spec and `#1008`.
+- Four sequenced PRs, one per user story, each on a short-lived `NNN-*`-style
+  Speckit feature branch (or `opsx/*` if a story is routed to OpenSpec) derived
+  from `main` after this spec is merged (or on the epic branch until the spec is
+  merged). Each PR references this spec and `#1008`.
 - PR order: US1 (provider recovery) -> US2 (publication robustness) -> US3
   (invalidation) -> US4 (cleanup hygiene), with US2 and US4 parallelizable once
   US1 lands if reviewers permit.

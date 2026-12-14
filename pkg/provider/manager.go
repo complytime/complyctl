@@ -134,10 +134,13 @@ func (m *Manager) Cleanup() {
 }
 
 // CleanupNormal closes only this manager's subprocesses and reports whether all
-// started clients completed RPCs and exited normally. Any RPC error (including
-// cancellation), failed startup, prior exit, or forced termination returns an
-// error, even if the provider PID has stopped. Handled errors in successful RPC
-// responses do not imply uncertain completion. Repeated calls retain the result.
+// started clients completed RPCs and exited normally. A failed Generate or Scan
+// RPC (including cancellation), failed startup, prior exit, or forced
+// termination returns an error, even if the provider PID has stopped. A
+// discovery-only Describe failure is not uncertain completion: when the provider
+// then shuts down normally with exit 0, no error is reported. Handled errors in
+// successful RPC responses do not imply uncertain completion. Repeated calls
+// retain the result.
 // Call after all RPCs and publication have finished, never concurrently with them.
 // This is a host-operation boundary, not proof about arbitrary descendant tools.
 func (m *Manager) CleanupNormal() error {

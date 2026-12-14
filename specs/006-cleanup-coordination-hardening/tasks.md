@@ -66,9 +66,10 @@ fail-closed.
   accounting but does not treat discovery-only noise as uncertain; preserve
   `startupUncertain` (`:70,145`) and `CleanupNormal` (`:143-152`) semantics.
 - [x] T007 [US1] Confirm the `closeNormal` exit predicate still retains on
-  force-kill (`!Success`), non-zero prior self-exit, missing process state, and
-  `startupUncertain`. A status-0 self-exit racing the pre-shutdown sample is a
-  documented bounded limitation (see spec Clarifications), not a regression.
+  force-kill (`!Success`), non-zero prior self-exit, and missing process state;
+  `startupUncertain` retention remains enforced by `Manager.CleanupNormal`. A
+  status-0 self-exit racing the pre-shutdown sample is a documented bounded
+  limitation (see spec Clarifications), not a regression.
 
 ### Tests
 
@@ -81,7 +82,8 @@ fail-closed.
   `withWorkspaceMutation` succeeds.
 - [x] T010 [P] [US1] Keep `TestProviderCommands_ForcedShutdownRetainsRecord` and
   add CLI `describe-exit` (exit 44) and `startup-fail` rows asserting the record
-  is retained, plus the manager-level startup-failure test.
+  is retained; verify the pre-existing manager-level startup-failure test still
+  passes.
 - [x] T011 [US1] Add a cross-story regression (tagged `// T011` at the
   `withWorkspaceMutation` assertion in `workspace_access_test.go`): after US1, a
   discovery-only Describe failure no longer leaves a record that fails
@@ -90,7 +92,8 @@ fail-closed.
   `TestWorkspaceMutation_UnresolvedActivityPreventsRemoval` as the fail-closed
   counterpart.
 
-**Checkpoint**: Recovery and all fail-closed boundaries covered; PR-1 ready.
+**Checkpoint**: Recovery and documented fail-closed boundaries covered
+(hung-Describe force-kill deferred); PR-1 ready.
 
 ---
 
@@ -222,15 +225,20 @@ bookkeeping.
 
 ## Phase 6: Polish & Cross-Cutting
 
-- [ ] T039 [P] Update `CHANGELOG.md` for each merged story.
+- [ ] T039 [P] Update `CHANGELOG.md` for each merged story (US1 entry added in
+  PR-1; remaining stories land with their PRs).
 - [ ] T040 [P] Documentation gate: assess/update `AGENTS.md` Recent Changes,
   `docs/EVIDENCE.md`, `README.md`, and `docs/man` only where contracts/output
-  change.
+  change (US1: EVIDENCE, man pages, CHANGELOG, and AGENTS Recent Changes updated
+  in PR-1).
 - [ ] T041 Run `make test-unit`, `make lint`, `make vet`; run
   `openspec validate evidence-cleanup --strict` only if that change file is
   edited.
 - [ ] T042 Run `/speckit.analyze` across spec/plan/tasks and resolve findings.
 - [ ] T043 Reviewer completes `checklists/requirements.md` and leaves findings.
+- [ ] T044 [P] Follow-up: design a race-free prior-exit re-probe to close the
+  status-0 self-exit sample window documented as a bounded limitation in
+  `pkg/provider/client.go` and `specs/006-cleanup-coordination-hardening/`.
 
 ## Dependencies
 

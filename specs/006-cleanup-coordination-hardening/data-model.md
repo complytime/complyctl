@@ -21,7 +21,8 @@ behavior.
 
 ## Provider Client Lifecycle State
 
-- **Fields (existing)**: `uncertain`, `startupUncertain`, process state.
+- **Fields (existing)**: `uncertain` (`Client`) and process state (`Client`);
+  `startupUncertain` is a `Manager` field, enforced in `Manager.CleanupNormal`.
 - **New/clarified field**: `servedOperation` (or discovery-only classification)
   — true once `Generate`/`Scan` is invoked; distinguishes operation failures
   from discovery-only noise.
@@ -34,7 +35,9 @@ behavior.
 | `Describe` fails, provider self-exits/crashes non-zero | (not set) | not set | retained (`exited` or `!Success`) |
 | `Describe` fails, provider self-exits 0 in the pre-shutdown sample window | (not set) | not set | removed (bounded limitation) |
 | Handshake/start fails before `Describe` | not set | set | retained |
-| `Generate`/`Scan` fails or is force-killed | set | — | retained |
+| `Generate`/`Scan` RPC fails | set | — | retained |
+| `Generate`/`Scan` force-killed with no RPC error | (not set) | — | retained (`!Success`) |
+| Handled application error in a successful `Generate`/`Scan` RPC | (not set) | — | removed (if shutdown normal) |
 
 ## Generation State
 

@@ -959,8 +959,10 @@ forced provider termination, operation-bearing transport failure, or
 cancellation with uncertain completion leaves the record in place. A
 discovery-only `Describe` transport failure is not itself uncertain
 completion: when the provider then shuts down normally with exit 0,
-the record is released. Closing workspace access alone does not remove
-a retained record.
+the record is released. A status-0 self-exit that races the pre-shutdown
+`Exited()` sample is also treated as normal shutdown and the record is released
+(bounded limitation; a race-free re-probe is a noted follow-up). Closing
+workspace access alone does not remove a retained record.
 
 The coordination checks reject unresolved activity even after the
 kernel lock becomes available. Cleanup uses these checks before

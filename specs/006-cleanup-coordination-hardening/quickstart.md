@@ -14,13 +14,13 @@ make build-test-provider
 
 ```bash
 # Focused unit tests for the recovery / fail-closed matrix
-go test ./pkg/provider/... -run 'TestManager_CleanupNormal|TestProviderCommands_' -race -v
-go test ./cmd/complyctl/cli/... -run 'TestWithProviderOperation|TestProviderCommands_' -race -v
+go test ./pkg/provider/... -run 'TestManager_CleanupNormal' -race -v
+go test ./cmd/complyctl/cli/... -run 'TestProviderCommands_|TestWorkspaceMutation_' -race -v
 ```
 
 Expected: `describe-error` with graceful exit produces no retained record and a
-subsequent no-op `withWorkspaceMutation` succeeds; force-killed, self-exit, and
-startup-failure fixtures still retain.
+subsequent no-op `withWorkspaceMutation` succeeds; force-killed, non-zero
+self-exit, and startup-failure fixtures still retain.
 
 ## Story 2 — Publication and inventory robustness
 
@@ -68,6 +68,6 @@ openspec validate evidence-cleanup --strict   # only if that change file is edit
 ## Epic-level artifact check
 
 ```bash
-git diff --stat main...HEAD -- specs/006-cleanup-coordination-hardening
+git diff --stat origin/main...HEAD -- specs/006-cleanup-coordination-hardening
 # Files: spec.md plan.md research.md data-model.md quickstart.md tasks.md checklists/requirements.md
 ```

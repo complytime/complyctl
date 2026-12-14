@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-11
 
-**Status**: Draft
+**Status**: In Progress (US1 implemented; US2–US4 pending)
 
 **Input**: User description: "Triage of complytime/complyctl#1008: address the #991 review (6248521345) and #1009 review (6265362155) follow-ups — provider recovery from Describe-only failures, cleanup correctness, complypack invalidation atomicity, and report publication robustness."
 
@@ -79,9 +79,10 @@ each proceeds without a retained-activity error.
    retained (fail-closed) and manual recovery is still required.
 3. **Given** a provider that fails to start or handshake before `Describe`,
    **When** the scan completes, **Then** the record is retained (fail-closed).
-4. **Given** a provider whose `Generate` or `Scan` fails or is force-killed,
-   **Then** the record is retained (fail-closed); only discovery-only normal
-   shutdown recovers.
+4. **Given** a provider whose `Generate` or `Scan` RPC fails with an uncertain
+   outcome, or whose operation is force-killed, **Then** the record is retained
+   (fail-closed); handled application errors in a successful RPC do not retain,
+   and only discovery-only normal shutdown recovers.
 
 ---
 
@@ -301,7 +302,7 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
 - **SC-001**: After a discovery-only `Describe` failure with normal shutdown,
   `get`, `init`, and `clean` preview complete successfully with zero manual file
   deletion.
-- **SC-002**: In tests, force-killed, self-exit, startup-failure, and
+- **SC-002**: In tests, force-killed, non-zero self-exit, startup-failure, and
   `Generate`/`Scan` uncertainty cases all still retain the activity record.
 - **SC-003**: A scan producing a report above 8 MiB exits 0 and the report is
   bound to the manifest.
