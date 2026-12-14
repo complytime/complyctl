@@ -618,8 +618,36 @@ Formats are `evaluation-log-json`, `evaluation-log-yaml`, `markdown`,
 a prefix. Hashes detect changed bytes, not a malicious workspace owner
 who can replace both metadata and reports. Strict parsing rejects
 unknown/duplicate fields, unsafe paths, and conflicting claims. Reads
-are bounded to 8 MiB per file, 256 MiB combined inventory, and 10,000
-report/publication entries.
+are bounded to 64 MiB per report body, 8 MiB per publication manifest,
+256 MiB combined inventory, and 10,000 report/publication entries.
+Reports above the former 8 MiB limit can establish their evidence links
+under the raised bound. Bounded failures with complete, trustworthy
+membership retain only the connected group. An unreadable, over-limit,
+or otherwise unparseable report whose references are unknown refuses
+inventory globally for both preview and execution; another readable
+report sharing an evaluation cannot prove the failing report has no
+other links. Restore the complete readable report before retrying;
+do not delete evidence to bypass this refusal.
+
+If a report cannot be restored within the supported bounds, or the
+aggregate byte/entry limits are exceeded, there is no force override.
+Quiesce writers or use a consistent filesystem snapshot to preserve the
+entire workspace outside the active workspace, including reports,
+evidence, configuration, and publication metadata. Keep that archive as
+audit/retention material, not as an input to `clean`; the same refusal
+still applies there. Resume scans in a fresh workspace, copying only
+`.complytime/complytime.yaml` and reviewing its workspace-specific paths.
+Do not copy old reports, evidence, or coordination records into it.
+The new workspace starts with no managed evidence to clean; this is not
+a migration or cleanup of the preserved archive.
+
+Deleting an offending report is not a recovery shortcut: a binding
+manifest can then refuse its missing report, and removing reports or
+bindings can leave evaluations apparently reportless and age-eligible
+for deletion. The metadata-only recovery below applies only when bound
+reports are confirmed permanently gone, not to read, size, parse, or
+aggregate-limit failures. Unresolved activity is a separate condition
+requiring the stronger interrupted-scan recovery checks below.
 
 The manifest commits atomically last after listed bytes close and
 normal provider shutdown, while the existing shared scan access is

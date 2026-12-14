@@ -25,8 +25,12 @@ const (
 	Directory = ".complytime/coordination/report-publications"
 	// ReportDirectory confines manifest report paths to managed host outputs.
 	ReportDirectory = ".complytime/scan"
-	// MaxBytes bounds each report or manifest read.
+	// MaxBytes bounds each manifest read.
 	MaxBytes = 8 << 20
+	// MaxReportBytes bounds a single report body read. Reports embed full
+	// EvaluationLogs and may legitimately exceed MaxBytes, which bounds the
+	// manifest metadata alone.
+	MaxReportBytes = 64 << 20
 	// MaxInventoryBytes bounds the combined report/metadata inventory.
 	MaxInventoryBytes = 256 << 20
 	// MaxEntries bounds report/publication enumeration and manifest membership.

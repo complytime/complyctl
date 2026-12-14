@@ -86,8 +86,9 @@ behavior.
 - **Location**: `{workspace}/.complytime/coordination/report-publications/`
 - **Purpose**: Bind successful report paths and hashes to an activity
   ID/start.
-- **Bounds**: per-report `MaxBytes` (currently 8 MiB), aggregate
-  `MaxInventoryBytes` (256 MiB), `MaxEntries` (10,000).
+- **Bounds**: per-report body `MaxReportBytes` (64 MiB),
+  per-manifest `MaxBytes` (8 MiB), aggregate `MaxInventoryBytes`
+  (256 MiB), `MaxEntries` (10,000).
 - **Change**: Per-report size failure must not become a global inventory
   refusal when the report's complete own membership is trustworthy;
   membership-breaking failures keep the global refusal. Aggregate caps
@@ -112,6 +113,6 @@ behavior.
 
 - **Writer**: picks the smallest backtick fence length (>= 3) not present in the
   embedded log.
-- **Parser**: anchors on the last `markdownLogStart` occurrence and requires the
-  exact matching closing suffix.
+- **Parser**: anchors on the last writer-shaped `markdownLogPrefix`
+  opener and requires the exact matching closing suffix.
 - **Invariant**: Embedded YAML bytes are never escaped or rewritten.

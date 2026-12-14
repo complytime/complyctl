@@ -38,13 +38,15 @@ import (
 )
 
 const (
-	coordHelperEnv   = "COMPLYCTL_COORD_TEST_HELPER"
-	coordRootEnv     = "COMPLYCTL_COORD_TEST_ROOT"
-	coordModeEnv     = "COMPLYCTL_COORD_TEST_MODE"
-	coordBarrierEnv  = "COMPLYCTL_COORD_TEST_BARRIER"
-	coordCommandEnv  = "COMPLYCTL_COORD_TEST_COMMAND"
-	coordTestTimeout = 30 * time.Second
-	coordTestPolicy  = `metadata:
+	coordHelperEnv         = "COMPLYCTL_COORD_TEST_HELPER"
+	coordRootEnv           = "COMPLYCTL_COORD_TEST_ROOT"
+	coordModeEnv           = "COMPLYCTL_COORD_TEST_MODE"
+	coordBarrierEnv        = "COMPLYCTL_COORD_TEST_BARRIER"
+	coordCommandEnv        = "COMPLYCTL_COORD_TEST_COMMAND"
+	coordTestTimeout       = 30 * time.Second
+	coordLargeReportMode   = "scan-large-report"
+	coordLargeMessageBytes = 3 << 20
+	coordTestPolicy        = `metadata:
   id: coordination
   type: Policy
 title: Coordination policy
@@ -202,6 +204,11 @@ func (coordTestProvider) Scan(ctx context.Context, _ *provider.ScanRequest) (*pr
 	}}}
 	if os.Getenv(coordModeEnv) == "scan-handled" {
 		resp.Errors = []string{"handled scan failure"}
+	}
+	if os.Getenv(coordModeEnv) == coordLargeReportMode {
+		// A sub-4 MiB RPC message expands into description, message, and
+		// control summary fields in the host's >8 MiB EvaluationLog.
+		resp.Assessments[0].Message = strings.Repeat("x", coordLargeMessageBytes)
 	}
 	return resp, nil
 }

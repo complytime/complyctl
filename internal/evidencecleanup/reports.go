@@ -18,7 +18,7 @@ import (
 
 const (
 	reportDirectory   = reportpublication.ReportDirectory
-	maxReportBytes    = reportpublication.MaxBytes
+	maxReportBytes    = reportpublication.MaxReportBytes
 	maxInventoryBytes = reportpublication.MaxInventoryBytes
 	maxReportEntries  = reportpublication.MaxEntries
 	formatEvaluation  = "evaluation-log"
@@ -156,8 +156,11 @@ func inventoryReportEntry(workspace, dir *os.File, canonical, name string,
 	if format == "" {
 		return fmt.Errorf("report-like entry has an unsupported managed format")
 	}
-	data, identity, err := readManagedReport(dir, name)
+	data, identity, err := readBoundedInventoryFile(dir, name, maxReportBytes)
 	if err != nil {
+		// A failed read cannot establish this report's complete membership.
+		// Keeping only the unreadable report would expose its evidence as
+		// apparently independent orphans, even if another report shares a link.
 		return err
 	}
 	*remaining -= int64(len(data))
@@ -223,22 +226,28 @@ func classifyReportName(name string) (string, bool) {
 	return "", true
 }
 
-func readManagedReport(dir *os.File, name string) (data []byte, identity os.FileInfo, err error) {
+// Reports and publication manifests share confinement, but not their byte limit.
+func readBoundedInventoryFile(dir *os.File, name string, maxBytes int) (
+	data []byte, identity os.FileInfo, err error,
+) {
 	file, err := openInventoryRegular(dir, name)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open confined report: %w", err)
+		return nil, nil, fmt.Errorf("open confined inventory file: %w", err)
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	identity, err = file.Stat()
 	if err != nil {
-		return nil, nil, fmt.Errorf("stat report: %w", err)
+		return nil, nil, fmt.Errorf("stat inventory file: %w", err)
 	}
-	data, err = io.ReadAll(io.LimitReader(file, maxReportBytes+1))
+	if identity.Size() > int64(maxBytes) {
+		return nil, nil, fmt.Errorf("inventory file byte limit exceeded (%d bytes)", maxBytes)
+	}
+	data, err = io.ReadAll(io.LimitReader(file, int64(maxBytes)+1))
 	if err != nil {
-		return nil, nil, fmt.Errorf("read report: %w", err)
+		return nil, nil, fmt.Errorf("read inventory file: %w", err)
 	}
-	if len(data) > maxReportBytes {
-		return nil, nil, fmt.Errorf("report byte limit exceeded")
+	if len(data) > maxBytes {
+		return nil, nil, fmt.Errorf("inventory file byte limit exceeded (%d bytes)", maxBytes)
 	}
 	return data, identity, nil
 }

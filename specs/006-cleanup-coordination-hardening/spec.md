@@ -4,9 +4,9 @@
 
 **Created**: 2026-12-11
 
-**Status**: In Progress (US1 completion guard and US3 retry-safe
-invalidation implemented and regression-tested; final review/gate
-reconciliation and US2/US4 pending)
+**Status**: In Progress (US1 completion guard, US2 report robustness,
+and US3 retry-safe invalidation implemented and regression-tested;
+final review/gate reconciliation and US4 pending)
 
 **Input**: User description: "Triage of complytime/complyctl#1008: address the #991 review (6248521345) and #1009 review (6265362155) follow-ups — provider recovery from Describe-only failures, cleanup correctness, complypack invalidation atomicity, and report publication robustness."
 

@@ -289,6 +289,24 @@ func formatEvidenceMeta(ev gemara.Evidence) string {
 	return strings.Join(parts, ", ")
 }
 
+// markdownLogFence returns the smallest fence of at least three backticks
+// absent from the embedded log, without repeatedly rescanning long runs.
+func markdownLogFence(data []byte) string {
+	longest := 2
+	run := 0
+	for _, value := range data {
+		if value != '`' {
+			run = 0
+			continue
+		}
+		run++
+		if run > longest {
+			longest = run
+		}
+	}
+	return strings.Repeat("`", longest+1)
+}
+
 func (m *Markdown) writeEvaluationLog(sb *strings.Builder) {
 	if !m.embedLog || m.evaluationLog == "" {
 		return
@@ -300,8 +318,13 @@ func (m *Markdown) writeEvaluationLog(sb *strings.Builder) {
 		return
 	}
 
+	fence := markdownLogFence(data)
 	sb.WriteString("---\n\n")
-	sb.WriteString("<details>\n<summary>Evaluation Log</summary>\n\n```yaml\n")
+	sb.WriteString("<details>\n<summary>Evaluation Log</summary>\n\n")
+	sb.WriteString(fence)
+	sb.WriteString("yaml\n")
 	sb.WriteString(string(data))
-	sb.WriteString("\n```\n\n</details>\n")
+	sb.WriteString("\n")
+	sb.WriteString(fence)
+	sb.WriteString("\n\n</details>\n")
 }
