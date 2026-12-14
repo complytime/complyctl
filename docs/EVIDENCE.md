@@ -8,24 +8,27 @@ which API endpoint was queried, which configuration file was read,
 and what cryptographic digest anchored the observation at collection
 time.
 
-This document walks through a real EvaluationLog to show how
+This document walks through a representative EvaluationLog excerpt to show how
 evidence source provenance works, how to interpret it in each
 report format, and how to use it in your own workflows.
 
 ## Anatomy of an EvaluationLog
 
-The following EvaluationLog excerpt is from an Ampel provider scan
-evaluating branch protection settings on the
+The following illustrative EvaluationLog excerpt uses evidence from
+an Ampel provider scan evaluating branch protection settings on the
 `complytime/complytime-demos` repository. It shows one control
 (`force-push-restriction`) with two evidence entries -- an Ampel
 policy attestation and a Snappy data-collection observation, both
 stored as in-toto attestations.
 
-This is real output from `complyctl scan`, trimmed to one control
-for readability. The full EvaluationLog contained five controls
-(force-push-restriction, approval-requirements,
-admin-bypass-prevention, code-owner-enforcement,
-pull-request-enforcement), all with the same evidence structure.
+The definition bindings illustrate a catalog whose `metadata.id` is
+`repo-branch-protection` and which declares control
+`force-push-restriction` with requirement `block-force-push`.
+The declaring Policy has `metadata.id: branch-policy` and declares
+plan `check-force-push` with `requirement-id: block-force-push`.
+These definition identities differ from the configured routing
+selector; the evidence fields retain their original structure.
+Other controls are omitted for readability.
 
 ```yaml
 metadata:
@@ -44,6 +47,9 @@ metadata:
     version: 1.0.0
     description: Control catalog for branch protection rules
     url: file://../catalogs/ampel-branch-protection-catalog.yaml
+  - id: branch-policy
+    title: Branch protection policy
+    version: ""
   - id: ampel_github-com--complytime--complytime-demos_main_github--branch-rules
     title: Ampel policy attestation for complytime/complytime-demos@main
     version: ""
@@ -60,15 +66,15 @@ evaluations:
   result: Passed
   message: Force pushing is disabled in protected branch.
   control:
-    reference-id: complytime/policies-ampel-branch-protection
+    reference-id: repo-branch-protection
     entry-id: force-push-restriction
   assessment-logs:
   - requirement:
-      reference-id: complytime/policies-ampel-branch-protection
+      reference-id: repo-branch-protection
       entry-id: block-force-push
     plan:
-      reference-id: complytime/policies-ampel-branch-protection
-      entry-id: block-force-push
+      reference-id: branch-policy
+      entry-id: check-force-push
     description: Force pushing is disabled in protected branch.
     result: Passed
     message: Force pushing is disabled in protected branch.
@@ -104,6 +110,82 @@ target:
   type: Software
 ```
 
+### Resolve Definition References
+
+For each control, requirement, and optional plan, find the one
+`metadata.mapping-references` entry whose `id` equals its
+`reference-id`. Then locate `entry-id` in that owning document:
+
+- Controls and requirements reference their owning control catalog.
+- Plans reference the Policy that declares them, including imported
+  Policies, rather than the configured selector or root Policy.
+- A requirement-only result includes a plan only when exactly one
+  resolved plan assesses that requirement. Ambiguous plans are omitted.
+
+The host reuses compatible authored mappings and preserves unrelated
+aliases. Missing canonical mappings use the document's real metadata
+ID, title, and available version. Unknown versions remain `""`; unknown
+URLs remain absent. This establishes identity joins, not retrieval:
+the host does not repair relative or unusable authored URLs or create
+portable definition packages.
+
+Missing or ambiguous ownership, unknown returned requirements, and new
+definition mappings that conflict with provider evidence mappings
+cause an error before the affected report is published. Evidence
+tokens, source coordinates and digests, target IDs and display names,
+routing selectors, filenames, and cleanup rules do not change.
+Valid targets still publish their reports when another target's bindings
+are refused; the scan exits non-zero and identifies each refused target.
+
+New definition IDs must not claim undeclared evidence `source.reference-id`
+tokens. If a provider declares the same ID, its title, version, URL, and
+description must exactly match the new definition mapping. A matching title
+alone cannot prove that a provider URL names the owning document; unproven
+overlaps are refused rather than dropping the provider locator. Authored
+mappings reused for definitions retain their existing merge semantics:
+the host does not apply this new-ID guard to those pre-existing entries.
+
+Before upgrading, give each owning catalog an authored `metadata.id`.
+Each Policy's `assessment-plans[].requirement-id` must name an
+`assessment-requirements[].id` in that catalog, not merely a control ID.
+For example, these catalog and Policy fragments establish distinct IDs:
+
+```yaml
+# ControlCatalog fragment
+metadata:
+  id: branch-controls
+  type: ControlCatalog
+controls:
+  - id: force-push-protection
+    assessment-requirements:
+      - id: block-force-push
+---
+# Policy fragment
+metadata:
+  id: branch-policy
+  type: Policy
+adherence:
+  assessment-plans:
+    - id: check-force-push
+      requirement-id: block-force-push
+```
+
+An `unknown requirement "..." in resolved catalogs` error means the
+returned requirement needs a real declaration, or the provider's match ID
+needs to resolve to the correct plan/requirement. When both an authored
+mapping version and its resolved document version are supplied, their strings
+must agree; align the authored mapping with the actual document rather than
+substituting an OCI tag. Duplicate Policy metadata IDs are refused during
+resolution because they cannot identify distinct declaring documents.
+
+**Compatibility:** JSON and YAML field shapes remain unchanged, but
+definition reference values intentionally change. Consumers MUST join
+through mapping references rather than assume every reference equals
+the configured policy selector. Existing logs and retained evidence
+are not rewritten; older logs may still contain incorrect joins.
+The ownership projection changes generation freshness once, so the first
+scan after upgrading may automatically regenerate provider artifacts.
+
 ## Step Source Qualification
 
 In both JSON and YAML EvaluationLogs, `assessment-logs[].steps`
@@ -138,9 +220,10 @@ assessed by the provider. In the example above, the
 human-readable `message`: "Force pushing is disabled in protected
 branch."
 
-The `control` field links this evaluation to the policy definition
+The `control` field links this evaluation to the control catalog
 via `reference-id` and `entry-id`, connecting the runtime result to
-the policy's static requirement.
+the catalog's static control. The nested requirement references the
+same catalog; the optional plan references its declaring Policy.
 
 ### Step 2: Assessment Evidence
 
@@ -214,13 +297,14 @@ Two additional fields help verify evidence integrity:
 
 ### Step 5: Mapping References Cross-Reference
 
-The `mapping-references` array in the EvaluationLog metadata
-provides full context for each `reference-id` used in evidence
-source blocks. Each mapping reference includes:
+The `mapping-references` array in the EvaluationLog metadata identifies
+both evidence sources and owning definition documents. See
+[docs/EVIDENCE.md#resolve-definition-references](#resolve-definition-references)
+for catalog and Policy joins. Each mapping reference includes:
 
-- **`id`**: The identifier that evidence `reference-id` fields
-  point to.
-- **`title`**: A human-readable name for the external system.
+- **`id`**: The identifier that control, requirement, plan, or evidence
+  `reference-id` fields point to.
+- **`title`**: A human-readable name for the document or external system.
 - **`version`**: The version of the referenced system or artifact.
 - **`url`** (optional): Where the referenced artifact can be
   retrieved.
@@ -228,10 +312,10 @@ source blocks. Each mapping reference includes:
 The following diagram shows how `reference-id` values in evidence
 source blocks resolve to `mapping-references` entries:
 
-```
+```text
 Evidence Source                                 Mapping References
 +-------------------------------------------+  +-------------------------------------------+
-| evidence[0].source                        |  | mapping-references[1]                     |
+| evidence[0].source                        |  | mapping-references[2]                     |
 |   reference-id:                           |  |   id:                                     |
 |     ampel_github-com--complytime--      +---->|     ampel_github-com--complytime--       |
 |     complytime-demos_main_              |  |     complytime-demos_main_                |
@@ -241,7 +325,7 @@ Evidence Source                                 Mapping References
 |   digest: sha256:1db6fe3e...             |  +-------------------------------------------+
 +-------------------------------------------+
                                                +-------------------------------------------+
-+-------------------------------------------+  | mapping-references[2]                     |
++-------------------------------------------+  | mapping-references[3]                     |
 | evidence[1].source                        |  |   id:                                     |
 |   reference-id:                           |  |     snappy_github-com--complytime--      |
 |     snappy_github-com--complytime--     +---->|     complytime-demos_main_                |
@@ -253,10 +337,12 @@ Evidence Source                                 Mapping References
 +-------------------------------------------+
 ```
 
-When both a policy and a provider supply mapping references with the
-same `id`, the policy definition takes precedence. complyctl logs a
+When both an authored policy mapping and a provider mapping use the
+same `id`, the authored entry takes precedence. complyctl logs a
 collision warning and annotates the retained entry's `description`
-field with the discarded provider reference.
+field with the discarded provider reference. Newly synthesized definition
+mappings follow the stricter refusal rule described above: they must not
+reinterpret evidence tokens or discard an unproven provider locator.
 
 ## Field Reference
 

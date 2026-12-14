@@ -62,7 +62,7 @@ func buildDummyTarGz(name string, content []byte) []byte {
 // the "test" evaluator.  Used by all mock registry seeds.
 var testPolicyYAML = []byte(`title: Test Policy
 metadata:
-  id: test-policy
+  id: test-policy-definition
   type: Policy
   version: "1.0.0"
 contacts:
@@ -88,7 +88,7 @@ adherence:
         type: Software
   assessment-plans:
     - id: AC-1-impl
-      requirement-id: AC-1
+      requirement-id: AC-1-req
       frequency: continuous
       evaluation-methods:
         - type: Behavioral
@@ -97,7 +97,7 @@ adherence:
             name: test-evaluator
             type: Software
     - id: AC-2-impl
-      requirement-id: AC-2
+      requirement-id: AC-2-req
       frequency: continuous
       evaluation-methods:
         - type: Behavioral
@@ -260,8 +260,12 @@ title: NIST SP 800-53 Rev 5
 controls:
   - id: AC-1
     title: Access Control Policy
+    assessment-requirements:
+      - id: AC-1-req
   - id: AC-2
     title: Account Management
+    assessment-requirements:
+      - id: AC-2-req
 `),
 		},
 		{
@@ -285,8 +289,12 @@ title: NIST SP 800-53 Rev 5
 controls:
   - id: AC-1
     title: Access Control Policy
+    assessment-requirements:
+      - id: AC-1-req
   - id: AC-2
     title: Account Management
+    assessment-requirements:
+      - id: AC-2-req
 `),
 		},
 		{
@@ -529,8 +537,12 @@ title: Local Policy Catalog
 controls:
   - id: AC-1
     title: Access Control Policy
+    assessment-requirements:
+      - id: AC-1-req
   - id: AC-2
     title: Account Management
+    assessment-requirements:
+      - id: AC-2-req
 `)
 	catalogDescriptor := pushOCIContent(t, ctx, store, "application/vnd.gemara.catalog.v1+yaml", catalog)
 	policyDescriptor := pushOCIContent(t, ctx, store, "application/vnd.gemara.policy.v1+yaml", testPolicyYAML)

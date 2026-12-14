@@ -94,6 +94,17 @@ func TestBuildEvaluators_ComplypackStepReferences(t *testing.T) {
 			mappings := &resolvedMappings{
 				reqToControl: map[string]string{"req": "control"},
 				reqToPlan:    reverseMap(tt.planToReq), reqToComplypackRef: refs,
+				definitions: &policy.DefinitionContext{
+					Requirements: map[string]policy.RequirementDefinition{
+						"req": {ControlID: "control", Document: policy.DefinitionDocument{ID: "catalog"}},
+					},
+					Plans: make(map[string]policy.PlanDefinition),
+				},
+			}
+			for planID, requirementID := range tt.planToReq {
+				mappings.definitions.Plans[planID] = policy.PlanDefinition{
+					RequirementID: requirementID, Document: policy.DefinitionDocument{ID: "policy"},
+				}
 			}
 			assessments := make([]provider.AssessmentLog, len(tt.matchIDs))
 			targetIDs := make([]string, len(tt.matchIDs))
@@ -118,9 +129,10 @@ func TestBuildEvaluators_ComplypackStepReferences(t *testing.T) {
 			targets := []complytime.TargetConfig{
 				{ID: "target-id", Name: " Display name "}, {ID: "other-target"},
 			}
-			evaluators, collisions, discarded := buildEvaluators(
+			evaluators, collisions, discarded, err := buildEvaluators(
 				"policy", mappings, nil, nil, targets, assessments, targetIDs,
 			)
+			require.NoError(t, err)
 			require.Empty(t, collisions)
 			require.Empty(t, discarded)
 			require.Len(t, evaluators, 2)
@@ -150,13 +162,13 @@ func TestBuildEvaluators_ComplypackStepReferences(t *testing.T) {
 					require.Len(t, log.Evaluations, 1)
 					control := log.Evaluations[0]
 					assert.Equal(t, gemara.EntryMapping{
-						ReferenceId: "policy", EntryId: "control",
+						ReferenceId: "catalog", EntryId: "control",
 					}, control.Control)
 					assert.Equal(t, gemara.Failed, control.Result)
 					require.Len(t, control.AssessmentLogs, len(tt.matchIDs))
 					for i, assessment := range control.AssessmentLogs {
 						assert.Equal(t, gemara.EntryMapping{
-							ReferenceId: "policy", EntryId: "req",
+							ReferenceId: "catalog", EntryId: "req",
 						}, assessment.Requirement)
 						if tt.wantPlans[i] == "" {
 							assert.Nil(t, assessment.Plan)

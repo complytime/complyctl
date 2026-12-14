@@ -5,6 +5,7 @@
 package evidencecleanup
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/complytime/complyctl/internal/output"
+	"github.com/complytime/complyctl/internal/policy"
 	"github.com/complytime/complyctl/pkg/provider"
 )
 
@@ -44,7 +46,7 @@ func newReportFixture(t *testing.T, providerName string) reportFixture {
 }
 
 func fixtureEvaluator(policyID, targetID, coordinate string) *output.Evaluator {
-	evaluator := output.NewEvaluator(policyID, targetID, "",
+	evaluator := output.NewLegacyEvaluator(policyID, targetID, "",
 		map[string]string{"requirement": "control"}, nil, nil,
 		[]gemara.MappingReference{{Id: "retained", Title: "Retained evidence", Version: "1",
 			Url: "https://example.invalid/never-fetch"}})
@@ -65,7 +67,7 @@ func writeFixtureVariants(t *testing.T, fixture reportFixture) []string {
 	require.NoError(t, err)
 	jsonPath, err := fixture.evaluator.Write(fixture.dir, "json")
 	require.NoError(t, err)
-	markdown := output.NewMarkdown("policy", fixture.evaluator.GemaraLog())
+	markdown := output.NewMarkdown(fixture.evaluator.GemaraLog().Metadata.Id, fixture.evaluator.GemaraLog())
 	markdown.SetEmbedEvaluationLog(jsonPath) // Formatter labels even JSON as yaml.
 	markdownPath, err := markdown.Write(fixture.dir)
 	require.NoError(t, err)
@@ -100,6 +102,63 @@ func TestInventoryReports_RealVariantsUseContentAcrossSeconds(t *testing.T) {
 			assert.Len(t, result.Evaluations, 1)
 		})
 	}
+}
+
+func TestInventoryReports_CorrectedDefinitionsPreserveEvidenceAndHistory(t *testing.T) {
+	fixture := newReportFixture(t, "ampel")
+	historical := writeFixtureVariants(t, fixture)
+	before := make(map[string][]byte)
+	for _, path := range append(historical, filepath.Join(fixture.workspace, fixture.coordinate)) {
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		before[path] = data
+	}
+	eval := output.NewEvaluator("different-selector", "target", "Target display",
+		nil, map[string]string{"requirement": "check"}, nil, nil)
+	assessments := []provider.AssessmentLog{{
+		RequirementID: "requirement", PlanID: "check",
+		Steps: []provider.Step{{Name: "inspect", Result: provider.ResultPassed}},
+		Evidence: []provider.Evidence{{ID: "proof", Payload: []byte("unchanged"),
+			Source: &provider.EvidenceSource{ReferenceID: "retained", Coordinate: fixture.coordinate,
+				Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(
+					before[filepath.Join(fixture.workspace, fixture.coordinate)]))}}},
+	}}
+	_, _, err := eval.BindDefinitions(&policy.DefinitionContext{
+		Requirements: map[string]policy.RequirementDefinition{
+			"requirement": {ControlID: "control", Document: policy.DefinitionDocument{
+				ID: "catalog", Title: "Control catalog", Source: "catalog.yaml",
+			}},
+		},
+		Plans: map[string]policy.PlanDefinition{
+			"check": {RequirementID: "requirement", Document: policy.DefinitionDocument{
+				ID: "declaring-policy", Title: "Declaring Policy", Source: "policy.yaml",
+			}},
+		},
+	}, assessments, []gemara.MappingReference{{Id: "retained", Title: "Retained evidence", Version: "1"}}, nil)
+	require.NoError(t, err)
+	eval.AddTarget(assessments)
+	fixture.evaluator = eval
+	paths := writeFixtureVariants(t, fixture)
+	for _, path := range paths {
+		assert.Contains(t, filepath.Base(path), "different-selector-target-")
+	}
+	result, err := InventoryReports(DiscoveryOptions{Workspace: fixture.workspace})
+	require.NoError(t, err)
+	require.Len(t, result.Reports, 8)
+	for _, report := range result.Reports {
+		assert.Equal(t, []string{fixture.unit}, report.Evaluations)
+		assert.Empty(t, report.Reasons)
+	}
+	assert.Len(t, result.Evaluations, 1)
+	for path, data := range before {
+		after, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Equal(t, data, after, "reporting must not rewrite retained file %s", path)
+	}
+	assert.Equal(t, "retained", eval.GemaraLog().Evaluations[0].AssessmentLogs[0].Evidence[0].Source.ReferenceId)
+	assert.Equal(t, fmt.Sprintf("sha256:%x", sha256.Sum256(
+		before[filepath.Join(fixture.workspace, fixture.coordinate)])),
+		eval.GemaraLog().Evaluations[0].AssessmentLogs[0].Evidence[0].Source.Digest)
 }
 
 func TestInventoryReports_EmbeddedYAMLWithoutStandaloneLog(t *testing.T) {

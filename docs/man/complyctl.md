@@ -710,6 +710,17 @@ When no target ID is present (single-target scans), the target
 segment is omitted. Path separators in policy and target IDs are
 replaced with dashes.
 
+**Definition references**
+: Reported controls and requirements reference their owning control catalog;
+assessment plans reference their declaring Policy, including imported Policies.
+Resolve each **reference-id** through exactly one metadata
+**mapping-references** entry, then locate **entry-id** in that document.
+The configured policy selector is not a substitute for document ownership.
+Unknown ownership and new definition mappings that would reinterpret evidence
+refuse the affected target with a non-zero scan exit; other valid targets may
+still publish. Existing logs and authored URLs are not repaired.
+See <https://github.com/complytime/complyctl/blob/main/docs/EVIDENCE.md#resolve-definition-references>.
+
 **Evidence source provenance**
 : Each evidence entry in the EvaluationLog may include a **source**
 block identifying where the data was collected from. The source

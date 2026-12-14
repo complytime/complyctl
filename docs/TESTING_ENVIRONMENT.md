@@ -574,9 +574,12 @@ target, and `block-force-push` assessment. It follows the returned
 Ampel/Snappy evidence mappings, not filenames or nearby metadata.
 Provider evidence IDs use `ampel_` and `snappy_` prefixes to identify
 roles; each matching assessment must contain both roles. Log metadata
-and requirement references identify the resolved policy repository,
-not its workspace alias. Live verification must confirm these producer
-contracts and distinct per-instance mapping-reference IDs.
+identifies the resolved policy repository, not its workspace alias.
+Control and requirement references identify the owning catalog, while plans
+identify their declaring Policy. The checker requires the source fixture's
+catalog/control IDs and exactly one catalog mapping reference, independently
+of repository identity. Live verification must confirm these producer
+contracts and distinct per-instance evidence mapping-reference IDs.
 
 Run deterministic regressions before configuring live providers:
 

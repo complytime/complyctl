@@ -63,7 +63,7 @@ func TestMain_CleanupDiagnosticsHaveOneOwner(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(workspace, orphan), 0o700))
 	coordinate := filepath.Join(unit, "proof.json")
 	require.NoError(t, os.WriteFile(filepath.Join(workspace, coordinate), []byte("evidence"), 0o600))
-	success := output.NewEvaluator("successful", "target", "", nil, nil, nil,
+	success := output.NewLegacyEvaluator("successful", "target", "", nil, nil, nil,
 		[]gemara.MappingReference{{Id: "retained", Title: "Retained evidence", Version: "1"}})
 
 	success.AddTarget([]provider.AssessmentLog{{RequirementID: "requirement",

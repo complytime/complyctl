@@ -279,7 +279,7 @@ func TestToOSCAL_ControlFindingLinksEveryAssessmentObservation(t *testing.T) {
 
 func TestToOSCAL_FailedControlKeepsFailureDescription(t *testing.T) {
 	outDir := t.TempDir()
-	eval := output.NewEvaluator(
+	eval := output.NewLegacyEvaluator(
 		"test-policy",
 		"web-server", "",
 

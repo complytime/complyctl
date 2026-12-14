@@ -1265,6 +1265,20 @@ func TestReportOperationalWarnings_WithErrors(t *testing.T) {
 
 // --- processScanOutput tests ---
 
+func testRequirementDefinitions(requirements map[string]string) *policy.DefinitionContext {
+	context := &policy.DefinitionContext{
+		Requirements: make(map[string]policy.RequirementDefinition),
+		Plans:        make(map[string]policy.PlanDefinition),
+	}
+	for requirement, control := range requirements {
+		context.Requirements[requirement] = policy.RequirementDefinition{
+			ControlID: control,
+			Document:  policy.DefinitionDocument{ID: "test-catalog", Title: "Test catalog"},
+		}
+	}
+	return context
+}
+
 func TestProcessScanOutput_NoErrors_ReturnsNil(t *testing.T) {
 	tmpDir := t.TempDir()
 	origDir, err := os.Getwd()
@@ -1282,6 +1296,7 @@ func TestProcessScanOutput_NoErrors_ReturnsNil(t *testing.T) {
 	}
 	policyTargets := []complytime.TargetConfig{{ID: "target-1"}}
 	mappings := &resolvedMappings{
+		definitions:  testRequirementDefinitions(map[string]string{"req-1": "ctrl-1"}),
 		reqToControl: map[string]string{"req-1": "ctrl-1"},
 	}
 
@@ -1313,6 +1328,7 @@ func TestProcessScanOutput_WithErrors_ReturnsError(t *testing.T) {
 	}
 	policyTargets := []complytime.TargetConfig{{ID: "target-1"}}
 	mappings := &resolvedMappings{
+		definitions:  testRequirementDefinitions(map[string]string{"req-1": "ctrl-1"}),
 		reqToControl: map[string]string{"req-1": "ctrl-1"},
 	}
 
@@ -1326,7 +1342,7 @@ func TestProcessScanOutput_WithErrors_ReturnsError(t *testing.T) {
 
 func TestWriteFormatReports_AllSucceed_NoWarnings(t *testing.T) {
 	tmpDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
+	eval := output.NewLegacyEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{
 		RequirementID: "req-1",
 		Steps:         []provider.Step{{Name: "check", Result: provider.ResultPassed}},
@@ -1353,7 +1369,7 @@ func TestWriteFormatReports_AllSucceed_NoWarnings(t *testing.T) {
 
 func TestWriteFormatReports_FailuresContinuePastFirstError(t *testing.T) {
 	tmpDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
+	eval := output.NewLegacyEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{
 		RequirementID: "req-1",
 		Steps:         []provider.Step{{Name: "check", Result: provider.ResultPassed}},
@@ -1391,7 +1407,7 @@ func TestWriteFormatReports_FailuresContinuePastFirstError(t *testing.T) {
 
 func TestWriteFormatReports_MixedSuccess_OneFailsOtherSucceeds(t *testing.T) {
 	tmpDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
+	eval := output.NewLegacyEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{
 		RequirementID: "req-1",
 		Steps:         []provider.Step{{Name: "check", Result: provider.ResultPassed}},
@@ -1435,7 +1451,7 @@ func TestWriteFormatReports_MixedSuccess_OneFailsOtherSucceeds(t *testing.T) {
 
 func TestWriteFormatReports_AllFail_AllWarningsEmitted(t *testing.T) {
 	tmpDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
+	eval := output.NewLegacyEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{
 		RequirementID: "req-1",
 		Steps:         []provider.Step{{Name: "check", Result: provider.ResultPassed}},
@@ -1471,7 +1487,7 @@ func TestWriteFormatReports_AllFail_AllWarningsEmitted(t *testing.T) {
 
 func TestWriteFormatReports_UnsupportedFormatWarning(t *testing.T) {
 	tmpDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
+	eval := output.NewLegacyEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{
 		RequirementID: "req-1",
 		Steps:         []provider.Step{{Name: "check", Result: provider.ResultPassed}},
@@ -1496,7 +1512,7 @@ func TestWriteFormatReports_UnsupportedFormatWarning(t *testing.T) {
 
 func TestWriteFormatReports_EmptyFormats_NoOp(t *testing.T) {
 	tmpDir := t.TempDir()
-	eval := output.NewEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
+	eval := output.NewLegacyEvaluator("test-policy", "target-1", "", nil, nil, nil, nil)
 
 	oldStderr := os.Stderr
 	t.Cleanup(func() { os.Stderr = oldStderr })
@@ -1536,11 +1552,12 @@ func TestBuildEvaluators_PerTargetIsolation(t *testing.T) {
 		{ID: "target-b"},
 	}
 
-	evaluators, collisions, discarded := buildEvaluators(
+	evaluators, collisions, discarded, err := buildEvaluators(
 		"test-repo", mappings, policyRefs,
 		perTargetRefs, policyTargets, nil, nil,
 	)
 
+	require.NoError(t, err)
 	require.Len(t, evaluators, 2)
 	require.Empty(t, collisions)
 	require.Empty(t, discarded)
@@ -1569,10 +1586,11 @@ func TestBuildEvaluators_PropagatesTargetName(t *testing.T) {
 		{ID: "host-1"},
 	}
 
-	evaluators, collisions, discarded := buildEvaluators(
+	evaluators, collisions, discarded, err := buildEvaluators(
 		"test-repo", mappings, nil, nil, policyTargets, nil, nil,
 	)
 
+	require.NoError(t, err)
 	require.Len(t, evaluators, 2)
 	require.Empty(t, collisions)
 	require.Empty(t, discarded)
@@ -1603,10 +1621,11 @@ func TestBuildEvaluators_PreservesPaddedIDFallbackVerbatim(t *testing.T) {
 		{ID: " host-4 ", Name: "\t\n "},
 	}
 
-	evaluators, collisions, discarded := buildEvaluators(
+	evaluators, collisions, discarded, err := buildEvaluators(
 		"test-repo", mappings, nil, nil, policyTargets, nil, nil,
 	)
 
+	require.NoError(t, err)
 	require.Len(t, evaluators, 4)
 	require.Empty(t, collisions)
 	require.Empty(t, discarded)
@@ -1632,10 +1651,11 @@ func TestBuildEvaluators_TrimsExplicitTargetName(t *testing.T) {
 		{ID: " host-2 ", Name: " host-2 "},
 	}
 
-	evaluators, _, _ := buildEvaluators(
+	evaluators, _, _, err := buildEvaluators(
 		"test-repo", mappings, nil, nil, policyTargets, nil, nil,
 	)
 
+	require.NoError(t, err)
 	require.Len(t, evaluators, 2)
 
 	assert.Equal(t, " host-1 ", evaluators[0].TargetID())
@@ -1666,7 +1686,8 @@ func TestBuildEvaluators_DuplicateNamesRemainDistinct(t *testing.T) {
 		{ID: "soar-1", Name: "APP-001", Policies: []string{"nist"}},
 		{ID: "soar-2", Name: "APP-001", Policies: []string{"nist"}},
 	}
-	evaluators, _, _ := buildEvaluators("test-repo", mappings, nil, nil, policyTargets, nil, nil)
+	evaluators, _, _, err := buildEvaluators("test-repo", mappings, nil, nil, policyTargets, nil, nil)
+	require.NoError(t, err)
 	require.Len(t, evaluators, 2)
 	assert.Equal(t, "soar-1", evaluators[0].TargetID())
 	assert.Equal(t, "soar-2", evaluators[1].TargetID())
@@ -1697,12 +1718,13 @@ func TestBuildEvaluators_CollisionDedup(t *testing.T) {
 		{ID: "target-b"},
 	}
 
-	_, collisions, _ := buildEvaluators(
+	_, collisions, _, err := buildEvaluators(
 		"test-repo", mappings, policyRefs,
 		perTargetRefs, policyTargets, nil, nil,
 	)
 
 	// Same collision on both targets should be reported once
+	require.NoError(t, err)
 	require.Len(t, collisions, 1)
 	assert.Equal(t, "shared-id", collisions[0].ID)
 	assert.True(t, collisions[0].PolicyWins)
@@ -1730,12 +1752,13 @@ func TestBuildEvaluators_IdenticalProviderRefsAcrossTargets(
 		{ID: "target-b"},
 	}
 
-	evaluators, collisions, _ := buildEvaluators(
+	evaluators, collisions, _, err := buildEvaluators(
 		"test-repo", mappings, nil,
 		perTargetRefs, policyTargets, nil, nil,
 	)
 
 	// No collisions — each target merges independently
+	require.NoError(t, err)
 	require.Empty(t, collisions)
 	require.Len(t, evaluators, 2)
 
@@ -1762,12 +1785,13 @@ func TestBuildEvaluators_EmptyPerTargetRefs(t *testing.T) {
 		{ID: "target-a"},
 	}
 
-	evaluators, collisions, discarded := buildEvaluators(
+	evaluators, collisions, discarded, err := buildEvaluators(
 		"test-repo", mappings, policyRefs,
 		map[string][]provider.MappingReference{},
 		policyTargets, nil, nil,
 	)
 
+	require.NoError(t, err)
 	require.Len(t, evaluators, 1)
 	require.Empty(t, collisions)
 	require.Empty(t, discarded)
@@ -1782,6 +1806,9 @@ func TestBuildEvaluators_PerTargetAssessmentFiltering(
 	t *testing.T,
 ) {
 	mappings := &resolvedMappings{
+		definitions: testRequirementDefinitions(map[string]string{
+			"req-1": "req-1", "req-2": "req-2",
+		}),
 		reqToControl:       map[string]string{},
 		reqToPlan:          map[string]string{},
 		reqToComplypackRef: map[string]string{},
@@ -1800,12 +1827,13 @@ func TestBuildEvaluators_PerTargetAssessmentFiltering(
 		{ID: "target-b"},
 	}
 
-	evaluators, _, _ := buildEvaluators(
+	evaluators, _, _, err := buildEvaluators(
 		"test-repo", mappings, nil,
 		map[string][]provider.MappingReference{},
 		policyTargets, allAssessments, assessmentTargets,
 	)
 
+	require.NoError(t, err)
 	require.Len(t, evaluators, 2)
 
 	// target-a evaluator has only req-1 (passed)
@@ -1863,7 +1891,7 @@ func TestResolveAssessmentIDs_RequirementMatchDoesNotInventPlan(t *testing.T) {
 			resolveAssessmentIDs(assessments, plans)
 			assert.Empty(t, assessments[0].PlanID)
 			assert.Equal(t, "shared", assessments[0].RequirementID)
-			evaluator := output.NewEvaluator("policy", "target", "", nil, reverseMap(plans), nil, nil)
+			evaluator := output.NewLegacyEvaluator("policy", "target", "", nil, reverseMap(plans), nil, nil)
 			evaluator.AddTarget(assessments)
 			log := evaluator.GemaraLog().Evaluations[0].AssessmentLogs[0]
 			if ambiguous {
@@ -2795,7 +2823,7 @@ func TestReverseMap_OmitsAmbiguousPlanFallbacks(t *testing.T) {
 		"plan-a": "shared", "plan-b": "shared", "plan-c": "shared", "unique": "req-2",
 	})
 	assert.Equal(t, map[string]string{"req-2": "unique"}, fallback)
-	eval := output.NewEvaluator("policy", "target", "", nil, fallback, nil, nil)
+	eval := output.NewLegacyEvaluator("policy", "target", "", nil, fallback, nil, nil)
 	eval.AddTarget([]provider.AssessmentLog{{RequirementID: "shared"}})
 	logs := eval.GemaraLog().Evaluations[0].AssessmentLogs
 	require.Len(t, logs, 1)

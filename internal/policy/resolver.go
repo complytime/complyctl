@@ -23,6 +23,17 @@ type DependencyGraph struct {
 	EvaluatorID       string
 	Timeline          *PolicyTimeline
 	MappingReferences []gemara.MappingReference
+	Policies          []DefinitionDocument
+	PlanOwners        map[string]DefinitionDocument
+}
+
+// DefinitionDocument identifies an authored definition document. Source is
+// diagnostic context only, not an identity or a retrieval URL.
+type DefinitionDocument struct {
+	ID      string
+	Title   string
+	Version string
+	Source  string
 }
 
 // Control pairs raw OCI layer content with a parsed Gemara ControlCatalog.
@@ -281,11 +292,12 @@ func resolveBundleArtifacts(policyID, version string, artifacts BundleArtifacts)
 		EvaluatorID:       rootPolicy.EvaluatorID,
 		Timeline:          rootPolicy.Timeline,
 		MappingReferences: append([]gemara.MappingReference{}, rootPolicy.MappingReferences...),
+		PlanOwners:        make(map[string]DefinitionDocument),
 	}
 	if err := appendBundleCatalogs(graph, artifacts); err != nil {
 		return nil, err
 	}
-	if err := appendBundlePolicies(graph, artifacts); err != nil {
+	if err := appendBundlePolicies(graph, artifacts, rootPolicy); err != nil {
 		return nil, err
 	}
 	return graph, nil
@@ -327,7 +339,9 @@ func appendBundleCatalogs(graph *DependencyGraph, artifacts BundleArtifacts) err
 	return nil
 }
 
-func appendBundlePolicies(graph *DependencyGraph, artifacts BundleArtifacts) error {
+func appendBundlePolicies(
+	graph *DependencyGraph, artifacts BundleArtifacts, root policyLayerResult,
+) error {
 	declarations := make(map[string]assessmentPlanDeclaration)
 	references := make(map[string]mappingReferenceDeclaration)
 	rootRefs := graph.MappingReferences
@@ -335,7 +349,7 @@ func appendBundlePolicies(graph *DependencyGraph, artifacts BundleArtifacts) err
 	if err := appendMappingReferences(graph, references, rootRefs, artifacts.Source.Name); err != nil {
 		return err
 	}
-	if err := registerAssessmentPlans(declarations, graph.Assessments, artifacts.Source.Name); err != nil {
+	if err := registerPolicyPlans(graph, declarations, root, artifacts.Source.Name); err != nil {
 		return err
 	}
 	for _, file := range artifacts.ImportsByType(artifactTypePolicy) {
@@ -343,7 +357,7 @@ func appendBundlePolicies(graph *DependencyGraph, artifacts BundleArtifacts) err
 		if parseErr != nil {
 			return fmt.Errorf("parse imported policy %q: %w", file.Name, parseErr)
 		}
-		if err := registerAssessmentPlans(declarations, imported.Assessments, file.Name); err != nil {
+		if err := registerPolicyPlans(graph, declarations, imported, file.Name); err != nil {
 			return err
 		}
 		graph.Assessments = append(graph.Assessments, imported.Assessments...)
@@ -443,8 +457,8 @@ func (r *Resolver) resolveSplitGraph(policyID, version string) (*DependencyGraph
 	if parseErr != nil {
 		return nil, fmt.Errorf("failed to parse policy layer for %s: %w", policyID, parseErr)
 	}
-	if err := registerAssessmentPlans(
-		make(map[string]assessmentPlanDeclaration), policyLayer.Assessments, policyID,
+	if err := registerPolicyPlans(
+		graph, make(map[string]assessmentPlanDeclaration), policyLayer, policyID,
 	); err != nil {
 		return nil, err
 	}
@@ -482,6 +496,7 @@ func parseGuidanceCatalog(data []byte) (*gemara.GuidanceCatalog, error) {
 }
 
 type policyLayerResult struct {
+	Document          DefinitionDocument
 	Title             string
 	EvaluatorID       string
 	Assessments       []Assessment
@@ -575,10 +590,41 @@ func extractFromGemaraPolicy(p *gemara.Policy) policyLayerResult {
 	}
 
 	return policyLayerResult{
+		Document: DefinitionDocument{
+			ID: p.Metadata.Id, Title: p.Title, Version: p.Metadata.Version,
+		},
 		Title:             p.Title,
 		EvaluatorID:       resultEvalID,
 		Assessments:       assessments,
 		Timeline:          timeline,
 		MappingReferences: p.Metadata.MappingReferences,
 	}
+}
+
+func appendPolicyOwnership(graph *DependencyGraph, result policyLayerResult, source string) error {
+	document := result.Document
+	document.Source = source
+	for _, previous := range graph.Policies {
+		if previous.ID == document.ID {
+			return fmt.Errorf("duplicate Policy metadata ID %q: %q and %q",
+				document.ID, previous.Source, source)
+		}
+	}
+	graph.Policies = append(graph.Policies, document)
+	if graph.PlanOwners == nil {
+		graph.PlanOwners = make(map[string]DefinitionDocument)
+	}
+	for _, assessment := range result.Assessments {
+		graph.PlanOwners[assessment.ID] = document
+	}
+	return nil
+}
+
+func registerPolicyPlans(graph *DependencyGraph, declarations map[string]assessmentPlanDeclaration,
+	result policyLayerResult, source string,
+) error {
+	if err := registerAssessmentPlans(declarations, result.Assessments, source); err != nil {
+		return err
+	}
+	return appendPolicyOwnership(graph, result, source)
 }

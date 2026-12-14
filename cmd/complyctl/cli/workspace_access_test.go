@@ -232,6 +232,16 @@ func setupCoordHost(t *testing.T) (string, string) {
 	source := cachetest.NewMockBundlePolicySource()
 	source.SeedBundlePolicy("coordination", "v1", cachetest.DigestA, []bundle.File{{
 		Name: "policy.yaml", Type: "Policy", Data: []byte(coordTestPolicy),
+	}, {
+		Name: "catalog.yaml", Type: "ControlCatalog", Data: []byte(`metadata:
+  id: coordination-catalog
+  type: ControlCatalog
+title: Coordination catalog
+controls:
+  - id: coordination-control
+    assessment-requirements:
+      - id: coordination-req
+`),
 	}})
 	_, err = source.CopyPolicy(context.Background(), "coordination", "v1", store)
 	require.NoError(t, err)
