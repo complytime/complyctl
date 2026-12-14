@@ -5,9 +5,11 @@
 package e2e
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gemaraproj/go-gemara"
@@ -27,7 +29,9 @@ func TestE2E_ScanControlFilter(t *testing.T) {
 	homeDir, workDir := t.TempDir(), t.TempDir()
 	installTestPlugin(t, homeDir)
 	writeWorkspaceConfig(t, workDir, registry.URL, testPolicyID)
-	env := append(buildEnv(homeDir), "XDG_DATA_HOME="+filepath.Join(homeDir, ".local", "share"))
+	tracePath := filepath.Join(workDir, "provider-scope.jsonl")
+	env := append(buildEnv(homeDir), "XDG_DATA_HOME="+filepath.Join(homeDir, ".local", "share"),
+		"COMPLYCTL_TEST_SCOPE_TRACE="+workDir)
 	runComplytime(t, binary, workDir, env, "get")
 
 	scanDir := filepath.Join(workDir, complytime.WorkspaceDir, "scan")
@@ -68,6 +72,20 @@ func TestE2E_ScanControlFilter(t *testing.T) {
 	assert.Equal(t, "AC-1", excluded[1].Control.EntryId)
 	assert.Equal(t, gemara.NotRun, excluded[1].Result)
 	assert.Contains(t, excluded[1].Message, "excluded")
+	trace, err := os.ReadFile(tracePath)
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(string(trace)), "\n")
+	require.GreaterOrEqual(t, len(lines), 2)
+	for index, method := range []string{"generate", "scan"} {
+		var event struct {
+			Method string   `json:"method"`
+			IDs    []string `json:"ids"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(lines[len(lines)-2+index]), &event))
+		assert.Equal(t, method, event.Method)
+		assert.Equal(t, []string{"AC-2-impl"}, event.IDs,
+			"excluded AC-1 must not reach provider execution")
+	}
 
 	excludedYAML := scan("yaml", "--exclude-control", "AC-1,AC-3", "--exclude-control", "AC-1")
 	require.Len(t, excludedYAML, 2)

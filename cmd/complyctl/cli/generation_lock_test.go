@@ -180,6 +180,24 @@ func TestGenerateForAllTargets_PartialWriteInvalidatesSharedState(t *testing.T) 
 	assert.FileExists(t, evidence)
 }
 
+func TestGenerateForAllTargets_RejectsUnidentifiableGenerationState(t *testing.T) {
+	workspace := t.TempDir()
+	generationDir := filepath.Join(workspace, complytime.WorkspaceDir, "generation")
+	require.NoError(t, os.MkdirAll(generationDir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(generationDir, "unknown.json"), []byte("{"), 0o600))
+	calls := 0
+	router := &failingGenerationRouter{generate: func(map[string]string) error {
+		calls++
+		return nil
+	}}
+
+	_, err := generateForAllTargets(context.Background(), t.TempDir(), t.TempDir(), router,
+		map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}},
+		[]complytime.TargetConfig{{ID: "target"}}, complytime.WithWorkspaceVar(nil, workspace))
+	require.ErrorContains(t, err, "unknown.json")
+	assert.Zero(t, calls, "uncertain generation state must block provider writes")
+}
+
 type failingGenerationRouter struct {
 	generate func(map[string]string) error
 }

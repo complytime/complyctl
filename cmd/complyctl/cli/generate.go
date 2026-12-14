@@ -99,7 +99,7 @@ func (o *generateOptions) run(ctx context.Context) error {
 }
 
 func (o *generateOptions) generatePolicy(ctx context.Context, cfg *complytime.WorkspaceConfig, entry complytime.PolicyEntry, baseDir string) error {
-	return withProviderOperation(baseDir, workspacecoord.OperationGenerate, func(op *providerOperation) error {
+	return withSerializedProviderOperation(ctx, baseDir, workspacecoord.OperationGenerate, func(op *providerOperation) error {
 		return o.generateProtected(ctx, cfg, entry, baseDir, op)
 	})
 }
@@ -129,12 +129,6 @@ func (o *generateOptions) generateProtected(ctx context.Context, cfg *complytime
 	configs := policy.ExtractAssessmentConfigs(graph)
 	groups := policy.GroupByEvaluator(configs, graph)
 	policyTargets := filterTargetsForPolicy(cfg.Targets, eid)
-
-	unlock, err := lockWorkspaceGeneration(ctx, baseDir)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 
 	evaluatorIDs, availableEvaluators, planRows, err := invokeGenerate(ctx, o.cacheDir, o.dataDir, baseDir, mgr, groups, policyTargets, cfg.Variables)
 	if err != nil {

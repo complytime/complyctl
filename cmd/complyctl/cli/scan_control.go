@@ -89,7 +89,6 @@ func exclusionRequirementIDs(graph *policy.DependencyGraph, controlIDs []string)
 		}
 	}
 	return requirements
->>>>>>> 9ba97857 (feat(scan): add control exclusions)
 }
 
 func supportsScopedGeneration(evaluatorID, version string) bool {

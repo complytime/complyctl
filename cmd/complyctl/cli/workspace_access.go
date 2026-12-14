@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -50,6 +51,22 @@ func withWorkspaceMutation(baseDir string, work func() error) (err error) {
 type providerOperation struct {
 	manager     *provider.Manager
 	publication *scanPublication
+}
+
+// withSerializedProviderOperation protects shared generated artifacts until
+// provider teardown finishes, including failure and cancellation paths.
+func withSerializedProviderOperation(
+	ctx context.Context, baseDir, operation string, work func(*providerOperation) error,
+) error {
+	unlock, err := lockWorkspaceGeneration(ctx, baseDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := withWorkspaceMutation(baseDir, func() error { return nil }); err != nil {
+		return fmt.Errorf("protect provider startup: %w", err)
+	}
+	return withProviderOperation(baseDir, operation, work)
 }
 
 // withProviderOperation owns one access/record interval including nested

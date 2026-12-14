@@ -969,13 +969,15 @@ and `clean`, including cleanup preview.
 
 ### Coordinated Operations
 
-On Linux and macOS, scan and generation acquire shared access to the
-existing workspace directory. Relevant `get` artifact removal and
-`init` acquire exclusive access; cleanup also requires
-exclusive access. Conflicting access fails promptly rather than
-waiting or starting conflicting work. Workspace aliases contend on
-the same directory, while separate workspaces remain independent.
-Acquiring access does not create a lock file.
+On Linux and macOS, scan and generation use shared workspace access
+when creating a missing generation lock file, then release that access
+before waiting for the generation lock. Once held, they briefly acquire
+exclusive workspace access to check for unresolved provider activity.
+They hold shared workspace access while providers run and shut down.
+Unresolved activity prevents new scans or generation until the recovery
+steps below are complete. `init` and cleanup require exclusive workspace
+access. Conflicting workspace access fails promptly. Workspace aliases
+contend on the same directory, while separate workspaces remain independent.
 
 If `complyctl get` updates a complypack but workspace coordination
 blocks generation invalidation, it fails with a pending-invalidation

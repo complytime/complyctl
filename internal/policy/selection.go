@@ -36,10 +36,7 @@ type ControlSelection struct {
 func ResolveControlSelection(
 	graph *DependencyGraph, requested []string, mode ControlSelectionMode,
 ) (ControlSelection, error) {
-	flag := "--include-control"
-	if mode == ExcludeControls {
-		flag = "--exclude-control"
-	} else if mode != IncludeControls {
+	if mode != IncludeControls && mode != ExcludeControls {
 		return ControlSelection{}, fmt.Errorf("unknown control selection mode %d", mode)
 	}
 	catalog := make(map[string][]string)
@@ -48,7 +45,7 @@ func ResolveControlSelection(
 			continue
 		}
 		for _, control := range entry.Parsed.Controls {
-			if _, exists := catalog[control.Id]; exists && mode == ExcludeControls {
+			if _, exists := catalog[control.Id]; exists {
 				return ControlSelection{}, fmt.Errorf(
 					"control %q has ambiguous ownership in the resolved catalogs", control.Id,
 				)
@@ -61,13 +58,13 @@ func ResolveControlSelection(
 	}
 
 	if len(requested) == 0 {
-		return ControlSelection{}, fmt.Errorf("empty %s selection for policy %q", flag, graph.PolicyID)
+		return ControlSelection{}, fmt.Errorf("empty control selection for policy %q", graph.PolicyID)
 	}
 	requestedIDs := make(map[string]bool, len(requested))
 	for _, item := range requested {
 		id := strings.TrimSpace(item)
 		if id == "" {
-			return ControlSelection{}, fmt.Errorf("empty %s item for policy %q", flag, graph.PolicyID)
+			return ControlSelection{}, fmt.Errorf("empty control item for policy %q", graph.PolicyID)
 		}
 		_, known := catalog[id]
 		if !known {
@@ -76,8 +73,8 @@ func ResolveControlSelection(
 				available = "none"
 			}
 			return ControlSelection{}, fmt.Errorf(
-				"unknown %s %q for policy %q; available controls: %s",
-				flag, id, graph.PolicyID, available,
+				"unknown control %q for policy %q; available controls: %s",
+				id, graph.PolicyID, available,
 			)
 		}
 		requestedIDs[id] = true
@@ -96,10 +93,9 @@ func ResolveControlSelection(
 			}
 		}
 		for _, requirementID := range catalog[id] {
-			if previous, ok := owners[requirementID]; ok && previous != id &&
-				mode == ExcludeControls && requestedIDs[previous] != requestedIDs[id] {
+			if previous, ok := owners[requirementID]; ok && previous != id {
 				return ControlSelection{}, fmt.Errorf(
-					"requirement %q belongs to excluded and selected controls %q and %q",
+					"requirement %q has ambiguous ownership between controls %q and %q",
 					requirementID, previous, id,
 				)
 			}

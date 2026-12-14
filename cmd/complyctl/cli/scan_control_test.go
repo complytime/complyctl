@@ -80,6 +80,11 @@ func TestScanCommand_NoControlFlags(t *testing.T) {
 	require.NoError(t, cmd.Args(cmd, nil))
 }
 
+func TestScanCommand_HelpExplainsScopedProviderRequirement(t *testing.T) {
+	cmd := scanCmd(&Common{})
+	assert.Contains(t, cmd.UsageString(), "verified provider builds")
+}
+
 func TestScanCommand_ShowsExclusionAndRejectsOldFlags(t *testing.T) {
 	cmd := scanCmd(&Common{})
 	assert.Contains(t, cmd.UsageString(), "--exclude-control")
