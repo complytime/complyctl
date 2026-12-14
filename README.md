@@ -197,6 +197,7 @@ complyctl scan --policy-id nist-800-53-r5 --format sarif
 | `[target]` | | Optional target ID to scope the scan (from `complytime.yaml`) |
 | `--policy-id` | `-p` | Policy ID to scan (required when no target is given, or target has multiple policies) |
 | `--include-control` | | Control IDs to scan, comma-separated or repeated; see [provider requirements](docs/QUICK_START.md#scan-selected-controls) |
+| `--exclude-control` | | Control IDs to omit; cannot combine with `--include-control` |
 | `--format` | `-f` | Additional output format: `oscal`, `pretty` (Markdown), `sarif` |
 | `--timeout` | `-t` | Maximum time for the scan operation (default: 5m) |
 | `--show-passing` | | Include passing controls in summary table (default: true) |

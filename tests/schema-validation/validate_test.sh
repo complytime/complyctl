@@ -9,7 +9,8 @@ for tool in cue jq; do
     command -v "${tool}" >/dev/null || { echo "Missing prerequisite: ${tool}" >&2; exit 1; }
 done
 mkdir -p "${FIXTURES}/json" "${FIXTURES}/mixed" "${FIXTURES}/invalid-json" \
-    "${FIXTURES}/invalid-yaml" "${FIXTURES}/empty" "${FIXTURES}/distinct-name"
+    "${FIXTURES}/invalid-yaml" "${FIXTURES}/empty" "${FIXTURES}/distinct-name" \
+    "${FIXTURES}/excluded"
 cat > "${FIXTURES}/valid.yaml" <<'YAML'
 metadata:
   id: policies/test-branch-protection
@@ -45,6 +46,12 @@ evaluations:
 YAML
 # CUE supplies the already-required parser; no extra YAML dependency is needed.
 cue export "${FIXTURES}/valid.yaml" > "${FIXTURES}/json/evaluation-log-ampel.json"
+sed -e 's/result: Passed/result: Not Run/g' \
+    -e 's/message: Force push blocked/message: Not executed because the control was excluded from the scan/g' \
+    -e 's/steps: \[check\]/steps: [Not executed]/' \
+    -e '/start: /d' "${FIXTURES}/valid.yaml" > "${FIXTURES}/excluded/evaluation-log-excluded.yaml"
+cue export "${FIXTURES}/excluded/evaluation-log-excluded.yaml" \
+    > "${FIXTURES}/excluded/evaluation-log-excluded.json"
 cp "${FIXTURES}/valid.yaml" "${FIXTURES}/mixed/evaluation-log-opa.yaml"
 cp "${FIXTURES}/json/evaluation-log-ampel.json" "${FIXTURES}/mixed/"
 sed 's/name: complyctl-repo/name: APP-001/' "${FIXTURES}/valid.yaml" \
@@ -75,6 +82,7 @@ check_validation() {
 check_validation 'JSON-only actual CUE validation' "${FIXTURES}/json" 0 'Total:  1'
 check_validation 'mixed JSON/YAML actual CUE validation' "${FIXTURES}/mixed" 0 'Total:  2'
 check_validation 'CUE accepts distinct target name' "${FIXTURES}/distinct-name" 0 'Total:  1'
+check_validation 'CUE accepts excluded Not Run controls' "${FIXTURES}/excluded" 0 'Total:  2'
 check_validation 'CUE rejects invalid JSON log' "${FIXTURES}/invalid-json" 1 'schema constraint violated'
 check_validation 'CUE rejects invalid YAML log' "${FIXTURES}/invalid-yaml" 1 'schema constraint violated'
 check_validation 'absent logs remain a configuration failure' "${FIXTURES}/empty" 2 'No evaluation-log-'

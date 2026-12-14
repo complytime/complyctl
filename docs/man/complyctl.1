@@ -125,6 +125,7 @@ complyctl scan \-\-policy\-id my\-policy
 complyctl scan my\-target
 complyctl scan my\-target \-\-policy\-id my\-policy \-\-format pretty
 complyctl scan my\-target \-\-include\-control AC\-2,AC\-3
+complyctl scan my\-target \-\-exclude\-control AC\-4,AC\-5
 complyctl scan \-\-policy\-id my\-policy \-\-format oscal,sarif
 complyctl scan \-\-policy\-id my\-policy \-\-format all
 complyctl scan \-\-policy\-id my\-policy \-\-log\-format json
@@ -151,6 +152,19 @@ Targets with no matching results do not get a new report.
 If another target has assessed results and no operational errors occur,
 the scan can still exit zero.
 If no plans match, the command exits nonzero.
+.TP
+\f[B]\-\-exclude\-control\f[R] \f[I]strings\f[R]
+Omit exact, case\-sensitive control IDs from the resolved policy.
+Accepts comma\-separated or repeated values.
+Unknown IDs list available controls; empty IDs are errors.
+Cannot be combined with \f[B]\(eninclude\-control\f[R].
+The same provider verification applies.
+Excluded controls with requirements appear as \f[B]Not Run\f[R] in the
+EvaluationLog with an exclusion message and a \f[B]Not executed\f[R]
+step.
+Excluded controls without requirements are omitted.
+Missing required catalog applicability prevents report publication.
+If no plans remain, the command exits nonzero without writing a report.
 .TP
 \f[B]\-f\f[R], \f[B]\(enformat\f[R] \f[I]strings\f[R]
 Additional output format(s): \f[B]oscal\f[R], \f[B]pretty\f[R]

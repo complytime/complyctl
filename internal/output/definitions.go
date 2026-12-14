@@ -18,6 +18,8 @@ import (
 // The context owns the assessment definitions; authored and providerRefs carry
 // their respective mapping declarations. It returns existing merge diagnostics
 // or a contextual error for unknown ownership or newly claimed evidence tokens.
+// excludedRequirementIDs binds catalog owners for Not Run records without
+// treating those requirements as provider results or inferring plan execution.
 // A nil context is valid only for empty results or explicit legacy replay.
 // AddTarget validates subsequent results again before changing report state.
 // Bindings cannot be replaced after results accumulate. Any failure is sticky
@@ -26,7 +28,7 @@ import (
 // a retained provider reference never establishes definition ownership.
 func (e *Evaluator) BindDefinitions(context *policy.DefinitionContext,
 	assessments []provider.AssessmentLog, authored []gemara.MappingReference,
-	providerRefs []provider.MappingReference,
+	providerRefs []provider.MappingReference, excludedRequirementIDs ...string,
 ) (collisions []MappingCollision, discarded []string, bindErr error) {
 	defer func() {
 		if bindErr != nil && e.assemblyErr == nil {
@@ -40,10 +42,19 @@ func (e *Evaluator) BindDefinitions(context *policy.DefinitionContext,
 		return nil, nil, fmt.Errorf("policy %q target %q: cannot replace definition bindings after adding results",
 			e.policyID, e.targetID)
 	}
-	documents, err := e.definitionDocuments(context, assessments)
+	documents, err := e.definitionDocuments(context, assessments, true)
 	if err != nil {
 		return nil, nil, err
 	}
+	excluded := make([]provider.AssessmentLog, len(excludedRequirementIDs))
+	for i, id := range excludedRequirementIDs {
+		excluded[i].RequirementID = id
+	}
+	excludedDocuments, err := e.definitionDocuments(context, excluded, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	documents = append(documents, excludedDocuments...)
 	references, added, err := policy.DefinitionMappings(authored, documents)
 	if err != nil {
 		return nil, nil, fmt.Errorf("policy %q target %q definition bindings: %w",
@@ -65,7 +76,7 @@ func (e *Evaluator) BindDefinitions(context *policy.DefinitionContext,
 }
 
 func (e *Evaluator) definitionDocuments(context *policy.DefinitionContext,
-	assessments []provider.AssessmentLog,
+	assessments []provider.AssessmentLog, useFallback bool,
 ) ([]policy.DefinitionDocument, error) {
 	if context == nil {
 		if len(assessments) > 0 && !e.legacyReferences {
@@ -87,7 +98,7 @@ func (e *Evaluator) definitionDocuments(context *policy.DefinitionContext,
 		}
 		documents = append(documents, requirement.Document)
 		planID := assessment.PlanID
-		if planID == "" {
+		if planID == "" && useFallback {
 			planID = e.reqToPlan[assessment.RequirementID]
 		}
 		if planID == "" {
@@ -160,7 +171,7 @@ func definitionReferenceLocator(locator string) string {
 }
 
 func (e *Evaluator) validateBoundAssessments(assessments []provider.AssessmentLog) error {
-	documents, err := e.definitionDocuments(e.definitions, assessments)
+	documents, err := e.definitionDocuments(e.definitions, assessments, true)
 	if err != nil {
 		return err
 	}

@@ -262,10 +262,14 @@ controls:
     title: Access Control Policy
     assessment-requirements:
       - id: AC-1-req
+        text: Access control policy is defined
+        applicability: [all]
   - id: AC-2
     title: Account Management
     assessment-requirements:
       - id: AC-2-req
+        text: Accounts are managed
+        applicability: [all]
   - id: AC-3
     title: Access Enforcement
 `),

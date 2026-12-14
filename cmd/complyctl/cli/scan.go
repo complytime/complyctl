@@ -31,7 +31,9 @@ type scanOptions struct {
 	target         string
 	policyID       string
 	controlIDs     []string
+	excludedIDs    []string
 	filterControls bool
+	controlMode    policy.ControlSelectionMode
 	formats        []string
 	logFormat      string
 	timeout        time.Duration
@@ -48,6 +50,8 @@ type resolvedMappings struct {
 	reqToControl       map[string]string
 	reqToPlan          map[string]string
 	reqToComplypackRef map[string]string
+	exclusionGraph     *policy.DependencyGraph
+	excludedControlIDs []string
 }
 
 func scanCmd(common *Common) *cobra.Command {
@@ -79,6 +83,9 @@ EXIT CODES:
   # Scan all targets for specific controls in a policy
   complyctl scan --policy-id nist-800-53-r5 --include-control AC-2,AC-3
 
+  # Scan all targets except specific controls in a policy
+  complyctl scan --policy-id nist-800-53-r5 --exclude-control AC-2,AC-3
+
   # Scan with a single output format
   complyctl scan --policy-id nist-800-53-r5 --format pretty
 
@@ -89,17 +96,19 @@ EXIT CODES:
   complyctl scan --policy-id nist-800-53-r5 --format all`,
 		SilenceUsage: true,
 		Args: func(cmd *cobra.Command, args []string) error {
-			if cmd.Flags().Changed(excludeControlFlag) {
-				if cmd.Flags().Changed(includeControlFlag) {
-					return fmt.Errorf("--%s cannot be combined with --%s", includeControlFlag, excludeControlFlag)
-				}
-				return fmt.Errorf("--%s is not supported", excludeControlFlag)
+			if cmd.Flags().Changed(excludeControlFlag) && cmd.Flags().Changed(includeControlFlag) {
+				return fmt.Errorf("--%s cannot be combined with --%s", includeControlFlag, excludeControlFlag)
 			}
 			return cobra.MaximumNArgs(1)(cmd, args)
 		},
 		ValidArgsFunction: completeTargetIDs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.filterControls = cmd.Flags().Changed(includeControlFlag)
+			o.filterControls = cmd.Flags().Changed(includeControlFlag) ||
+				cmd.Flags().Changed(excludeControlFlag)
+			if cmd.Flags().Changed(excludeControlFlag) {
+				o.controlMode = policy.ExcludeControls
+				o.controlIDs = o.excludedIDs
+			}
 			if len(args) > 0 {
 				o.target = args[0]
 			}
@@ -135,10 +144,8 @@ EXIT CODES:
 	cmd.Flags().StringVarP(&o.policyID, "policy-id", "p", "", "Policy ID to scan (see complyctl list)")
 	cmd.Flags().StringSliceVarP(&o.formats, "format", "f", nil, "Output format(s): oscal, pretty, sarif, all (comma-separated or repeated)")
 	cmd.Flags().StringArrayVar(&o.controlIDs, includeControlFlag, nil, "Control IDs to scan (comma-separated or repeated)")
-	cmd.Flags().StringArray(excludeControlFlag, nil, "Control exclusion is not supported")
-	if err := cmd.Flags().MarkHidden(excludeControlFlag); err != nil {
-		logger.Error("Failed to hide exclusion guard", "error", err)
-	}
+	cmd.Flags().StringArrayVar(&o.excludedIDs, excludeControlFlag, nil,
+		"Control IDs to exclude (comma-separated or repeated; cannot combine with --include-control)")
 	cmd.Flags().DurationVarP(&o.timeout, "timeout", "t", complytime.DefaultCommandTimeout, "Maximum time for the scan operation (e.g. 5m, 10m, 1h)")
 	cmd.Flags().BoolVar(&o.showPassing, "show-passing", true,
 		fmt.Sprintf("Include passing controls in scan summary table (env: %s)", complytime.ShowPassingEnvVar))
@@ -412,7 +419,9 @@ func (o *scanOptions) scanProtected(ctx context.Context, cfg *complytime.Workspa
 	var selection *policy.ControlSelection
 	var requirementScope string
 	if o.filterControls {
-		resolved, err := policy.ResolveControlSelection(graph, splitControlIDs(o.controlIDs))
+		resolved, err := policy.ResolveControlSelection(
+			graph, splitControlIDs(o.controlIDs), o.controlMode,
+		)
 		if err != nil {
 			return err
 		}
@@ -432,7 +441,11 @@ func (o *scanOptions) scanProtected(ctx context.Context, cfg *complytime.Workspa
 	}
 
 	if selection != nil {
-		if err := verifyScopedProviders(ctx, mgr.GetProvider, groups); err != nil {
+		flag := includeControlFlag
+		if o.controlMode == policy.ExcludeControls {
+			flag = excludeControlFlag
+		}
+		if err := verifyScopedProviders(ctx, mgr.GetProvider, groups, flag); err != nil {
 			return err
 		}
 	}
@@ -524,6 +537,10 @@ func runScanAndReport(ctx context.Context, formats []string, logFormat string, m
 		reqToControl:       extractReqToControlMap(graph),
 		reqToPlan:          reverseMap(planToReq),
 		reqToComplypackRef: reqToComplypackRef,
+	}
+	if selection != nil && len(selection.ExcludedControlIDs) > 0 {
+		mappings.exclusionGraph = graph
+		mappings.excludedControlIDs = selection.ExcludedControlIDs
 	}
 	targetsWithWorkspace := injectWorkspaceIntoTargets(policyTargets, baseDir)
 	scanOut, err := executeScan(ctx, mgr, groups, targetsWithWorkspace)
@@ -671,6 +688,7 @@ func buildEvaluators(
 	var allCollisions []output.MappingCollision
 	var allDiscarded []string
 	var bindingErrors []error
+	excludedRequirements := exclusionRequirementIDs(mappings.exclusionGraph, mappings.excludedControlIDs)
 
 	for _, target := range policyTargets {
 		targetProviderRefs := perTargetRefs[target.ID]
@@ -682,7 +700,7 @@ func buildEvaluators(
 
 		targetAssessments := assessmentsForTarget(target.ID, allAssessments, assessmentTargets)
 		collisions, discarded, err := eval.BindDefinitions(mappings.definitions, targetAssessments,
-			policyRefs, targetProviderRefs)
+			policyRefs, targetProviderRefs, excludedRequirements...)
 		if err != nil {
 			bindingErrors = append(bindingErrors, err)
 			continue
@@ -696,6 +714,7 @@ func buildEvaluators(
 		}
 		allDiscarded = append(allDiscarded, discarded...)
 		eval.AddTarget(targetAssessments)
+		eval.AddExcludedControls(mappings.exclusionGraph, mappings.excludedControlIDs)
 		if err := eval.Err(); err != nil {
 			bindingErrors = append(bindingErrors, err)
 			continue
