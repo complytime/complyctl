@@ -261,7 +261,7 @@ vendor/              # vendored dependencies
   unavailable-facility checks. `make test-filesystem` fails, not skips,
   when required facilities are missing. The independent Packit
   `filesystem` job selects the PR-source TMT plan on Fedora
-  43/44/45/rawhide x86_64; RPM smoke jobs retain their own exact
+  44/45/rawhide x86_64; RPM smoke jobs retain their own exact
   selector on Fedora and CentOS Stream 9/10. Native four-target
   results and maintainer verification remain required; local results
   do not certify task 5.4's broader native matrix.
