@@ -156,6 +156,11 @@
 
 ### Fixed
 
+- SHA-384 policy sync regression tests now use real content-addressed OCI
+  manifests, avoiding invalid digest aliases rejected by ORAS 2.7.1.
+  The fixture correction addresses the unit-test and RPM-check failures
+  observed in PR #1019 without weakening digest validation.
+  Spec: _(none — test-only fixture correction, `skip_specs: true`)_.
 - Devcontainer bundle registration now inserts mounted bundles inside the
   `policies:` list via `.devcontainer/scripts/register-bundle-policy.sh`
   instead of before `^targets:`, fixing silent misplacement under
