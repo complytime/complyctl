@@ -39,7 +39,7 @@
 
 ### Added
 
-- `complyctl scan --control-id` scopes evaluation to selected Gemara
+- `complyctl scan --include-control` scopes evaluation to selected Gemara
   controls for provider builds verified to support it. The EvaluationLog
   contains only selected controls with returned assessment results.
 - `complyctl scan` accepts an optional `targets[].name` in the workspace

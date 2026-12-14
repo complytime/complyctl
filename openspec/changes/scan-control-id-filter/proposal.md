@@ -2,14 +2,16 @@
 
 ## Why
 
-`complyctl scan` accepts `--control-id` but currently ignores it. Users
-need to evaluate particular Gemara controls on a target and receive an
-EvaluationLog that represents only the requested controls.
+Users need to verify remediation for selected Gemara controls without
+repeating a full-policy scan. The inclusion input is named
+`--include-control`; `--control-id` is not a supported alias.
 
 ## What Changes
 
 - Resolve control IDs from the selected Policy's Gemara catalogs and
   narrow provider generation to their assessment configurations.
+- Accept comma-separated inclusion IDs and reject simultaneous
+  `--include-control` and `--exclude-control` requests.
 - Enable filtered scans for Ampel and OPA builds that pass
   scoped-execution verification.
 - Keep generation state consistent across full and filtered scans,
@@ -41,3 +43,5 @@ EvaluationLog that represents only the requested controls.
   provider builds for filtered scans. Provider fixes, if needed, are
   tracked separately in `complytime-providers`.
 - Update CLI help, the man page, the quick start, and the changelog.
+- The inclusion input reuses the existing filtering pipeline. Separate
+  work owns exclusion behavior, environment precedence, and completion.

@@ -21,13 +21,22 @@ workspace. An EvaluationLog from such a run describes that selection.
 
 ## Resolve and execute
 
+The inclusion input uses `--include-control`, with no `--control-id`
+or `-c` alias. It continues to use the existing selection pipeline;
+it MUST NOT add a separate filtering algorithm. Until the separate
+exclusion implementation lands, register `--exclude-control` as a
+hidden guard. Reject it alone as unsupported and reject both flags
+together with an explicit mutual-exclusion error. Detect presence,
+including empty values, before workspace or provider access.
+
 In `cmd/complyctl/cli/scan.go`, resolve the workspace, target, Policy,
 and dependency graph as today. Use Cobra's flag presence to distinguish
 an unset flag from an explicitly empty value. Resolve the selection in
 `internal/policy/selection.go` against parsed control entries, rather
 than deriving valid IDs solely from plans or the requirement map.
 This lets the CLI distinguish unknown IDs from known controls with no
-plans. Preserve multiple plans for the same requirement and leave
+plans. Unknown IDs report the available catalog IDs. Preserve multiple
+plans for the same requirement and leave
 the original graph intact.
 
 Apply the selection before grouping by evaluator. Bypass the existing

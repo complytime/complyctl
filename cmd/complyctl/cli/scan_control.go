@@ -13,7 +13,10 @@ import (
 	"github.com/complytime/complyctl/pkg/provider"
 )
 
-const controlIDFlag = "control-id"
+const (
+	includeControlFlag = "include-control"
+	excludeControlFlag = "exclude-control"
+)
 
 func splitControlIDs(values []string) []string {
 	var ids []string
@@ -30,7 +33,7 @@ func verifyScopedProviders(
 	for _, evaluatorID := range slices.Sorted(maps.Keys(groups)) {
 		if evaluatorID == "" {
 			return fmt.Errorf("--%s requires an explicit evaluator binding for each selected assessment",
-				controlIDFlag)
+				includeControlFlag)
 		}
 		loaded, err := lookup(evaluatorID)
 		if err != nil {
@@ -42,7 +45,7 @@ func verifyScopedProviders(
 		}
 		if !description.Healthy || !supportsScopedGeneration(evaluatorID, description.Version) {
 			return fmt.Errorf("evaluator %q version %q is not verified to support --%s",
-				evaluatorID, description.Version, controlIDFlag)
+				evaluatorID, description.Version, includeControlFlag)
 		}
 	}
 	return nil

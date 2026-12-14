@@ -1,6 +1,6 @@
 # Control ID Filter Implementation Plan
 
-**Goal:** Make `complyctl scan --control-id` scope both execution and
+**Goal:** Make `complyctl scan --include-control` scope execution and
 reporting to selected Gemara controls.
 
 **Architecture:** Resolve the selection once from the Policy graph and
@@ -98,3 +98,93 @@ cross-repository harness.
   task 3.3 and record engine evidence with provider version details.
   The offline scoped-engine harness does not require a token.
   The live Snappy collection run still needs `GITHUB_TOKEN`.
+
+## 6. Inclusion input revision
+
+> Execution: implement inline, task by task, using the approved design.
+
+**Goal:** Expose the finalized inclusion input and reject conflicting
+exclusion input without implementing exclusion behavior.
+
+**Architecture:** Parse and validate Cobra flag presence before
+workspace access; pass included IDs to the existing selection pipeline.
+The hidden exclusion flag is a temporary rejection guard.
+
+**Tech Stack:** Go, Cobra, Gemara, existing scan pipeline.
+
+**Spec:** `specs/scan-control-id-filter/spec.md` and `design.md`.
+
+### Global constraints
+
+- No `--control-id` or `-c` alias; no new filtering algorithm.
+- Preserve the existing uncommitted selection and E2E changes.
+- Exclusion behavior, environment precedence, and shell completion
+  belong to separate work.
+- Keep existing scoped reporting and full-policy behavior.
+
+### Review focus
+
+- Empty flag values: presence, not nonempty text, triggers conflict.
+- Exclusion alone: fail before workspace or provider access.
+- Invalid selection: list sorted available controls, including imports.
+- Repeated, duplicate, or whitespace-padded IDs: preserve existing
+  normalization and shared pipeline behavior.
+- No flags: retain full-policy scan and generation behavior.
+
+### 6.1 Cobra input and validation
+
+**Files:** `cmd/complyctl/cli/scan.go`,
+`cmd/complyctl/cli/scan_control.go`,
+`cmd/complyctl/cli/scan_control_test.go`.
+
+**Interfaces:** Keep `splitControlIDs([]string) []string`; existing
+`scanOptions` supplies the inclusion values and flag-presence state to
+`scanProtected`.
+
+- [x] Add command tests for one and repeated comma-separated inclusion
+  values, hidden exclusion, both flag orders, empty conflicting values,
+  exclusion alone, no flags, and rejection of `--control-id` and `-c`.
+  Assert conflict and unsupported errors occur without a workspace.
+- [x] Run the new focused tests and confirm the old flag causes failure.
+- [x] Register `--include-control` without a shorthand. Register a
+  hidden string-array `--exclude-control` guard. Check `Changed` for
+  both flags before validation or filesystem access; reject conflict
+  and exclusion alone. Continue passing inclusion values to the current
+  `policy.ResolveControlSelection` and retain the unfiltered path.
+- [x] Run `go test -race -count=1 ./cmd/complyctl/cli` with a canonical
+  temporary directory on macOS.
+
+### 6.2 Diagnostics and end-to-end behavior
+
+**Files:** `internal/policy/selection.go`,
+`internal/policy/selection_test.go`, `tests/e2e/scan_control_test.go`,
+`tests/cross-repo/control_filter_test.sh`.
+
+**Interfaces:** Keep `policy.ResolveControlSelection(
+graph *DependencyGraph, requested []string) (ControlSelection, error)`.
+
+- [x] Update existing tests to expect `--include-control` diagnostics.
+  Assert unknown IDs list available IDs in sorted order, and empty
+  catalogs report `none`. Preserve the existing uncommitted tests.
+- [x] Extend the E2E command tests for single and multiple inclusion
+  IDs, unknown IDs, conflicting flags and full scan after a scoped scan.
+  Verify results as well as exit statuses.
+- [x] Run focused tests and confirm obsolete diagnostics or flags fail.
+- [x] Update diagnostics and cross-repo harness to the new flag name
+  without changing the selection or generation algorithms.
+- [x] Run `go test -race -count=1 ./internal/policy`, the focused CLI
+  tests, and the control-filter E2E test after rebuilding binaries.
+
+### 6.3 Documentation and verification
+
+**Files:** `CHANGELOG.md`, `docs/QUICK_START.md`,
+`docs/man/complyctl.md`, `docs/man/complyctl.1` if regenerable.
+
+- [x] Replace old flag and shorthand examples with `--include-control`;
+  document the existing supported-provider and reporting behavior.
+  Assess `README.md` and `AGENTS.md` impact.
+- [x] Run `make lint`, `make test-unit`, `make test-e2e`,
+  `make test-integration`, and `make test-cross-repo-evidence`; report
+  any platform or dependency limitations rather than relaxing gates.
+- [x] Verify the worktree retains the pre-existing edits and inspect
+  the diff for stale flag names and unintended changes.

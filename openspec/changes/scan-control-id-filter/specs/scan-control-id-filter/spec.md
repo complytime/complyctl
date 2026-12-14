@@ -3,29 +3,42 @@
 ### Requirement: FR-001 Select controls by catalog ID
 
 `complyctl scan` MUST accept exact, case-sensitive Gemara control IDs
-via `--control-id` (`-c`). The flag MUST support comma-separated and
+via `--include-control`. The flag MUST support comma-separated and
 repeated values. The CLI MUST trim surrounding whitespace and treat
 duplicate IDs as one selection. It MUST validate against the resolved
 Policy's control catalogs, including imported catalogs, before calling
 Generate or Scan. Empty items and unknown IDs MUST be rejected with an
 actionable error that identifies the invalid input and selected Policy.
-Omitting the flag MUST retain the existing scan scope and behavior.
+Unknown IDs MUST list available controls. Omitting the flag MUST retain
+the existing scan scope and behavior. `--control-id` and `-c` MUST NOT
+be aliases.
 
 #### Scenario: Select controls using both forms
 
 - **Given** the resolved Policy declares `AC-2` and imports `AC-3`
 - **When** the user runs
-  `complyctl scan prod -c AC-2 --control-id "AC-3, AC-2"`
+  `complyctl scan prod --include-control AC-2
+  --include-control "AC-3, AC-2"`
 - **Then** `AC-2` and `AC-3` MUST each be selected once
 - **And** the existing target and Policy resolution rules MUST apply
 
 #### Scenario: Reject an invalid selection
 
 - **Given** `ac-2` is not an ID in the resolved Policy's catalogs
-- **When** the user supplies `--control-id AC-2,ac-2` or
-  an empty item such as `--control-id AC-2,`
+- **When** the user supplies `--include-control AC-2,ac-2` or
+  an empty item such as `--include-control AC-2,`
 - **Then** the command MUST exit nonzero before generating artifacts or
   scanning any target
+
+#### Scenario: Conflicting or unsupported exclusion input
+
+- **Given** exclusion behavior is not yet implemented
+- **When** the user supplies both `--include-control` and
+  `--exclude-control`, even with an empty value
+- **Then** the command MUST reject the combination before workspace
+  or provider access with an error naming both flags
+- **And** exclusion alone MUST fail as unsupported rather than scan
+- **And** the exclusion guard MUST remain hidden from normal help
 
 ### Requirement: FR-002 Execute only selected assessments
 
