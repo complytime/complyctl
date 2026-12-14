@@ -143,6 +143,28 @@ func TestGenerateForAllTargets_RejectsUnknownEvaluatorOwnership(t *testing.T) {
 	assert.FileExists(t, filepath.Join(dir, "other-policy.json"))
 }
 
+func TestGenerateForAllTargets_RejectsOversizedGenerationState(t *testing.T) {
+	workspace := t.TempDir()
+	dir := filepath.Join(workspace, complytime.WorkspaceDir, "generation")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	path := filepath.Join(dir, "other-policy.json")
+	file, err := os.Create(path)
+	require.NoError(t, err)
+	require.NoError(t, file.Truncate(8<<20+1))
+	require.NoError(t, file.Close())
+	calls := 0
+	router := &failingGenerationRouter{generate: func(map[string]string) error {
+		calls++
+		return nil
+	}}
+	_, err = generateForAllTargets(context.Background(), t.TempDir(), t.TempDir(), router,
+		map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}},
+		[]complytime.TargetConfig{{ID: "target"}}, complytime.WithWorkspaceVar(nil, workspace))
+	require.ErrorContains(t, err, "exceeds")
+	assert.Zero(t, calls)
+	assert.FileExists(t, path)
+}
+
 type failingGenerationRouter struct {
 	generate func(map[string]string) error
 }
