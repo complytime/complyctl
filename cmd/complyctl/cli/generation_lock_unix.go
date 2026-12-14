@@ -52,12 +52,12 @@ func openGenerationLockFile(baseDir string, create bool) (file *os.File, err err
 	if create {
 		flags |= unix.O_CREAT
 	}
-	lockFD, err := unix.Openat(dirFD, "generation.lock", flags, 0o600)
+	lockFD, err := unix.Openat(dirFD, generationLockFilename, flags, 0o600)
 	runtime.KeepAlive(dir)
 	if err != nil {
 		return nil, fmt.Errorf("open generation lock file: %w", err)
 	}
-	file = os.NewFile(uintptr(lockFD), filepath.Join(dir.Name(), "generation.lock"))
+	file = os.NewFile(uintptr(lockFD), filepath.Join(dir.Name(), generationLockFilename))
 	info, err := file.Stat()
 	if err != nil {
 		return file, fmt.Errorf("inspect generation lock file: %w", err)

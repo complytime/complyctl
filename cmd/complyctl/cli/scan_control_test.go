@@ -139,6 +139,29 @@ func TestScanCommand_EmptyControlItemPrecedesRootHooks(t *testing.T) {
 	}
 }
 
+func TestScanCommand_EmptyControlItemReportsAvailableContext(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"explicit policy", []string{"scan", "prod", "--policy-id", "example",
+			"--include-control", "AC-1,"}, `policy "example"`},
+		{"inferred policy", []string{"scan", "prod", "--exclude-control", ","},
+			`target "prod"`},
+		{"no policy or target", []string{"scan", "--exclude-control", ""},
+			"policy not resolved"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cmd := New()
+			cmd.SetArgs(test.args)
+			err := cmd.Execute()
+			require.ErrorContains(t, err, "empty")
+			assert.ErrorContains(t, err, test.want)
+		})
+	}
+}
+
 func TestVerifyScopedProviders_RejectsUnverifiedEvaluator(t *testing.T) {
 	groups := map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}}
 	lookup := func(string) (*provider.LoadedProvider, error) {

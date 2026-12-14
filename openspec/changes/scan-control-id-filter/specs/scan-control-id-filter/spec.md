@@ -7,11 +7,14 @@ via `--include-control`. The flag MUST support comma-separated and
 repeated values. The CLI MUST trim surrounding whitespace and treat
 duplicate IDs as one selection. It MUST validate against the resolved
 Policy's control catalogs, including imported catalogs, before calling
-Generate or Scan. Empty items and unknown IDs MUST be rejected with an
-actionable error that identifies the invalid input and selected Policy.
-Unknown IDs MUST list available controls. Omitting the flag MUST retain
-the existing scan scope and behavior. `--control-id` and `-c` MUST NOT
-be aliases.
+Generate or Scan. Empty items MUST be rejected before workspace access,
+naming the flag and explicit Policy ID if supplied, or the target if
+provided. Without either, the error MUST state that the Policy is
+unresolved.
+Unknown IDs MUST identify the resolved Policy and list available
+controls, escaping terminal control characters. Omitting the flag MUST
+retain the existing scan scope and behavior. `--control-id` and `-c`
+MUST NOT be aliases.
 
 #### Scenario: Select controls using both forms
 

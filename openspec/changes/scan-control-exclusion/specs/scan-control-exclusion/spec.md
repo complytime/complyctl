@@ -6,8 +6,12 @@
 control IDs using `--exclude-control`. IDs MUST be matched
 exactly and case-sensitively against the resolved policy's
 catalogs, including imports. The CLI MUST trim whitespace,
-deduplicate IDs, and reject empty items. Unknown IDs MUST
-produce an error naming the policy and available control IDs.
+deduplicate IDs, and reject empty items before workspace
+access. Empty-item errors MUST identify an explicit policy
+ID or, if none is supplied, the target. With neither, they
+MUST state the policy is unresolved. Unknown IDs MUST
+produce an error naming the policy and available control IDs,
+escaping terminal control characters.
 Supplying `--include-control` and `--exclude-control`
 together MUST fail, including when either value is empty.
 

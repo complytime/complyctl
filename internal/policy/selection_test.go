@@ -69,6 +69,17 @@ func TestResolveControlSelection_UnknownIDListsAvailableControls(t *testing.T) {
 	assert.ErrorContains(t, err, "available controls: AC-1, AC-2, AC-3")
 }
 
+func TestResolveControlSelection_AvailableIDsEscapeTerminalControls(t *testing.T) {
+	graph := selectionTestGraph()
+	graph.Controls[0].Parsed.Controls = append(graph.Controls[0].Parsed.Controls,
+		gemara.Control{Id: "AC-4\x1b[31m\nforged"})
+	_, err := ResolveControlSelection(graph, []string{"missing"}, ExcludeControls)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `AC-4\x1b[31m\nforged`)
+	assert.NotContains(t, err.Error(), "\x1b")
+	assert.NotContains(t, err.Error(), "\n")
+}
+
 func TestResolveControlSelection_UnknownIDWithEmptyCatalog(t *testing.T) {
 	graph := &DependencyGraph{PolicyID: "empty-policy"}
 	_, err := ResolveControlSelection(graph, []string{"AC-9"}, IncludeControls)

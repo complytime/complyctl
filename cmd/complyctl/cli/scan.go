@@ -102,13 +102,17 @@ EXIT CODES:
 			if cmd.Flags().Changed(excludeControlFlag) && cmd.Flags().Changed(includeControlFlag) {
 				return fmt.Errorf("--%s cannot be combined with --%s", includeControlFlag, excludeControlFlag)
 			}
+			target := ""
+			if len(args) > 0 {
+				target = args[0]
+			}
 			if cmd.Flags().Changed(includeControlFlag) {
-				if err := validateControlItems(o.controlIDs, includeControlFlag); err != nil {
+				if err := validateControlItems(o.controlIDs, includeControlFlag, o.policyID, target); err != nil {
 					return err
 				}
 			}
 			if cmd.Flags().Changed(excludeControlFlag) {
-				if err := validateControlItems(o.excludedIDs, excludeControlFlag); err != nil {
+				if err := validateControlItems(o.excludedIDs, excludeControlFlag, o.policyID, target); err != nil {
 					return err
 				}
 			}

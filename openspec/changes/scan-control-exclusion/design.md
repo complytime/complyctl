@@ -25,7 +25,8 @@ exclusion under GRCAUTO-300.
   `--exclude-control` mutually exclusive, including empty
   values. Empty or unknown IDs fail; unknown-ID diagnostics
   list controls in the resolved policy's catalogs, including
-  imports.
+  imports. Empty items fail before workspace access, naming
+  an explicit policy ID or target when available.
 - The shared selector receives an exclusion request,
   validates it against the resolved policy, and supplies the
   remaining assessment configurations to the existing scan
