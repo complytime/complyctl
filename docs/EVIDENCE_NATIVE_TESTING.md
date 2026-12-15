@@ -502,4 +502,4 @@ environments; syntax validation is not runtime evidence.
 
 Related: [cleanup scope and recovery](EVIDENCE.md),
 [development test environment](TESTING_ENVIRONMENT.md), and
-[the evidence-cleanup task list](../openspec/changes/evidence-cleanup/tasks.md).
+[openspec/changes/archive/2026-12-15-evidence-cleanup/tasks.md](../openspec/changes/archive/2026-12-15-evidence-cleanup/tasks.md).

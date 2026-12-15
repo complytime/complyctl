@@ -89,7 +89,7 @@
   current managed SARIF reports block cleanup because provenance is
   missing. See [cleanup guidance](docs/EVIDENCE.md#cleanup-grouping-and-preview)
   for scope, exclusions, and manual recovery.
-  Spec: `openspec/changes/evidence-cleanup/specs/evidence-cleanup/spec.md`.
+  Spec: `openspec/specs/evidence-cleanup/spec.md`.
 - Cross-repository validation follows the scan's mapped Ampel/Snappy
   evidence instead of filename globs, supports explicit prebuilt hosts via
   `COMPLYCTL_BIN_DIR`, and exports/schema-validates JSON and YAML logs.

@@ -1143,3 +1143,21 @@ that a known problem is merely a hypothetical future bug.
 - Tasks 8.6, 9.4, and 10.9 remain complete on their own existing
   evidence. No native task, gate, workflow marker, or protected
   setting changed during this reconciliation.
+
+## Archival disposition (2026-12-15)
+
+The user explicitly requested archival of the implemented and tested
+change without waiting for further administrative closeout. Archive
+with tasks 5.4 and 11.13 still unchecked as historical evidence, not
+as continuing implementation assignments for this change.
+
+The Intel macOS coverage gap is accepted but unverified. The walkthrough
+review finding remains a known documentation follow-up, not a resolved
+defect or a newly discovered Intel macOS failure. Its existing PR review
+reference above retains the issue and remediation context.
+
+Archival does not certify unrun tests, resolve external review threads,
+or change quality gates. The archived-task completeness audit will
+continue to identify these two incomplete historical tasks. No new
+issue, remote mutation, hardware request, or source change is authorized
+or performed as part of this archival disposition.
