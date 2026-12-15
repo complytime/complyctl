@@ -1077,6 +1077,26 @@ failures, limitations, and review verdicts remain revision-qualified.
   record above when reconciling that historical status, not as a
   claim that the missing Intel Mac run occurred.
 
+#### User disposition: accept unavailable Intel macOS coverage
+
+On 2026-12-15 the user requested closeout rather than waiting for
+unavailable Intel Mac hardware. The user accepts the residual risk
+based on existing coverage and the absence of a reported Intel-specific
+failure. Any newly discovered Intel macOS defect should follow the
+normal bug-reporting process; no new hardware request, speculative bug,
+or continuing test-run assignment is requested.
+
+Record this as accepted but unverified coverage, not a passing native
+test result. Task 5.4's checkbox remains an honest record of the
+unperformed verification required by FR-010; this disposition does not
+change that requirement or certify the platform. As with the Fedora 43
+closeout, eventual archival may retain an explicitly accepted incomplete
+historical task and its archived-task audit finding.
+
+This disposition concerns missing Intel macOS evidence only. It does not
+resolve task 11.13's independently confirmed walkthrough defect or claim
+that a known problem is merely a hypothetical future bug.
+
 ### Task 11.12: completed with recorded limitations
 
 - Existing section-11 evidence records documentation updates,
