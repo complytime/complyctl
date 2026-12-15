@@ -10,7 +10,7 @@ into isolated normal repositories under `scripts/`.
 
 The retired script has no discovered active documentation or caller.
 Its original PR is #321; the retirement recommendation appears in
-#375. The maintainer removed its protected gitleaks allowlist entry
+PR #375. The maintainer removed its protected gitleaks allowlist entry
 and requested inclusion in the retirement commit. Agents MUST
 preserve that human-authored cleanup without further gate edits.
 
@@ -89,8 +89,12 @@ write failures; report such failures accurately.
 
 ### Keep validation local and isolated
 
-Add stdlib Python regression tests using disposable copies of the
-script and source fixtures. Test hostile paths, symlinks and their
+Add pytest regression tests using disposable copies of the script
+and source fixtures. Reuse the existing developer-test prerequisite
+required by the paired hook-scope suite; add no runtime dependency.
+The Python convention pack requires pytest for new tests, so council
+review replaced the initial unittest implementation rather than
+waiving that rule. Test hostile paths, symlinks and their
 substitution, hard links, directories, FIFOs, missing files,
 unsupported extensions, invalid UTF-8, mocked read/write failures,
 normal repairs, modes, batch outcomes, and repeat runs. Assert outside

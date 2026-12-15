@@ -151,6 +151,8 @@
   which predates the organization's shared infrastructure in
   `https://github.com/complytime/org-infra`. Repository workflows now use
   that shared infrastructure rather than this standalone setup script.
+  The maintainer also removed its obsolete Gitleaks path exemption.
+  Spec: `openspec/changes/retire-workflow-setup-harden-spdx/proposal.md`.
 - Local provider API compatibility checks accept stable Buf versions from
   `1.50.0` onward, avoiding a downgrade for contributors with newer tools.
   CI retains Buf `1.50.0`, and `apidiff` retains its exact revision. (#880)
@@ -170,6 +172,12 @@
   cache and `state.json` unchanged when the shared state lock is busy.
   A retry can no longer mistake a partially published refresh for the
   previously cached policy. (#1036)
+- The SPDX hook now confines file access to its own checkout and refuses
+  traversal, repository metadata, symlinks, hard links, and special files.
+  Read or decode failures never trigger writes, and write failures no longer
+  report successful repairs. Existing source bodies, shebangs, and file modes
+  are preserved. Run the offline regressions with `make test-spdx`.
+  Spec: `openspec/changes/retire-workflow-setup-harden-spdx/specs/source-license-hook/spec.md`.
 - SHA-384 policy sync regression tests now use real content-addressed OCI
   manifests, avoiding invalid digest aliases rejected by ORAS 2.7.1.
   The fixture correction addresses the unit-test and RPM-check failures
