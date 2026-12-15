@@ -7,5 +7,4 @@ useDefault = true
 paths = [
   '''tests/e2e/QUICKSTART\.md''',
   '''specs/.+/quickstart\.md''',
-  '''scripts/setup-github-workflows\.py''',
 ]

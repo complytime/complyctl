@@ -147,6 +147,10 @@
 
 ### Changed
 
+- Retire the legacy `scripts/setup-github-workflows.py` bootstrap utility,
+  which predates the organization's shared infrastructure in
+  `https://github.com/complytime/org-infra`. Repository workflows now use
+  that shared infrastructure rather than this standalone setup script.
 - Local provider API compatibility checks accept stable Buf versions from
   `1.50.0` onward, avoiding a downgrade for contributors with newer tools.
   CI retains Buf `1.50.0`, and `apidiff` retains its exact revision. (#880)
