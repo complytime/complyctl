@@ -99,7 +99,7 @@ func (o *generateOptions) run(ctx context.Context) error {
 }
 
 func (o *generateOptions) generatePolicy(ctx context.Context, cfg *complytime.WorkspaceConfig, entry complytime.PolicyEntry, baseDir string) error {
-	return withProviderOperation(baseDir, workspacecoord.OperationGenerate, func(op *providerOperation) error {
+	return withSerializedProviderOperation(ctx, baseDir, workspacecoord.OperationGenerate, func(op *providerOperation) error {
 		return o.generateProtected(ctx, cfg, entry, baseDir, op)
 	})
 }

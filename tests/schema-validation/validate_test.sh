@@ -3,13 +3,15 @@
 # Exercise the real pinned CUE validator, not a stand-in schema or parser.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 FIXTURES=$(mktemp -d)
 trap 'rm -rf "${FIXTURES}"' EXIT
 for tool in cue jq; do
     command -v "${tool}" >/dev/null || { echo "Missing prerequisite: ${tool}" >&2; exit 1; }
 done
 mkdir -p "${FIXTURES}/json" "${FIXTURES}/mixed" "${FIXTURES}/invalid-json" \
-    "${FIXTURES}/invalid-yaml" "${FIXTURES}/empty" "${FIXTURES}/distinct-name"
+    "${FIXTURES}/invalid-yaml" "${FIXTURES}/empty" "${FIXTURES}/distinct-name" \
+    "${FIXTURES}/excluded"
 cat > "${FIXTURES}/valid.yaml" <<'YAML'
 metadata:
   id: policies/test-branch-protection
@@ -45,6 +47,12 @@ evaluations:
 YAML
 # CUE supplies the already-required parser; no extra YAML dependency is needed.
 cue export "${FIXTURES}/valid.yaml" > "${FIXTURES}/json/evaluation-log-ampel.json"
+(cd "${REPO_ROOT}" && go run ./tests/schema-validation/fixture "${FIXTURES}/excluded")
+jq -e 'any(.evaluations[]; .control["entry-id"] == "AC-1" and
+    .result == "Not Run" and (.message | contains("excluded")) and
+    any(.["assessment-logs"][]; .requirement["entry-id"] == "req-1" and
+        .result == "Not Run" and .steps == ["Not executed"]))' \
+    "${FIXTURES}"/excluded/evaluation-log-*.json >/dev/null
 cp "${FIXTURES}/valid.yaml" "${FIXTURES}/mixed/evaluation-log-opa.yaml"
 cp "${FIXTURES}/json/evaluation-log-ampel.json" "${FIXTURES}/mixed/"
 sed 's/name: complyctl-repo/name: APP-001/' "${FIXTURES}/valid.yaml" \
@@ -75,6 +83,7 @@ check_validation() {
 check_validation 'JSON-only actual CUE validation' "${FIXTURES}/json" 0 'Total:  1'
 check_validation 'mixed JSON/YAML actual CUE validation' "${FIXTURES}/mixed" 0 'Total:  2'
 check_validation 'CUE accepts distinct target name' "${FIXTURES}/distinct-name" 0 'Total:  1'
+check_validation 'CUE accepts excluded Not Run controls' "${FIXTURES}/excluded" 0 'Total:  2'
 check_validation 'CUE rejects invalid JSON log' "${FIXTURES}/invalid-json" 1 'schema constraint violated'
 check_validation 'CUE rejects invalid YAML log' "${FIXTURES}/invalid-yaml" 1 'schema constraint violated'
 check_validation 'absent logs remain a configuration failure' "${FIXTURES}/empty" 2 'No evaluation-log-'

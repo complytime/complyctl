@@ -132,6 +132,8 @@ Output is written to **.complytime/scan/**.
 complyctl scan --policy-id my-policy
 complyctl scan my-target
 complyctl scan my-target --policy-id my-policy --format pretty
+complyctl scan my-target --include-control AC-2,AC-3
+complyctl scan my-target --exclude-control AC-4,AC-5
 complyctl scan --policy-id my-policy --format oscal,sarif
 complyctl scan --policy-id my-policy --format all
 complyctl scan --policy-id my-policy --log-format json
@@ -139,6 +141,31 @@ complyctl scan --policy-id my-policy --log-format json
 
 **-p**, **--policy-id** *string*
 : Policy ID to scan.
+
+**\--include-control** *strings*
+: Restrict the scan to exact Gemara control IDs from the resolved policy.
+  Accepts comma-separated or repeated values. Unknown IDs list available
+  controls; empty IDs are errors. Requires verified support from each selected
+  evaluator. Verified development builds: Ampel `0.3.0-dev.g7ff0a37`
+  and OPA `0.3.0-89-g6d934f8`.
+  See the [quick start](https://github.com/complytime/complyctl/blob/main/docs/QUICK_START.md)
+  for their source revisions and build steps.
+  The EvaluationLog includes only selected controls with
+  assessment results. Targets with no matching results do not get a
+  new report. If another target has assessed results and no operational
+  errors occur, the scan can still exit zero. If no plans match, the
+  command exits nonzero.
+
+**\--exclude-control** *strings*
+: Omit exact, case-sensitive control IDs from the resolved policy.
+  Accepts comma-separated or repeated values. Unknown IDs list available
+  controls; empty IDs are errors. Cannot be combined with
+  **\--include-control**. The same provider verification applies.
+  Excluded controls with requirements appear as **Not Run** in the
+  EvaluationLog with an exclusion message and a **Not executed** step.
+  Excluded controls without requirements are omitted. Missing required
+  catalog applicability prevents report publication. If no plans remain,
+  the command exits nonzero without writing a report.
 
 **-f**, **--format** *strings*
 : Additional output format(s): **oscal**, **pretty** (Markdown), **sarif**,
@@ -255,8 +282,10 @@ exact workspace-relative **path**, **format**, and full-file **sha256**.
 Hashes bind bytes, not trust against a malicious workspace owner. Metadata
 joins only its explicit successful report set, never provider allocations.
 It commits last after normal provider shutdown while shared scan access
-is held. Concurrent scans and secondary formatter warning exits remain
-unchanged; partial failed reports are unclaimed and still inventoried.
+is held. Scans sharing a workspace currently wait for the generation
+lock, including during reporting; waiting counts against scan timeout.
+Secondary formatter warning exits remain unchanged; partial failed
+reports are unclaimed and still inventoried.
 Reports and manifests never overwrite prior publications. This metadata
 is not unresolved activity and survives normal activity completion.
 An existing primary report filename, including a same-second repeat,

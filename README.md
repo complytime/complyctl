@@ -196,6 +196,8 @@ complyctl scan --policy-id nist-800-53-r5 --format sarif
 | :--- | :--- | :--- |
 | `[target]` | | Optional target ID to scope the scan (from `complytime.yaml`) |
 | `--policy-id` | `-p` | Policy ID to scan (required when no target is given, or target has multiple policies) |
+| `--include-control` | | Control IDs to scan, comma-separated or repeated; see [provider requirements](docs/QUICK_START.md#scan-selected-controls) |
+| `--exclude-control` | | Control IDs to omit; cannot combine with `--include-control` |
 | `--format` | `-f` | Additional output format: `oscal`, `pretty` (Markdown), `sarif` |
 | `--timeout` | `-t` | Maximum time for the scan operation (default: 5m) |
 | `--show-passing` | | Include passing controls in summary table (default: true) |
@@ -210,12 +212,17 @@ Output written to `./.complytime/scan/`.
 
 | Exit Code | Meaning |
 | :--- | :--- |
-| `0` | Scan completed -- all targets evaluated (findings, if any, are in the report) |
-| non-zero | Operational error -- one or more targets could not be evaluated, or zero requirements assessed (partial results written before exit) |
+| `0` | Scan completed without operational errors and at least one requirement was assessed |
+| non-zero | Operational error, EvaluationLog write failure, or zero requirements assessed (partial results may be written) |
 
 Policy violations (failed requirements) do **not** cause a non-zero exit.
 Operational errors (missing tools, clone failures, auth errors, zero
 requirements assessed) do.
+Secondary formatter failures produce warnings and do not change the exit code.
+
+For a filtered multi-target scan, a target without selected assessments
+receives no report and produces a warning. The scan can still exit `0`
+if another target has assessed results and no operational errors occur.
 
 ### `doctor`
 

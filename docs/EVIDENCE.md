@@ -927,13 +927,30 @@ and `clean`, including cleanup preview.
 
 ### Coordinated Operations
 
-On Linux and macOS, scan and generation acquire shared access to the
-existing workspace directory. Relevant `get` artifact removal and
-`init` acquire exclusive access; cleanup also requires
-exclusive access. Conflicting access fails promptly rather than
-waiting or starting conflicting work. Workspace aliases contend on
-the same directory, while separate workspaces remain independent.
-Acquiring access does not create a lock file.
+On Linux and macOS, scan and generation use shared workspace access
+when creating a missing generation lock file, then release that access
+before waiting for the generation lock. Once held, they briefly acquire
+exclusive workspace access to check for unresolved provider activity.
+They hold shared workspace access while providers run and shut down.
+Unresolved activity prevents new scans or generation until the recovery
+steps below are complete. `init` and cleanup require exclusive workspace
+access. Conflicting workspace access fails promptly. Workspace aliases
+contend on the same directory, while separate workspaces remain independent.
+
+Scans and generation in the same workspace wait for the generation
+lock, even when unfiltered; waiting counts against the command timeout.
+Complypack synchronization also waits for this lock and acquires
+exclusive workspace access before updating each complypack's cache or
+generated artifacts. The lock file is `.complytime/generation.lock`.
+The command reports when it waits for that lock.
+
+Generation refuses provider writes if a generation-state path is a
+symlink or a state file is non-regular, unreadable, malformed, larger
+than 8 MiB, or lacks evaluator ownership. Pause workspace activity and
+inspect the named path. Back up any needed metadata, then repair the
+path or remove only the affected
+rebuildable generation-state file after confirming it is safe. Rerun
+generation; do not remove reports or evaluation evidence.
 
 Before starting providers, the host persists a uniquely owned activity
 record under `.complytime/coordination/operations/`. If locking or

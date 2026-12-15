@@ -382,6 +382,12 @@ func (o *getOptions) syncComplypacks(
 		return nil
 	}
 
+	unlock, err := lockWorkspaceGeneration(ctx, baseDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	state, err := cache.LoadState(o.dataDir)
 	if err != nil {
 		logger.Error("Cache state load failed",
@@ -727,63 +733,50 @@ func syncSingleComplypack(
 		complypackCache, state, source, dataDir, ref.Registry, syncOpts...,
 	)
 
-	fmt.Fprintf(os.Stderr, "Syncing complypack %d/%d: %s... ",
-		index, total, entry.EffectiveID())
-	logger.Info("Syncing complypack",
-		"complypack", ref.Repository, "version", version)
-	fetched, err := cpSync.SyncComplypack(
-		ctx, ref.Repository, version,
-	)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "failed")
-		logger.Error("Complypack sync failed",
-			"complypack", ref.Repository, "error", err)
-		return fmt.Errorf("failed to sync complypack %s: %w",
-			ref.Repository, err)
-	}
-	fmt.Fprintln(os.Stderr, "done")
-	logger.Info("Complypack synced",
-		"complypack", entry.EffectiveID())
-
-	// Emit unverified warning only when the complypack was freshly
-	// fetched and was NOT verified.
-	if fetched {
-		cpState, exists := state.GetComplypackState(
-			ref.Repository,
-		)
-		if !exists || !cpState.Verified {
-			fmt.Fprintf(os.Stderr,
-				"NOTE: complypack %s was fetched without "+
-					"signature verification. Configure "+
-					"verification: in complytime.yaml to "+
-					"enable signature checking.\n",
-				entry.EffectiveID())
-			logger.Warn(
-				"Complypack not cryptographically verified",
-				"complypack", entry.EffectiveID())
+	return withWorkspaceMutation(baseDir, func() error {
+		fmt.Fprintf(os.Stderr, "Syncing complypack %d/%d: %s... ",
+			index, total, entry.EffectiveID())
+		logger.Info("Syncing complypack",
+			"complypack", ref.Repository, "version", version)
+		fetched, err := cpSync.SyncComplypack(ctx, ref.Repository, version)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "failed")
+			logger.Error("Complypack sync failed",
+				"complypack", ref.Repository, "error", err)
+			return fmt.Errorf("failed to sync complypack %s: %w", ref.Repository, err)
 		}
-		if err := invalidateGenerationForComplypack(
-			state, ref.Repository, baseDir,
-		); err != nil {
-			return err
-		}
-	}
+		fmt.Fprintln(os.Stderr, "done")
+		logger.Info("Complypack synced", "complypack", entry.EffectiveID())
 
-	return nil
+		// Only a fresh fetch invalidates the generated artifacts.
+		if fetched {
+			cpState, exists := state.GetComplypackState(ref.Repository)
+			if !exists || !cpState.Verified {
+				fmt.Fprintf(os.Stderr,
+					"NOTE: complypack %s was fetched without "+
+						"signature verification. Configure "+
+						"verification: in complytime.yaml to "+
+						"enable signature checking.\n",
+					entry.EffectiveID())
+				logger.Warn("Complypack not cryptographically verified",
+					"complypack", entry.EffectiveID())
+			}
+			return invalidateGenerationForComplypack(state, ref.Repository, baseDir)
+		}
+		return nil
+	})
 }
 
 // invalidateGenerationForComplypack removes workspace generation state and
-// evaluator artifacts when a complypack has been re-fetched. Errors are logged
-// as warnings, except coordination failures which stop removal and fail get.
+// evaluator artifacts when a complypack has been re-fetched. The caller holds
+// exclusive workspace access. Errors are logged as warnings.
 func invalidateGenerationForComplypack(state *cache.State, repository, baseDir string) error {
 	ps, exists := state.GetComplypackState(repository)
 	if !exists || ps.EvaluatorID == "" {
 		return nil
 	}
-	return withWorkspaceMutation(baseDir, func() error {
-		invalidateEvaluatorArtifacts(ps.EvaluatorID, repository, baseDir)
-		return nil
-	})
+	invalidateEvaluatorArtifacts(ps.EvaluatorID, repository, baseDir)
+	return nil
 }
 
 func invalidateEvaluatorArtifacts(evalID, repository, baseDir string) {

@@ -87,7 +87,7 @@ test-schema-validation: ## validate EvaluationLog JSON/YAML against Gemara CUE s
 	./tests/schema-validation/validate.sh $(or $(SCAN_OUTPUT_DIR),.complytime/scan)
 .PHONY: test-schema-validation
 
-test-schema-validation-regression: ## test JSON/YAML schema discovery and failures (requires cue + jq)
+test-schema-validation-regression: ## test JSON/YAML schema discovery and failures (requires Go, cue + jq)
 	bash ./tests/schema-validation/validate_test.sh
 .PHONY: test-schema-validation-regression
 
