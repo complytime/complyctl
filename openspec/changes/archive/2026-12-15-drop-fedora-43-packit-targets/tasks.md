@@ -40,3 +40,30 @@
 - Review-council approval remains pending before ready-for-review.
   The user requested a draft PR, matching the providers change.
   No current-head native Testing Farm execution is claimed.
+
+## Archive-readiness reconciliation (2026-12-15)
+
+- Implementation merged through
+  <https://github.com/complytime/complyctl/pull/1016> on 2026-12-14.
+  The final reviewed head was `9a2cbdfc0f1b71b412b71f3d55d62fc8e8447a9b`;
+  both final approvals apply to that head.
+- The final PR checks report successful RPM builds and smoke tests
+  on Fedora 44/45/rawhide and CentOS Stream 9/10, plus successful
+  filesystem checks on Fedora 44/45/rawhide. This completes the
+  remote-check follow-up, not the broader cleanup native matrix.
+- Strict OpenSpec validation passes with the current CLI and its
+  supported `skip_specs` declaration. The current documentation-only
+  branch also passes diff whitespace checks. These fresh checks
+  do not replace the implementation's recorded local CI results.
+- Task 2.2 remains unchecked only for missing council evidence.
+  The PR body still says council approval is pending; two maintainer
+  approvals and a merged PR do not establish that it occurred.
+  The user explicitly accepted archival during this reconciliation:
+  "We can safely close the Fedora 43 one." Archive with that
+  incomplete historical task, without certifying a council run or
+  retroactively satisfying the pre-submission review requirement.
+  The CLI's archived-task completeness audit will flag this item;
+  that warning is retained, not hidden by changing its checkbox.
+- The draft-PR creation follow-up is historical and complete.
+  No settings, native-evidence obligations, or gates were changed
+  during this reconciliation.

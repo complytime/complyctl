@@ -675,7 +675,7 @@ remain separate. Do not create issues or request new native machines.
   operational failure, then manifest preview/expiry. Snapshot dry-run
   default/verbose/JSON/debug bytes; retain all safety controls and
   supported nonzero-report regressions (FR-022 through FR-027).
-- [ ] 11.12 Update existing evidence guidance, CLI/man reference and
+- [x] 11.12 Update existing evidence guidance, CLI/man reference and
   changelog during implementation; assess README and AGENTS impact.
   Document metadata schema/category, encoding, legacy retention,
   hash trust limit, and partial metadata failure. Run applicable
@@ -1051,3 +1051,75 @@ is rewritten or described as an unqualified approval.
   secret was copied or modified by this documentation correction.
 - Implementation remains unpublished. Any push needs separate
   confirmation; no push or GitHub mutation occurred.
+
+## Archive-readiness reconciliation (2026-12-15)
+
+This checkpoint supersedes earlier unpublished/pending summaries
+only where the later evidence below applies. Historical test results,
+failures, limitations, and review verdicts remain revision-qualified.
+
+### Task 5.4: native Intel macOS remains unavailable
+
+- Implementation merged through
+  <https://github.com/complytime/complyctl/pull/1009> on 2026-12-09.
+  Its final head was `9a788fa407a718d57453f77d9052f4821775a5f3`;
+  the merge commit is `de96afddad012b22cdc76acc18556c0d600887bb`.
+- The PR records native Linux amd64 passes on tmpfs, Btrfs, ext4,
+  and XFS at `c8a8e527`, Linux arm64/tmpfs passes, and native macOS
+  arm64/APFS passes with separate captured-errno follow-up evidence
+  for `ce2b2004`. These are recorded historical results, not fresh
+  runtime verification of the current branch.
+- The PR explicitly retains the missing native macOS amd64/APFS
+  run. Task 5.4 MUST remain unchecked. Use
+  `docs/EVIDENCE_NATIVE_TESTING.md` on an available native Intel Mac
+  and retain revision-qualified runtime results before completing it.
+  The runbook's Linux rows still say "Remaining"; use the later PR
+  record above when reconciling that historical status, not as a
+  claim that the missing Intel Mac run occurred.
+
+### Task 11.12: completed with recorded limitations
+
+- Existing section-11 evidence records documentation updates,
+  README/AGENTS impact assessment, build/unit/lint/vet/E2E/integration,
+  API and offline evidence checks, strict validation, and explicit
+  unavailable-tool and failing-Gaze limitations.
+- The later merged PR additionally records live cross-repository
+  results (19 passed), schema regressions (7 passed), and exported
+  JSON/YAML schema checks (2 passed). Its final-head CRAP CI check
+  succeeded; that does not turn earlier local Gaze failures green.
+- `docs/EVIDENCE.md` documents publication metadata, legacy retention,
+  integrity limits, removal order, and metadata-only failures.
+  The source and shipped man page remain present. Historical
+  unavailable-pandoc results are not regeneration passes.
+- Task 11.12 is now checked because it requires performing checks
+  and honestly recording unavailable verification, not declaring
+  native certification or every historical gate green. Current
+  strict OpenSpec validation passes. No runtime suite was rerun
+  for this task-record reconciliation.
+
+### Task 11.13: publication occurred, review closure remains open
+
+- The merged PR reports a six-reviewer council approval with zero
+  findings for the captured-errno candidate. Publication therefore
+  supersedes earlier statements that implementation is unpublished.
+  This is reported historical review evidence, not a fresh council
+  run or proof of the separate pre-push authorization exchange.
+- A later automated review requested changes at the final PR head:
+  <https://github.com/complytime/complyctl/pull/1009#issuecomment-7558094742>.
+  Its HIGH finding identifies the E2E walkthrough deleting reports
+  without their publication manifests. The current
+  `tests/e2e/README.md` cleanup instructions still delete
+  `.complytime/scan` without handling those manifests.
+- Task 11.13 remains unchecked: resolve that finding in its approved
+  documentation scope, reconcile the remaining review findings,
+  and retain the required review/authorization evidence before
+  archive. Merging does not establish that every requested change
+  was resolved.
+- The PR's final linter check failed; a maintainer recorded that the
+  CI failure also occurs on main:
+  <https://github.com/complytime/complyctl/pull/1009#issuecomment-7560515778>.
+  This is a recorded inherited-failure disposition, not an all-CI-pass
+  claim and not a disposition of the independent walkthrough defect.
+- Tasks 8.6, 9.4, and 10.9 remain complete on their own existing
+  evidence. No native task, gate, workflow marker, or protected
+  setting changed during this reconciliation.
