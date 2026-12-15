@@ -4,7 +4,8 @@
 
 **Created**: 2026-12-11
 
-**Status**: In Progress (US1 implemented; US2–US4 pending)
+**Status**: In Progress (US1 recovery implemented; US1
+cancellation-boundary follow-up and US2–US4 pending)
 
 **Input**: User description: "Triage of complytime/complyctl#1008: address the #991 review (6248521345) and #1009 review (6265362155) follow-ups — provider recovery from Describe-only failures, cleanup correctness, complypack invalidation atomicity, and report publication robustness."
 
@@ -41,14 +42,42 @@ implementation begins.
   Markdown-delimiter finding remains **MEDIUM**.
 - Q: Should `Describe` failures recover unconditionally? -> A: No. Recovery is
   limited to a discovery-only failure whose provider shut down normally (exit
-  0). Force-killed-hung, non-zero prior-self-exit, and `startupUncertain`
+  0) and whose `Describe` RPC was not cancelled: a local context
+  cancellation/deadline (`ctx.Err()`) or a gRPC `Canceled`/`DeadlineExceeded`
+  status conservatively retains uncertainty even when the server reports a
+  completed error, because cancellation does not confirm handler completion.
+  Force-killed-hung, non-zero prior-self-exit, and `startupUncertain`
   handshake failures stay fail-closed per the "when provider shutdown is
   confirmed" criterion. A status-0 self-exit that races the pre-shutdown
-  sample is treated as confirmed normal shutdown; this bounded limitation is
-  documented at `closeNormal` and a race-free re-probe is a follow-up.
+  sample is treated as confirmed normal shutdown; this pre-existing bounded
+  limitation is documented at `closeNormal` and a race-free re-probe remains
+  follow-up T044.
 - Q: Should the 8 MiB report bound be removed? -> A: No. Reads stay bounded.
   The bound may be raised and/or streamed, but per-report failures must be
-  localized so one bad report cannot globally refuse cleanup inventory.
+  localized so one bad report cannot globally refuse cleanup inventory —
+  except failures that hide the report's evaluation references, which keep
+  the global refusal (see Session 2026-12-15).
+
+### Session 2026-12-15 (PR #1024 review)
+
+- Q: Does a cancelled or deadline-expired `Describe` recover after exit 0?
+  -> A: No. The PR head released the record in that case because the
+  `Describe` uncertainty store had been removed; base retained it. A local
+  `ctx.Err()` or a gRPC `Canceled`/`DeadlineExceeded` status conservatively
+  retains uncertainty even when the server reports a completed error, since
+  cancellation cannot confirm handler completion. This PR-caused regression
+  is distinct from the pre-existing status-0 sample-window limitation, which
+  remains open as follow-up T044.
+- Q: Must every per-report failure be localized (US2)? -> A: No.
+  Localization requires complete, trustworthy membership: the affected
+  report's own evaluation references must be established reliably. A read,
+  size, parse, or evidence-resolution failure that hides any reference must
+  refuse inventory globally rather than treat potentially referenced
+  evaluations as independent orphans. Another report referencing the same
+  evaluation cannot prove the failing report has no other links, so shared
+  references never rescue localization. Current inventory already refuses
+  globally for unreadable/oversized reports; no runtime deletion exists at
+  this PR (review threads 4920286135, 4925841710).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -71,9 +100,10 @@ each proceeds without a retained-activity error.
 
 **Acceptance Scenarios**:
 
-1. **Given** a provider whose `Describe` RPC fails and which then exits with
-   status 0, **When** the scan completes, **Then** no persistent activity record
-   is retained and `get`, `init`, and clean preview all succeed.
+1. **Given** a provider whose `Describe` RPC fails with an error that is not a
+   cancellation/deadline expiry and which then exits with status 0, **When**
+   the scan completes, **Then** no persistent activity record is retained and
+   `get`, `init`, and clean preview all succeed.
 2. **Given** a provider whose `Describe` RPC fails and which is force-killed
    (non-zero exit), **When** the scan completes, **Then** the activity record is
    retained (fail-closed) and manual recovery is still required.
@@ -82,7 +112,17 @@ each proceeds without a retained-activity error.
 4. **Given** a provider whose `Generate` or `Scan` RPC fails with an uncertain
    outcome, or whose operation is force-killed, **Then** the record is retained
    (fail-closed); handled application errors in a successful RPC do not retain,
-   and only discovery-only normal shutdown recovers.
+   and only discovery-only normal shutdown with a non-cancelled `Describe`
+   recovers.
+5. **Given** a provider whose `Describe` handler is still blocked when the
+   host's `Describe` deadline expires and which then exits 0, **When** the
+   scan completes, **Then** the record is retained (fail-closed):
+   cancellation cannot confirm handler completion.
+6. **Given** a provider whose completed `Describe` handler returned a gRPC
+   `Canceled`/`DeadlineExceeded` error while the local context is still
+   live, **When** the provider then exits 0, **Then** the record is
+   retained (fail-closed, conservative per FR-001): a server-reported
+   cancellation is indistinguishable from an incomplete handler.
 
 ---
 
@@ -93,8 +133,10 @@ valid Markdown report whose provider-authored findings text contains the
 embedded-log delimiter. Today publication fails and turns a successful scan into
 an error; once on disk, the report also wedges cleanup inventory for the entire
 workspace. After this story, large reports publish without unbounded reads, and
-a single problematic report is retained with an explicit reason while
-independent groups remain plannable and removable.
+a single problematic report of establishable membership is retained with an
+explicit reason while independent groups remain plannable and removable; a
+failure that hides a report's evaluation references keeps the global inventory
+refusal.
 
 **Why this priority**: This is the only HIGH-severity item. It both breaks the
 scan exit-code contract and can permanently block all evidence cleanup.
@@ -102,26 +144,37 @@ scan exit-code contract and can permanently block all evidence cleanup.
 **Independent Test**: Generate a ~9 MiB report and a report whose findings text
 embeds the full `<details>`/` ```yaml ` log delimiter; confirm both scans exit 0,
 both bind to the publication manifest, and `clean --dry-run` plans independent
-groups while clearly retaining only the affected group when a report exceeds the
-new bound.
+groups while clearly retaining only the affected group when a report of
+establishable membership exceeds the new bound. Also make an unreadable or
+over-bound report an evaluation's only reference and confirm cleanup refuses
+the workspace and deletes nothing.
 
 **Acceptance Scenarios**:
 
 1. **Given** a successful scan producing a report above the current 8 MiB bound,
    **When** publication runs, **Then** the scan exits 0 and the report is bound
    to the manifest without reading it unboundedly into memory.
-2. **Given** a managed report that exceeds the configured bound, **When**
-   `clean --dry-run` or `clean --older-than` runs, **Then** only that report's
-   connected group is retained with an explicit reason and all other groups
-   remain plannable/removable.
-3. **Given** a legacy report larger than the bound written before this feature,
-   **When** cleanup runs, **Then** it must not globally refuse the workspace.
+2. **Given** a managed report above the former 8 MiB limit whose references
+   are established reliably (fully read and parsed under a supported raised
+   bound or streaming), **When** `clean --dry-run` or `clean --older-than`
+   runs, **Then** only that report's connected group is retained with an
+   explicit reason and all other groups remain plannable/removable.
+3. **Given** a legacy report above the former 8 MiB limit, written before
+   this feature, whose references are established reliably under a
+   supported raised bound or streaming, **When** cleanup runs, **Then** it
+   must not globally refuse the workspace.
 4. **Given** a writer-produced Markdown report whose provider findings text
    contains the full embedded-log start literal or a code fence, **When**
    validated and inventoried, **Then** it passes and the embedded log is
    extracted byte-for-byte.
 5. **Given** an aggregate inventory above the aggregate caps, **Then** the
    global refusal is preserved.
+6. **Given** a report whose read, size, parse, or evidence resolution fails so
+   its evaluation references cannot be established — including as an
+   evaluation's only reference — **When** `clean --dry-run` or
+   `clean --older-than` runs, **Then** cleanup refuses inventory globally with
+   a `CodeDiscovery` reason, retains the affected evaluation(s), and deletes no
+   evidence, even when another readable report also references one of them.
 
 ---
 
@@ -190,13 +243,21 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
 
 - Provider crashes or self-exits non-zero during `Describe` (record retained).
 - Provider self-exits 0 during `Describe` within the pre-shutdown sample window
-  (treated as confirmed normal shutdown; bounded limitation).
+  (treated as confirmed normal shutdown; pre-existing bounded limitation,
+  follow-up T044).
 - Provider hangs during `Describe` and is force-killed (record retained).
+- Provider's `Describe` handler is still running when the host context is
+  cancelled or its deadline expires; the process then exits 0 (record
+  retained; cancellation cannot confirm handler completion).
 - Provider fails handshake before `Describe` (`startupUncertain` retained).
 - `get` invalidation races a concurrent scan holding a shared lock.
 - A lingering Describe-only activity record triggers the invalidation-skip path
   even without concurrency (cross-story interaction: Story 1 and Story 3).
 - Legacy pre-#1009 report already exceeds the bound on disk.
+- A report's read, size, parse, or evidence resolution fails so its evaluation
+  references cannot be established — including as an evaluation's only
+  reference, and even when another readable report shares an evaluation
+  (membership untrusted: global inventory refusal; no orphan deletion).
 - Markdown findings text contains the full delimiter literal or fence lines.
 - Report is within the per-report bound but the inventory aggregate exceeds its
   cap (global refusal must remain).
@@ -208,16 +269,22 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
 **Provider recovery (Story 1)**
 
 - **FR-001**: The system MUST NOT mark a provider client permanently uncertain
-  solely because a `Describe` discovery RPC failed.
+  solely because a `Describe` discovery RPC failed, except when the failure is
+  observed as a local context cancellation/deadline (`ctx.Err()`) or a gRPC
+  `Canceled`/`DeadlineExceeded` status: those MUST conservatively retain
+  uncertainty, even when the server reports a completed error, because
+  cancellation does not confirm handler completion.
 - **FR-002**: The system MUST release the workspace activity record after a
-  discovery-only `Describe` failure when the provider shut down normally
-  (exit 0).
+  discovery-only `Describe` failure that was not cancelled or deadline-expired
+  when the provider shut down normally (exit 0).
 - **FR-003**: The system MUST keep fail-closed behavior (retain the activity
   record) for force-killed-hung providers, providers that self-exit/crash with
-  a non-zero status during `Describe`, `startupUncertain` handshake/start
-  failures, and any uncertain `Generate` or `Scan` outcome. A status-0
-  self-exit that races the pre-shutdown sample is treated as normal shutdown
-  (bounded limitation; see Clarifications).
+  a non-zero status during `Describe`, a `Describe` RPC cancelled or
+  deadline-expired (local `ctx.Err()` or gRPC `Canceled`/`DeadlineExceeded`),
+  `startupUncertain` handshake/start failures, and any uncertain `Generate` or
+  `Scan` outcome. A status-0 self-exit that races the pre-shutdown sample is
+  treated as normal shutdown (pre-existing bounded limitation; see
+  Clarifications and follow-up T044).
 - **FR-004**: The system SHOULD track whether a client actually served an
   operation (or an explicit startup-skipped state) so discovery-only noise is
   classified distinctly from operation failures.
@@ -257,11 +324,20 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
 - **FR-015**: Report reads MUST remain bounded (no unbounded in-memory reads),
   while reports larger than the current 8 MiB bound MUST be supported through a
   raised bound and/or streaming/chunked validation.
-- **FR-016**: A per-report read/size failure MUST be localized to the affected
-  report's connected group as an explicit reason; it MUST NOT globally refuse
-  cleanup inventory for unrelated groups.
+- **FR-016**: A per-report read/size failure MUST be localized to the
+  affected report's connected group as an explicit reason, and MUST NOT
+  globally refuse cleanup inventory for unrelated groups, only when the
+  affected report's complete own membership is trustworthy: its evaluation
+  references are established reliably — for example, a report above the
+  former 8 MiB limit that is fully read and parsed under a supported raised
+  bound or streaming. A read, size, parse, or evidence-resolution failure
+  that prevents establishing references MUST instead refuse inventory
+  globally rather than treat potentially referenced evaluations as
+  independent orphans, and another report referencing the same evaluation
+  MUST NOT be treated as proof that the failing report has no other links.
 - **FR-017**: Legacy oversized reports already on disk MUST NOT prevent cleanup
-  of independent groups.
+  of independent groups when their complete group membership is trustworthy;
+  the FR-016 global-refusal boundary applies otherwise.
 - **FR-018**: Markdown report framing MUST be unambiguous: the writer MUST
   choose a fence length absent from the embedded log, and the parser MUST anchor
   on the last log-start delimiter with an exact matching suffix.
@@ -299,16 +375,18 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
 
 ### Measurable Outcomes
 
-- **SC-001**: After a discovery-only `Describe` failure with normal shutdown,
-  `get`, `init`, and `clean` preview complete successfully with zero manual file
-  deletion.
-- **SC-002**: In tests, force-killed, non-zero self-exit, startup-failure, and
-  `Generate`/`Scan` uncertainty cases all still retain the activity record.
+- **SC-001**: After a discovery-only `Describe` failure that was not
+  cancelled, with normal shutdown, `get`, `init`, and `clean` preview complete
+  successfully with zero manual file deletion.
+- **SC-002**: In tests, force-killed, non-zero self-exit, startup-failure,
+  `Describe` cancellation/deadline-expiry, and `Generate`/`Scan` uncertainty
+  cases all still retain the activity record.
 - **SC-003**: A scan producing a report above 8 MiB exits 0 and the report is
   bound to the manifest.
-- **SC-004**: With one over-bound report present, cleanup plans/removes all
-  independent groups and reports an explicit retained reason for only the
-  affected group.
+- **SC-004**: With one report above the former 8 MiB limit whose references
+  are established reliably present, cleanup plans/removes all independent
+  groups and reports an explicit retained reason for only the affected
+  group.
 - **SC-005**: A writer-produced Markdown report whose findings text contains the
   full delimiter literal validates and inventories, with the extracted log
   matching byte-for-byte.
@@ -320,6 +398,9 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
   or `✅ Cleanup preview completed.`.
 - **SC-009**: The `evidence-cleanup` tasks file is reconciled with citations to a
   final-head council verdict and archival status, or explicitly records why not.
+- **SC-010**: A report whose read, size, parse, or evidence resolution fails —
+  including as an evaluation's only reference — refuses inventory globally;
+  the evaluation survives and nothing is deleted.
 
 ## Assumptions
 

@@ -42,6 +42,19 @@ func (lifecycleProvider) Describe(context.Context, *provider.DescribeRequest) (*
 		// normal shutdown is not confirmed, so the activity record must be kept.
 		os.Exit(44)
 	}
+	if os.Getenv(lifecycleHelperEnv) == "describe-hang" {
+		// Marker env is test-only and set by the in-package deadline test.
+		// Keep the name in sync with lifecycleMarkerEnv there.
+		if marker := os.Getenv("COMPLYCTL_PROVIDER_DESCRIBE_HANG_MARKER"); marker != "" {
+			// #nosec G703 -- marker path is a test-only t.TempDir value set by this test process.
+			if err := os.WriteFile(marker, []byte("entered\n"), 0o600); err != nil {
+				os.Exit(29)
+			}
+		}
+		// Ignore context cancellation and remain blocked past the client
+		// deadline; go-plugin's non-graceful Stop abandons this handler.
+		<-make(chan struct{})
+	}
 	return &provider.DescribeResponse{Healthy: true, Version: "lifecycle-test"}, nil
 }
 

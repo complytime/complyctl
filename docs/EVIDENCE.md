@@ -958,8 +958,13 @@ or provider-launched tool still runs. Host interruption, abnormal or
 forced provider termination, operation-bearing RPC failure, or
 cancellation with uncertain completion leaves the record in place. A
 discovery-only `Describe` failure is not itself uncertain
-completion: when the provider then shuts down normally with exit 0,
-the record is released. A status-0 self-exit that races the pre-shutdown
+completion except when the Describe failed due to local context
+cancellation/deadline or gRPC `Canceled`/`DeadlineExceeded` (handler
+blocked past the production 30s deadline — even if the provider later
+exits 0, the record is retained as discovery-only uncertain). When an
+ordinary discovery-only `Describe` failure (e.g., `Unavailable`) is
+followed by a normal provider shutdown with exit 0, the record is
+released. A status-0 self-exit that races the pre-shutdown
 `Exited()` sample is also treated as normal shutdown and the record is released
 (bounded limitation; a race-free re-probe is tracked by T044). Closing
 workspace access alone does not remove a retained record.

@@ -137,8 +137,11 @@ func (m *Manager) Cleanup() {
 // started clients completed RPCs and exited normally. A failed Generate or Scan
 // RPC (including cancellation), failed startup, prior exit, or forced
 // termination returns an error, even if the provider PID has stopped. A
-// discovery-only Describe failure is not uncertain completion: when the provider
-// then shuts down normally with exit 0, no error is reported. Handled errors in
+// discovery-only Describe failure is not uncertain completion when it is a
+// non-cancellation error and the provider then shuts down normally with exit 0.
+// A Describe failure from local cancellation/deadline expiry or gRPC
+// Canceled/DeadlineExceeded remains uncertain even after a graceful exit 0,
+// because it cannot confirm server-side handler completion. Handled errors in
 // successful RPC responses do not imply uncertain completion. Repeated calls
 // retain the result.
 // Call after all RPCs and publication have finished, never concurrently with them.

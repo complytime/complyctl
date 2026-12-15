@@ -21,14 +21,26 @@ Causal chain confirmed:
    retains the activity record instead of `CompleteNormal`.
 6. `internal/workspacecoord/activity*.go` `CheckNoActivity` blocks any entry,
    so `get`, `init`, clean preview, and clean run fail until manual deletion.
+7. `pkg/provider/manager.go:19,76-83` runs `Describe` under a 30-second
+   deadline context and closes the client immediately on error. With the
+   store removed, a handler still blocked past the deadline lets the provider
+   exit 0 under go-plugin's kill, releasing the record (PR #1024 review
+   reproduction: activity record count zero after the deadline); base
+   retained this case via the removed `uncertain.Store(true)`.
 
-**Decision**: remove `uncertain.Store(true)` from `Describe`; keep it for
-`Generate` (`:271`) and `Scan` (`:294`). Keep `startupUncertain`
+**Decision**: remove `uncertain.Store(true)` from `Describe` for
+non-cancellation errors; keep it for `Generate` (`:271`) and `Scan` (`:294`).
+Conservatively retain uncertainty when `Describe` fails by cancellation or
+deadline — local `ctx.Err()` or gRPC `Canceled`/`DeadlineExceeded`, even when
+the server reports a completed error — because cancellation cannot confirm
+handler completion; the check must stay inside `Client.Describe`, since the
+manager cancels its context immediately after the call. Keep `startupUncertain`
 (`manager.go:70,145`) untouched. Recovery applies only when shutdown is
-confirmed by the exit-0 predicate. Force-kill (`!Success`), non-zero prior
-self-exit, and handshake failures remain fail-closed. A status-0 self-exit that
-races the pre-kill `Exited()` sample is treated as normal shutdown; this is a
-documented bounded limitation (a race-free re-probe is a follow-up).
+confirmed by the exit-0 predicate and the `Describe` RPC was not cancelled.
+Force-kill (`!Success`), non-zero prior self-exit, and handshake failures
+remain fail-closed. A status-0 self-exit that races the pre-kill `Exited()`
+sample is treated as normal shutdown; this pre-existing bounded limitation
+keeps follow-up T044 open.
 
 ## R2. Cleanup correctness (FR-006..FR-011)
 
@@ -92,6 +104,14 @@ documented bounded limitation (a race-free re-probe is a follow-up).
 - `git log -S "MaxBytes = 8 << 20"` shows the bound and the package originate in
   #1009's `de96afdd`; pre-#1009 reports were written unbounded, so legacy
   oversized reports are a real global-wedge risk.
+- `internal/evidencecleanup/publications.go:102-108` already refuses inventory
+  globally for a manifest binding a missing report so an evaluation referenced
+  only by that report is never an independent orphan; the same boundary must
+  hold when a report's read, size, parse, or evidence resolution fails (PR
+  #1024 review threads 4920286135, 4925841710). Specification risk only:
+  current inventory already refuses globally — no runtime deletion exists at
+  this PR (`TestInventoryReports_UnsafeAndOversizedReportRefuseWorkspace`
+  passes at HEAD).
 - Markdown: writer embeds raw log bytes between the `markdownLogStart` literal
   (`report_adapters.go:26`, 53 bytes) and `markdownLogEnd`, with no fence
   transform (`internal/output/markdown.go:292-307`). Parser
@@ -105,8 +125,8 @@ documented bounded limitation (a race-free re-probe is a follow-up).
 
 | ID | Decision | Rationale |
 |----|----------|-----------|
-| D1 | Minimal provider fix + optional served-operation flag | Smaller blast radius; preserves fail-closed boundaries. |
-| D2 | Localize per-report read failures to group reasons | Matches `reports.go:60-64` stated intent; one bad report must not block unrelated cleanup. |
+| D1 | Minimal provider fix + optional served-operation flag + conservative cancellation guard | Smaller blast radius; preserves fail-closed boundaries, including for cancelled/deadline-expired `Describe` calls. |
+| D2 | Localize per-report failures to group reasons, only with complete trustworthy membership | Matches `reports.go:60-64` stated intent; one bad report must not block unrelated cleanup; failures hiding references keep the global refusal, and shared references do not prove no other links. |
 | D3 | Raise/stream report reads; keep aggregate caps | Bounded memory preserved; 8 MiB is not a product requirement. |
 | D4 | Collision-free fence + last-start anchor | Preserves YAML bytes and readability; avoids escaping. |
 | D5 | Coordinate before mutation or persist pending invalidation | Removes non-atomic sync/invalidate; retry must re-invalidate. |

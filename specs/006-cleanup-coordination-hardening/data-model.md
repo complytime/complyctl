@@ -23,6 +23,11 @@ behavior.
 
 - **Fields (existing)**: `uncertain` (`Client`) and process state (`Client`);
   `startupUncertain` is a `Manager` field, enforced in `Manager.CleanupNormal`.
+  `uncertain` is set by a served `Generate`/`Scan` RPC failure and,
+  conservatively, by a `Describe` failure observed as a local context
+  cancellation/deadline (`ctx.Err()`) or gRPC `Canceled`/`DeadlineExceeded` —
+  even when the server reports a completed error; a non-cancellation
+  `Describe` error does not set it.
 - **New/clarified field**: `servedOperation` (or discovery-only classification)
   — true once `Generate`/`Scan` is invoked; distinguishes operation failures
   from discovery-only noise.
@@ -30,10 +35,11 @@ behavior.
 
 | Event | uncertain | startupUncertain | Record outcome |
 |-------|-----------|------------------|----------------|
-| `Describe` fails, provider exits 0 after host-confirmed shutdown, no op served | not set | not set | removed |
+| `Describe` fails with a non-cancellation error, provider exits 0 after host-confirmed shutdown, no op served | not set | not set | removed |
+| `Describe` cancelled/deadline-expired (local `ctx.Err()` or gRPC `Canceled`/`DeadlineExceeded`), provider exits 0 | set | not set | retained (cancellation cannot confirm handler completion) |
 | `Describe` fails, provider force-killed | (not set) | not set | retained (`!Success`) |
 | `Describe` fails, provider self-exits/crashes non-zero | (not set) | not set | retained (`exited` or `!Success`) |
-| `Describe` fails, provider self-exits 0 in the pre-shutdown sample window | (not set) | not set | removed (bounded limitation) |
+| `Describe` fails, provider self-exits 0 in the pre-shutdown sample window | (not set) | not set | removed (pre-existing bounded limitation; T044) |
 | Handshake/start fails before `Describe` | not set | set | retained |
 | `Generate`/`Scan` RPC fails | set | — | retained |
 | `Generate`/`Scan` force-killed with no RPC error | (not set) | — | retained (`!Success`) |
@@ -57,15 +63,24 @@ behavior.
 - **Bounds**: per-report `MaxBytes` (currently 8 MiB), aggregate
   `MaxInventoryBytes` (256 MiB), `MaxEntries` (10,000).
 - **Change**: Per-report size failure must not become a global inventory
-  refusal; aggregate caps remain global.
+  refusal when the report's complete own membership is trustworthy;
+  membership-breaking failures keep the global refusal. Aggregate caps
+  remain global.
 
 ## Managed Report and Evaluation Group
 
 - **Managed report**: file under `{workspace}/.complytime/scan/`.
 - **Evaluation group**: the connected report + evaluation log + metadata unit
   removed or retained together.
-- **Change**: A single oversized, legacy, or delimiter-affected report yields a
-  localized group reason while independent groups remain plannable/removable.
+- **Change**: A single oversized, legacy, or delimiter-affected report whose
+  complete own membership is trustworthy (references established reliably,
+  e.g. fully read and parsed above the former 8 MiB limit under a supported
+  raised bound or streaming) yields a localized group reason while
+  independent groups remain plannable/removable; a read, size, parse, or
+  evidence-resolution failure that prevents establishing references keeps
+  the global refusal so a hidden link — even a sole reference — can never
+  orphan an evaluation, and a shared reference from another report does not
+  prove the failing report has no other links.
 
 ## Markdown Report Framing
 

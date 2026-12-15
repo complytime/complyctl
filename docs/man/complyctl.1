@@ -350,8 +350,13 @@ Host interruption, forced or abnormal termination, operation-bearing RPC
 failure, or uncertain cancellation leaves unresolved activity that blocks
 cleanup even after lock release.
 A discovery-only Describe failure is not itself uncertain
-completion: when the provider then shuts down normally with exit 0, the record
-is released.
+completion except when the Describe failed due to local context
+cancellation/deadline or gRPC Canceled/DeadlineExceeded (handler
+blocked past the production 30s deadline) even if the provider later
+exits 0, the record is retained as discovery-only uncertain.
+When an ordinary discovery-only Describe failure (e.g., Unavailable) is
+followed by a normal provider shutdown with exit 0, the record is
+released.
 A status-0 self-exit that races the pre-shutdown Exited() sample is also
 treated as normal shutdown and the record is released (bounded limitation;
 tracked by T044).

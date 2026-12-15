@@ -14,13 +14,18 @@ make build-test-provider
 
 ```bash
 # Focused unit tests for the recovery / fail-closed matrix
-go test ./pkg/provider/... -run 'TestManager_CleanupNormal' -race -v
+go test ./pkg/provider/... -run 'TestManager_CleanupNormal|TestClient_Describe' -race -v
 go test ./cmd/complyctl/cli/... -run 'TestProviderCommands_|TestWorkspaceMutation_' -race -v
 ```
 
 Expected: `describe-error` with graceful exit produces no retained record and a
 subsequent no-op `withWorkspaceMutation` succeeds; force-killed, non-zero
-self-exit, and startup-failure fixtures still retain.
+self-exit, and startup-failure fixtures still retain. The package-level
+`TestClient_Describe*` tests drive the blocked-handler boundary with a 500ms
+deadline; the CLI `describe-hang` fixture waits out the real 30s
+`describeTimeout` end to end, retaining the record so a later
+`withWorkspaceMutation` is refused — cancellation cannot confirm handler
+completion.
 
 ## Story 2 — Publication and inventory robustness
 
@@ -30,9 +35,11 @@ go test ./internal/evidencecleanup/... -run 'Reports|Inventory|Markdown' -race -
 go test ./internal/output/... -run 'Markdown' -race -v
 ```
 
-Expected: a >8 MiB report binds and scans exit 0; one over-bound report
-localizes to its group; a Markdown report whose findings embed the full
-delimiter literal validates and round-trips the log bytes.
+Expected: a >8 MiB report binds and scans exit 0; one report above the former
+8 MiB limit whose references are established reliably localizes to its group;
+an unreadable or over-bound report that is an evaluation's only reference
+refuses the workspace and retains it; a Markdown report whose findings embed
+the full delimiter literal validates and round-trips the log bytes.
 
 ## Story 3 — Complypack invalidation
 

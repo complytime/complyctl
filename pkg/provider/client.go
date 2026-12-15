@@ -11,6 +11,8 @@ import (
 
 	pluginv2 "github.com/complytime/complyctl/api/plugin"
 	goplugin "github.com/hashicorp/go-plugin"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 var (
@@ -199,10 +201,13 @@ type Client struct {
 	gopluginClient *goplugin.Client
 	grpcClient     pluginv2.PluginClient
 	cmd            *exec.Cmd
-	// uncertain is set when a served Generate or Scan RPC fails. It does not
-	// cover Describe: a discovery failure is not evidence that a later
-	// operation's outcome is unknown. closeNormal still rejects abnormal
-	// process exits independently of this flag.
+	// uncertain is set when a served Generate or Scan RPC fails, and when a
+	// Describe RPC fails from cancellation or deadline expiry. A cancelled or
+	// expired Describe cannot confirm server-side handler completion, even if
+	// the provider later exits 0. Other Describe failures stay recoverable: a
+	// discovery error alone is not evidence that a later operation's outcome
+	// is unknown. closeNormal still rejects abnormal process exits
+	// independently of this flag.
 	uncertain atomic.Bool
 	// servedOperation records that Generate or Scan was invoked on this
 	// client. It distinguishes an operation-bearing provider from a
@@ -260,6 +265,14 @@ func (c *Client) Describe(ctx context.Context, req *DescribeRequest) (*DescribeR
 
 	protoResp, err := c.grpcClient.Describe(ctx, &pluginv2.DescribeRequest{})
 	if err != nil {
+		// A cancelled or deadline-expired call does not confirm that the
+		// server-side handler stopped: go-plugin stops the gRPC server
+		// without waiting for handlers, so the provider can exit 0 while the
+		// handler is still running. Retain uncertainty for that boundary only.
+		code := status.Code(err)
+		if ctx.Err() != nil || code == codes.Canceled || code == codes.DeadlineExceeded {
+			c.uncertain.Store(true)
+		}
 		return nil, fmt.Errorf("Describe RPC failed: %w", err)
 	}
 

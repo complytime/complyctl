@@ -138,12 +138,18 @@ See [research.md](./research.md). Confirmed against `origin/main` `404f1057`:
 
 See [data-model.md](./data-model.md). Key design decisions:
 
-1. **Provider recovery**: stop marking `Describe` uncertain; classify
-   discovery-only failures; keep `startupUncertain`, `Generate`, `Scan`, forced
-   kill, and prior self-exit fail-closed. Minimal state addition
+1. **Provider recovery**: stop marking `Describe` uncertain for
+   non-cancellation errors; classify discovery-only failures; conservatively
+   retain uncertainty for a `Describe` cancellation/deadline (local
+   `ctx.Err()` or gRPC `Canceled`/`DeadlineExceeded`, even when the server
+   reports a completed error); keep `startupUncertain`, `Generate`, `Scan`,
+   forced kill, and prior self-exit fail-closed. Minimal state addition
    (`servedOperation`/discovery-only) beside existing flags.
 2. **Publication**: bounded-but-larger or streamed hashing; localize per-report
-   read failures into group reasons rather than global `CodeDiscovery`.
+   failures into group reasons rather than global `CodeDiscovery`, but only
+   when the report's complete membership is trustworthy — read, size, parse,
+   or evidence-resolution failures that hide references keep the global
+   refusal (missing-bound-report precedent).
 3. **Framing**: writer picks a collision-free fence length; parser anchors last
    start delimiter + exact suffix; YAML bytes untouched.
 4. **Invalidation**: acquire coordination before mutation, or persist a pending
@@ -176,6 +182,8 @@ matrix, the busy-then-retry path, and the publication/inventory behavior.
 ## Post-Design Constitution Re-check
 
 All seven principles still PASS. The localized-failure work in Story 2
-strengthens Simplicity & Isolation and Composability (one bad report no longer
-blocks unrelated groups); the shared-constant work strengthens Single Source of
-Truth.
+strengthens Simplicity & Isolation and Composability (one bad report of
+trustworthy membership no longer blocks unrelated groups, while
+membership-breaking failures keep the global refusal); the Story 1
+cancellation guard strengthens fail-closed safety; the shared-constant work
+strengthens Single Source of Truth.

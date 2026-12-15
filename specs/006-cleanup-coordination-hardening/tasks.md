@@ -92,8 +92,38 @@ fail-closed.
   `TestWorkspaceMutation_UnresolvedActivityPreventsRemoval` as the fail-closed
   counterpart.
 
-**Checkpoint**: Recovery and documented fail-closed boundaries covered
-(hung-Describe force-kill deferred); PR-1 ready.
+### PR-1 review follow-up: Describe cancellation boundary (HIGH on client.go:263)
+
+- [x] T045 [US1] Retain uncertainty when `Describe` fails by cancellation or
+  deadline: in `pkg/provider/client.go` (`:262-263`), store `uncertain` when
+  `ctx.Err() != nil` or `status.Code(err)` is `Canceled`/`DeadlineExceeded`
+  (conservative even for server-reported completed errors);
+  non-cancellation errors (e.g. `codes.Unavailable`) stay non-uncertain.
+  Update the `uncertain` field comment (`:202-206`) and the
+  `Manager.CleanupNormal` GoDoc (`manager.go:136-145`). Keep the check inside
+  `Client.Describe`: the manager cancels its 30s context immediately after
+  the call (`manager.go:76-78`), so a manager-side check would retain every
+  provider.
+- [x] T046 [P] [US1] Regression: add a literal blocked-handler `describe-hang`
+  mode to both harnesses (`lifecycleProvider.Describe`,
+  `pkg/provider/lifecycle_test.go:36-46`; `coordTestProvider.Describe`,
+  `cmd/complyctl/cli/workspace_access_test.go:140-148` — block, never
+  sleep-and-return). Add a fast same-package test (`package provider`, e.g.
+  `client_internal_test.go`): `NewClient` + short-context `Describe` +
+  `closeNormal` asserts the retain. Add the CLI end-to-end row asserting the
+  record is retained and a subsequent `withWorkspaceMutation` is refused
+  (patterns at `workspace_access_test.go:589,642`); the CLI leg waits the
+  real 30s `describeTimeout` — do not gate it behind a build tag.
+- [ ] T047 [P] [US1] Docs: qualify discovery-only recovery in
+  `docs/EVIDENCE.md` (~:960), both man pages, and `CHANGELOG.md`, and add the
+  cancellation carve-out to the PR fail-closed matrix row ("discovery-only
+  `Describe` failure + host-confirmed exit 0 | released"). Keep this PR-caused
+  regression distinct from the pre-existing status-0 sample-window
+  limitation; T044 remains open.
+
+**Checkpoint**: Recovery and documented fail-closed boundaries covered except
+the Describe cancellation boundary (T045–T047 above, from the PR review);
+PR-1 ready only after those tasks are implemented and verified.
 
 ---
 
@@ -113,11 +143,15 @@ workspace; Markdown framing is unambiguous.
 - [ ] T013 [P] [US2] Apply the same bounded/streaming read in
   `internal/evidencecleanup/reports.go` (`readManagedReport:226-244`,
   `maxReportBytes`).
-- [ ] T014 [US2] Demote per-report read/size failure from global
-  `CodeDiscovery` refusal to a localized report/group `Reason` in
+- [ ] T014 [US2] Demote per-report failures from global `CodeDiscovery`
+  refusal to a localized report/group `Reason` in
   `internal/evidencecleanup/reports.go` (`:149-154`) and group assembly, so
-  `InventoryReports` no longer returns nil for a single bad report; preserve the
-  `:60-64` intent.
+  `InventoryReports` no longer returns nil for a single bad report; preserve
+  the `:60-64` intent. Demote only when the report's complete membership is
+  trustworthy (read, parsed, references resolved); a read, size, parse, or
+  evidence-resolution failure that hides references keeps the global refusal
+  per FR-016/FR-017, and shared references from another report do not prove
+  the failing report has no other links.
 - [ ] T015 [P] [US2] Writer: select the smallest backtick fence length (>=3) not
   present in the embedded log in `internal/output/markdown.go:292-307`.
 - [ ] T016 [P] [US2] Parser: anchor on the last `markdownLogStart` and require the
@@ -131,7 +165,8 @@ workspace; Markdown framing is unambiguous.
 
 - [ ] T018 [P] [US2] Test a > bound report binds and the scan exits 0
   (`internal/workspacecoord`, `cmd/complyctl/cli/scan_publication`).
-- [ ] T019 [P] [US2] Test a legacy oversized report localizes to its group while
+- [ ] T019 [P] [US2] Test a legacy report above the former 8 MiB limit whose
+  references are established reliably localizes to its group while
   independent groups remain plannable/removable
   (`internal/evidencecleanup`).
 - [ ] T020 [P] [US2] Test a writer-shaped Markdown report whose findings contain
@@ -142,6 +177,12 @@ workspace; Markdown framing is unambiguous.
   (`internal/output`, `internal/evidencecleanup`).
 - [ ] T022 [P] [US2] Test aggregate-cap global refusal is unchanged
   (`internal/reportpublication`).
+- [ ] T048 [P] [US2] Test an unreadable or over-bound report that is an
+  evaluation's only reference refuses inventory globally (`CodeDiscovery`)
+  for both preview and run, retains the evaluation, and deletes nothing
+  (`internal/evidencecleanup`; spec US2 scenario 6). Include a variant where
+  another readable report shares the evaluation, proving shared references
+  do not enable localization.
 
 **Checkpoint**: HIGH-severity wedge closed; PR-2 ready.
 
@@ -246,6 +287,9 @@ bookkeeping.
   semantics for the cross-story case.
 - PR-1 must merge (or be reviewed) before PR-2/PR-4 to keep spec-before-code and
   avoid overlapping `cmd/complyctl/cli` edits.
+- T045–T047 (Describe cancellation boundary, PR-1 review follow-up) belong to
+  PR-1 and precede its readiness; T048 (sole-reference regression) rides with
+  PR-2.
 - PR-3 after US1 to exercise the lingering-record interaction.
 
 ## Parallel Execution Examples
