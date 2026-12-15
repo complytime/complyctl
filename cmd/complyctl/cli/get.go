@@ -21,6 +21,7 @@ import (
 	"github.com/complytime/complyctl/internal/complytime"
 	"github.com/complytime/complyctl/internal/policy"
 	"github.com/complytime/complyctl/internal/registry"
+	"github.com/complytime/complyctl/internal/workspacecoord"
 )
 
 var localLayoutMetadataReader = cache.ReadOCILayoutMetadata
@@ -762,11 +763,15 @@ func syncSingleComplypack(
 				"Complypack not cryptographically verified",
 				"complypack", entry.EffectiveID())
 		}
-		if err := invalidateGenerationForComplypack(
-			state, ref.Repository, baseDir,
-		); err != nil {
-			return err
-		}
+	}
+
+	// Invalidation must also run on retry: a previous coordination (busy)
+	// failure left the cache mutated with a persisted pending marker even
+	// though the cached digest already matches (FR-012/FR-013).
+	if err := completeComplypackInvalidation(
+		state, ref.Repository, baseDir, dataDir, fetched,
+	); err != nil {
+		return err
 	}
 
 	return nil
@@ -784,6 +789,74 @@ func invalidateGenerationForComplypack(state *cache.State, repository, baseDir s
 		invalidateEvaluatorArtifacts(ps.EvaluatorID, repository, baseDir)
 		return nil
 	})
+}
+
+// completeComplypackInvalidation decides whether a complypack sync needs
+// generation invalidation and finishes it. fetched reports a fresh mutation in
+// this invocation; a persisted pending marker covers the retry after a
+// coordination (busy) failure left the cache updated but generated artifacts
+// stale (FR-012, FR-013). On such a failure the marker stays set so the next
+// get retries, and the error explains that. Filesystem-level invalidation
+// failures are not kept pending: they remain warnings backstopped by the
+// scan-time digest self-heal.
+func completeComplypackInvalidation(
+	state *cache.State, repository, baseDir, dataDir string, fetched bool,
+) error {
+	pending := state.HasPendingComplypackInvalidation(repository)
+	if !fetched && !pending {
+		return nil
+	}
+	ps, exists := state.GetComplypackState(repository)
+	if exists && ps.EvaluatorID == "" {
+		// Without an evaluator-id there is nothing to invalidate; clearing
+		// the marker avoids retrying forever.
+		return clearPendingComplypackInvalidation(state, repository, dataDir)
+	}
+	if err := invalidateGenerationForComplypack(state, repository, baseDir); err != nil {
+		// Coordination failure: keep the marker so the next get retries
+		// (FR-012/FR-013).
+		if errors.Is(err, workspacecoord.ErrBusy) {
+			return fmt.Errorf(
+				"%s, but the workspace is busy, so its generated artifacts were "+
+					"not invalidated; the invalidation is pending and a later "+
+					"`complyctl get` will complete it: %w",
+				invalidationOrigin(repository, fetched), err)
+		}
+		return fmt.Errorf(
+			"%s, but its generated artifacts could not be invalidated; the "+
+				"invalidation is pending; resolve the reported workspace "+
+				"coordination problem, then rerun `complyctl get`: %w",
+			invalidationOrigin(repository, fetched), err)
+	}
+	return clearPendingComplypackInvalidation(state, repository, dataDir)
+}
+
+// invalidationOrigin describes what left the generated artifacts stale: a
+// fresh cache/state mutation in this invocation (fetched), or an invalidation
+// already persisted as pending by an earlier get. The distinction keeps busy
+// errors honest about what the current invocation did (FR-012/FR-013).
+func invalidationOrigin(repository string, fetched bool) string {
+	if fetched {
+		return fmt.Sprintf("complypack %s updated", repository)
+	}
+	return fmt.Sprintf(
+		"complypack %s has a pending invalidation from an earlier update", repository)
+}
+
+// clearPendingComplypackInvalidation persists the cleared pending marker so a
+// later get does not repeat a completed invalidation. Saving is skipped when
+// no marker is set.
+func clearPendingComplypackInvalidation(state *cache.State, repository, dataDir string) error {
+	if !state.HasPendingComplypackInvalidation(repository) {
+		return nil
+	}
+	state.ClearComplypackInvalidationPending(repository)
+	if err := cache.SaveState(state, dataDir); err != nil {
+		return fmt.Errorf(
+			"failed to persist cleared complypack invalidation for %s: %w",
+			repository, err)
+	}
+	return nil
 }
 
 func invalidateEvaluatorArtifacts(evalID, repository, baseDir string) {

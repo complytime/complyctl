@@ -53,6 +53,17 @@ type PolicyState struct {
 	Issuer         string    `json:"issuer,omitempty"`
 	VerifiedAt     time.Time `json:"verified_at,omitempty"`
 
+	// InvalidationPending marks a complypack entry whose cache/state mutation
+	// was persisted without a confirmed generated-artifacts invalidation. A
+	// marker still pending when a get starts means the previous invalidation
+	// may not have completed after a coordination failure or host interruption.
+	// The retry must finish it even when the cached digest already matches
+	// (006 US3, FR-012/FR-013).
+	// It is not a filesystem-failure tracker: filesystem-level invalidation
+	// failures stay warnings backstopped by the scan-time digest self-heal.
+	// Absent means false, so pre-marker state files stay valid.
+	InvalidationPending bool `json:"invalidation_pending,omitempty"`
+
 	// Display-oriented metadata extracted from Gemara policy YAML.
 	PolicyTitle     string `json:"policy_title,omitempty"`
 	PolicyEvaluator string `json:"policy_evaluator,omitempty"`
@@ -199,7 +210,12 @@ func (s *State) UpdatePolicyStateWithVerification(policyID, version, dgst string
 }
 
 // UpdateComplypackStateWithVerification records version, digest, evaluator-id,
-// verification metadata, and current timestamp for a cached complypack.
+// verification metadata, and current timestamp for a cached complypack, and
+// marks generation invalidation pending (006 US3): the cache mutation is
+// persisted before get can invalidate generated artifacts, so a busy-blocked
+// invalidation stays discoverable and the next `complyctl get` completes it.
+// Callers clear the marker once invalidation is confirmed; filesystem-level
+// removal failures stay warnings backstopped by the scan digest self-heal.
 // Returns an error if the digest is non-empty and not a valid OCI content
 // digest.
 func (s *State) UpdateComplypackStateWithVerification(repository, version, dgst, evaluatorID string, vr *VerificationResult) error {
@@ -210,10 +226,11 @@ func (s *State) UpdateComplypackStateWithVerification(repository, version, dgst,
 		s.Complypacks = make(map[string]PolicyState)
 	}
 	ps := PolicyState{
-		Version:     version,
-		Digest:      dgst,
-		EvaluatorID: evaluatorID,
-		LastUpdated: time.Now(),
+		Version:             version,
+		Digest:              dgst,
+		EvaluatorID:         evaluatorID,
+		LastUpdated:         time.Now(),
+		InvalidationPending: true,
 	}
 	if vr != nil {
 		ps.Verified = vr.Verified
@@ -243,6 +260,25 @@ func (s *State) GetComplypackState(repository string) (PolicyState, bool) {
 	}
 	state, exists := s.Complypacks[repository]
 	return state, exists
+}
+
+// HasPendingComplypackInvalidation reports whether the cached complypack for
+// repository was mutated without a confirmed generation invalidation.
+func (s *State) HasPendingComplypackInvalidation(repository string) bool {
+	ps, exists := s.GetComplypackState(repository)
+	return exists && ps.InvalidationPending
+}
+
+// ClearComplypackInvalidationPending drops the pending-invalidation marker
+// after generation invalidation was confirmed. No-op when the repository has
+// no entry or carries no marker.
+func (s *State) ClearComplypackInvalidationPending(repository string) {
+	if !s.HasPendingComplypackInvalidation(repository) {
+		return
+	}
+	ps, _ := s.GetComplypackState(repository)
+	ps.InvalidationPending = false
+	s.Complypacks[repository] = ps
 }
 
 // EvaluatorIDToVersion performs a reverse lookup on the Complypacks map,

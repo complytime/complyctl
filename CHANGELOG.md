@@ -161,6 +161,15 @@
   The fixture correction addresses the unit-test and RPM-check failures
   observed in PR #1019 without weakening digest validation.
   Spec: _(none — test-only fixture correction, `skip_specs: true`)_.
+- Busy-workspace failures no longer silently strand a complypack refresh:
+  `complyctl get` records a pending-invalidation marker in `state.json` when a
+  complypack cache/state mutation is persisted, retries the generated-artifacts
+  invalidation on a later `get` even when the cached digest already matches,
+  and fails closed with an actionable busy error stating the invalidation is
+  pending. The retry removes stale `.complytime/<evaluator>/` artifacts and
+  generation state, and the scan-time digest comparison remains the
+  defense-in-depth backstop. Spec:
+  `specs/006-cleanup-coordination-hardening/`.
 - Devcontainer bundle registration now inserts mounted bundles inside the
   `policies:` list via `.devcontainer/scripts/register-bundle-policy.sh`
   instead of before `^targets:`, fixing silent misplacement under

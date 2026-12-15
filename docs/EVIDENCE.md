@@ -935,6 +935,21 @@ waiting or starting conflicting work. Workspace aliases contend on
 the same directory, while separate workspaces remain independent.
 Acquiring access does not create a lock file.
 
+If `complyctl get` updates a complypack but workspace coordination
+blocks generation invalidation, it fails with a pending-invalidation
+message. For a busy workspace, let the active operation finish, then
+rerun `complyctl get` for the same workspace. While the complypack remains
+configured, its persisted marker in `state.json` requests invalidation even
+when the cached digest already matches; do not delete the marker to
+silence the error. Unresolved
+activity still requires the recovery checks below before retrying.
+
+This retry covers coordination failures. Filesystem removal failures
+remain warnings, and scan-time digest checks remain the regeneration
+backstop. Filesystem-failure retry policy and crash consistency between
+cache writes and state persistence are tracked separately in
+https://github.com/complytime/complyctl/issues/1030.
+
 Before starting providers, the host persists a uniquely owned activity
 record under `.complytime/coordination/operations/`. If locking or
 record persistence fails, provider startup stops. Generation nested

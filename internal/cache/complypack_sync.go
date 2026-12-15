@@ -74,6 +74,14 @@ func (s *ComplypackSync) cacheExistsForState(ps PolicyState) bool {
 // OCI Layout store, unpacked via complypack.Unpack(), and stored via
 // ComplypackCache.Store(). State is updated and persisted on success.
 //
+// Caller obligation (006 US3, FR-012/FR-013): every successful state mutation
+// here — a fresh fetch or a local-cache-hit version switch — marks
+// PolicyState.InvalidationPending and persists it via SaveState. Callers that
+// mutate must then finish the generated-artifacts invalidation and clear the
+// marker (cmd/complyctl/cli's completeComplypackInvalidation); until they do,
+// the next `complyctl get` will retry it even across the incremental skip
+// below, which leaves the marker untouched.
+//
 // Returns (true, nil) when a fetch occurred, (false, nil) when the local cache
 // was already up-to-date (incremental skip), or (false, err) on failure.
 func (s *ComplypackSync) SyncComplypack(ctx context.Context, repository, version string) (bool, error) {

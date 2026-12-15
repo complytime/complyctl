@@ -381,6 +381,14 @@ packages organized by domain responsibility.
 <!-- MANUAL ADDITIONS END -->
 
 ## Recent Changes
+- retry-safe-complypack-invalidation (006 US3): complypack state updates
+  persist `PolicyState.InvalidationPending` (`invalidation_pending`) via
+  `SaveState`. `complyctl get` retries generation invalidation for the same
+  workspace even when the cached digest matches. Coordination failures retain
+  the marker and fail closed with retry guidance; completed invalidation clears
+  it. Filesystem-removal failures remain warnings backed by scan-time digest
+  checks. Durability follow-up: #1030. See
+  `specs/006-cleanup-coordination-hardening/`.
 - provider-discovery-recovery (006 US1): a completed discovery-only
   `Describe` RPC error may recover only with the exact single versioned
   SDK completion trailer and normal shutdown with exit 0. Interrupted or
