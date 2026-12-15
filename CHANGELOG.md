@@ -105,7 +105,7 @@
   explicit `API_COMPATIBILITY_REMOTE` selection. `apidiff` detects
   exported API comparability changes; downstream validation remains required
   for unkeyed composite literals and provider interoperability. Spec:
-  `openspec/changes/public-api-compatibility-guardrails/`.
+  `openspec/specs/public-api-compatibility/spec.md`.
 - `complyctl get --from-oci-layout <path>` imports digest-pinned configured
   policies and complypacks from a local OCI image layout for air-gapped
   provisioning. (#892)

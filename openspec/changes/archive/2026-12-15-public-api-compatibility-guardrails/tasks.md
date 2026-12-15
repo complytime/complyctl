@@ -128,3 +128,22 @@ Unleash execution checklist
   their evidence or complete the corresponding workflow steps.
 - Current strict OpenSpec validation passes. Keep this change active
   until task 4.3 and the remaining workflow evidence are resolved.
+
+## Archival disposition (2026-12-15)
+
+The user explicitly authorized archival of the delivered implementation
+with the enforcement gap documented. Task 4.3 and the retrospective/demo
+markers remain unchecked historical items; archival does not claim that
+required-check enforcement or those workflow steps were completed.
+
+Repository enforcement belongs to the separately reviewed organization
+configuration in `complytime/.github`. Its safe-settings repository
+override, `safe-settings/repos/complyctl.yml`, already owns the stricter
+complyctl ruleset. The shared baseline's `{{EXTERNALLY_DEFINED}}` status
+checks preserve existing configuration but do not create the missing
+`api-compatibility` requirement. A repo-specific configuration follow-up
+must not impose this check on every repository in the shared baseline.
+
+No repository settings, quality gates, or sibling-repository files were
+changed during archival. The archived-task audit retains these incomplete
+historical items rather than reporting them as verified completion.
