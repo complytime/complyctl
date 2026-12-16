@@ -4,8 +4,8 @@
 
 **Created**: 2026-12-11
 
-**Status**: In Progress (US1 recovery implemented; US1
-cancellation-boundary follow-up and US2–US4 pending)
+**Status**: In Progress (US1 completion guard implemented and
+regression-tested; final review/gate reconciliation and US2–US4 pending)
 
 **Input**: User description: "Triage of complytime/complyctl#1008: address the #991 review (6248521345) and #1009 review (6265362155) follow-ups — provider recovery from Describe-only failures, cleanup correctness, complypack invalidation atomicity, and report publication robustness."
 
@@ -41,8 +41,9 @@ implementation begins.
   consumption of stale results. The report-size finding remains **HIGH**; the
   Markdown-delimiter finding remains **MEDIUM**.
 - Q: Should `Describe` failures recover unconditionally? -> A: No. Recovery is
-  limited to a discovery-only failure whose provider shut down normally (exit
-  0) and whose `Describe` RPC was not cancelled: a local context
+   limited to a discovery-only failure with positive handler-completion
+   evidence whose provider shut down normally (exit 0) and whose
+   `Describe` RPC was not cancelled: a local context
   cancellation/deadline (`ctx.Err()`) or a gRPC `Canceled`/`DeadlineExceeded`
   status conservatively retains uncertainty even when the server reports a
   completed error, because cancellation does not confirm handler completion.
@@ -77,7 +78,24 @@ implementation begins.
   evaluation cannot prove the failing report has no other links, so shared
   references never rescue localization. Current inventory already refuses
   globally for unreadable/oversized reports; no runtime deletion exists at
-  this PR (review threads 4920286135, 4925841710).
+   this PR (review threads 4920286135, 4925841710).
+
+### Session 2026-12-16 (transport-completion follow-up)
+
+- A non-cancellation status does not prove that the provider's
+  `Describe` implementation returned. Transport interruption, or an
+  early error response while that implementation is blocked, MUST
+  retain uncertainty even after normal process exit 0.
+- Recovery MUST require the exact versioned completion trailer emitted
+  by the SDK adapter only after the implementation returns. Missing,
+  malformed, or duplicate completion values MUST fail closed.
+  Cancellation/deadline uncertainty overrides completion evidence.
+- Existing providers without this trailer remain compatible, but RPC
+  errors from those binaries retain activity until they are rebuilt.
+  Successful responses, including `Healthy: false`, retain their
+  existing behavior. No protobuf or public Go signature changes.
+- Client-side transport events or status-message matching MUST NOT
+  substitute for the handler-completion trailer. T044 remains separate.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -87,21 +105,24 @@ A user upgrades or installs a provider binary that fails only during the
 `Describe` discovery RPC but never serves `Generate` or `Scan`. Today the scan
 returns non-zero and a persistent workspace activity record blocks every later
 `clean`, `get`, and `init` until the user manually deletes the record. After a
-confirmed normal provider shutdown, the record must not persist, and the
-workspace must remain usable.
+completion-attested, non-cancelled error and confirmed normal provider
+shutdown, the record must not persist, and the workspace remains usable.
 
 **Why this priority**: A single stale provider binary currently strands the
 whole workspace behind manual file deletion. It is the most user-visible and
 longest-lived failure.
 
-**Independent Test**: Run a scan against a provider whose `Describe` fails but
-which exits cleanly; then run `get`, `init`, and `clean --dry-run` and confirm
-each proceeds without a retained-activity error.
+**Independent Test**: Run a scan against a provider whose completed
+`Describe` error carries the SDK completion trailer, is not cancelled
+or deadline-expired, and is followed by normal shutdown. Then run
+`get`, `init`, and `clean --dry-run` and confirm each proceeds without
+a retained-activity error.
 
 **Acceptance Scenarios**:
 
-1. **Given** a provider whose `Describe` RPC fails with an error that is not a
-   cancellation/deadline expiry and which then exits with status 0, **When**
+1. **Given** a provider whose completed `Describe` RPC carries the SDK
+   completion trailer, fails without cancellation/deadline expiry,
+   and then exits with status 0, **When**
    the scan completes, **Then** no persistent activity record is retained and
    `get`, `init`, and clean preview all succeed.
 2. **Given** a provider whose `Describe` RPC fails and which is force-killed
@@ -112,8 +133,8 @@ each proceeds without a retained-activity error.
 4. **Given** a provider whose `Generate` or `Scan` RPC fails with an uncertain
    outcome, or whose operation is force-killed, **Then** the record is retained
    (fail-closed); handled application errors in a successful RPC do not retain,
-   and only discovery-only normal shutdown with a non-cancelled `Describe`
-   recovers.
+    and only discovery-only normal shutdown with a non-cancelled,
+    completion-attested `Describe` error recovers.
 5. **Given** a provider whose `Describe` handler is still blocked when the
    host's `Describe` deadline expires and which then exits 0, **When** the
    scan completes, **Then** the record is retained (fail-closed):
@@ -123,6 +144,14 @@ each proceeds without a retained-activity error.
    live, **When** the provider then exits 0, **Then** the record is
    retained (fail-closed, conservative per FR-001): a server-reported
    cancellation is indistinguishable from an incomplete handler.
+7. **Given** an interrupted `Describe` or an early error response
+   while its implementation remains blocked, **When** the provider
+   subsequently exits 0, **Then** the activity record remains and a
+   later workspace mutation is refused.
+8. **Given** a provider returning an ordinary discovery RPC error
+   without a valid SDK completion trailer, **When** it exits 0,
+   **Then** the activity record remains. Rebuilding the provider
+   with the updated SDK enables completed-error recovery.
 
 ---
 
@@ -268,20 +297,22 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
 
 **Provider recovery (Story 1)**
 
-- **FR-001**: The system MUST NOT mark a provider client permanently uncertain
-  solely because a `Describe` discovery RPC failed, except when the failure is
-  observed as a local context cancellation/deadline (`ctx.Err()`) or a gRPC
-  `Canceled`/`DeadlineExceeded` status: those MUST conservatively retain
-  uncertainty, even when the server reports a completed error, because
-  cancellation does not confirm handler completion.
-- **FR-002**: The system MUST release the workspace activity record after a
-  discovery-only `Describe` failure that was not cancelled or deadline-expired
-  when the provider shut down normally (exit 0).
+- **FR-001**: The system MUST permit recovery from a completed
+  `Describe` discovery RPC error only with the exact single SDK
+  completion trailer. Missing or invalid completion evidence MUST
+  retain uncertainty. A local context error (`ctx.Err() != nil`) or
+  gRPC `Canceled`/`DeadlineExceeded` status MUST conservatively retain
+  uncertainty even when the completion trailer is present.
+- **FR-002**: The system MUST release the workspace activity record
+  after a completion-attested discovery-only `Describe` error that
+  was not cancelled or deadline-expired when the provider shut down
+  normally (exit 0).
 - **FR-003**: The system MUST keep fail-closed behavior (retain the activity
   record) for force-killed-hung providers, providers that self-exit/crash with
   a non-zero status during `Describe`, a `Describe` RPC cancelled or
   deadline-expired (local `ctx.Err()` or gRPC `Canceled`/`DeadlineExceeded`),
-  `startupUncertain` handshake/start failures, and any uncertain `Generate` or
+  missing/invalid completion evidence, `startupUncertain`
+  handshake/start failures, and any uncertain `Generate` or
   `Scan` outcome. A status-0 self-exit that races the pre-shutdown sample is
   treated as normal shutdown (pre-existing bounded limitation; see
   Clarifications and follow-up T044).
@@ -375,11 +406,13 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
 
 ### Measurable Outcomes
 
-- **SC-001**: After a discovery-only `Describe` failure that was not
-  cancelled, with normal shutdown, `get`, `init`, and `clean` preview complete
+- **SC-001**: After a completion-attested discovery-only `Describe`
+  error that was not cancelled, with normal shutdown,
+  `get`, `init`, and `clean` preview complete
   successfully with zero manual file deletion.
 - **SC-002**: In tests, force-killed, non-zero self-exit, startup-failure,
-  `Describe` cancellation/deadline-expiry, and `Generate`/`Scan` uncertainty
+  unattested/interrupted `Describe`, cancellation/deadline-expiry,
+  and `Generate`/`Scan` uncertainty
   cases all still retain the activity record.
 - **SC-003**: A scan producing a report above 8 MiB exits 0 and the report is
   bound to the manifest.
@@ -406,6 +439,10 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
 
 - This epic is implemented as multiple sequenced PRs, one per user story, each
   independently reviewable and revertible.
+- Existing provider releases gain discovery-error recovery only after
+  adopting the SDK adapter from the complyctl release containing this
+  change and rebuilding. T053 tracks that rollout; it is not claimed
+  complete by the host-side US1 implementation.
 - No unrelated CLI behavior changes; fail-closed boundaries are preserved
   deliberately.
 - The 8 MiB bound was not a hard product requirement; retaining *bounded* reads

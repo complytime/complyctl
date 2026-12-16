@@ -28,8 +28,12 @@ Causal chain confirmed:
    reproduction: activity record count zero after the deadline); base
    retained this case via the removed `uncertain.Store(true)`.
 
-**Decision**: remove `uncertain.Store(true)` from `Describe` for
-non-cancellation errors; keep it for `Generate` (`:271`) and `Scan` (`:294`).
+**Decision (revised 2026-12-16)**: non-cancellation status
+alone cannot establish completion. Recovery now requires the exact
+single versioned completion trailer from the SDK adapter, emitted
+only after the provider implementation returns. Missing or invalid
+evidence retains uncertainty; older providers need rebuilding to
+enable completed-error recovery. Keep `Generate`/`Scan` unchanged.
 Conservatively retain uncertainty when `Describe` fails by cancellation or
 deadline — local `ctx.Err()` or gRPC `Canceled`/`DeadlineExceeded`, even when
 the server reports a completed error — because cancellation cannot confirm
@@ -41,6 +45,14 @@ Force-kill (`!Success`), non-zero prior self-exit, and handshake failures
 remain fail-closed. A status-0 self-exit that races the pre-kill `Exited()`
 sample is treated as normal shutdown; this pre-existing bounded limitation
 keeps follow-up T044 open.
+
+Transport evidence: gRPC maps RST_STREAM to several statuses,
+including `Internal`; its default `Stop` does not wait for handlers.
+Even receipt of final response trailers does not independently prove
+that provider code returned. An explicit adapter-owned completion
+trailer avoids status/message heuristics and provider-side shutdown
+changes. This is a completion convention for trusted provider peers,
+not authentication of a hostile executable or proof of descendant exit.
 
 ## R2. Cleanup correctness (FR-006..FR-011)
 
@@ -125,7 +137,7 @@ keeps follow-up T044 open.
 
 | ID | Decision | Rationale |
 |----|----------|-----------|
-| D1 | Minimal provider fix + optional served-operation flag + conservative cancellation guard | Smaller blast radius; preserves fail-closed boundaries, including for cancelled/deadline-expired `Describe` calls. |
+| D1 | SDK completion trailer + served-operation flag + conservative cancellation guard | Positive handler-completion evidence preserves fail-closed boundaries without protobuf or public-signature changes. |
 | D2 | Localize per-report failures to group reasons, only with complete trustworthy membership | Matches `reports.go:60-64` stated intent; one bad report must not block unrelated cleanup; failures hiding references keep the global refusal, and shared references do not prove no other links. |
 | D3 | Raise/stream report reads; keep aggregate caps | Bounded memory preserved; 8 MiB is not a product requirement. |
 | D4 | Collision-free fence + last-start anchor | Preserves YAML bytes and readability; avoids escaping. |
@@ -136,7 +148,5 @@ keeps follow-up T044 open.
 
 - Exact new per-report bound vs streaming-only (design choice; both satisfy
   bounded reads).
-- Whether `servedOperation` alone suffices, or an explicit discovery-only enum
-  is clearer.
 - Replacement text for `clean` output after removing the `✅` line (product
   decision; not blocking the spec).

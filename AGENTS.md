@@ -381,10 +381,12 @@ packages organized by domain responsibility.
 <!-- MANUAL ADDITIONS END -->
 
 ## Recent Changes
-- provider-discovery-recovery (006 US1): an ordinary discovery-only
-  `Describe` RPC failure (e.g., `Unavailable`) no longer sets the client
-  uncertain, so a provider that then shuts down normally with exit 0 releases
-  its workspace activity record; a discovery-only `Describe` blocked past the
+- provider-discovery-recovery (006 US1): a completed discovery-only
+  `Describe` RPC error may recover only with the exact single versioned
+  SDK completion trailer and normal shutdown with exit 0. Interrupted or
+  unattested errors remain uncertain; older providers need rebuilding
+  to enable RPC-error recovery, while successful responses are unchanged.
+  A discovery-only `Describe` blocked past the
   production 30s deadline (local context cancellation/deadline or gRPC
   `Canceled`/`DeadlineExceeded`) is retained as `discovery-only` uncertain even
   if the provider later exits 0. Force-kill, non-zero self-exit,

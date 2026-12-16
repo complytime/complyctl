@@ -11,7 +11,9 @@ import (
 
 	pluginv2 "github.com/complytime/complyctl/api/plugin"
 	goplugin "github.com/hashicorp/go-plugin"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -201,13 +203,10 @@ type Client struct {
 	gopluginClient *goplugin.Client
 	grpcClient     pluginv2.PluginClient
 	cmd            *exec.Cmd
-	// uncertain is set when a served Generate or Scan RPC fails, and when a
-	// Describe RPC fails from cancellation or deadline expiry. A cancelled or
-	// expired Describe cannot confirm server-side handler completion, even if
-	// the provider later exits 0. Other Describe failures stay recoverable: a
-	// discovery error alone is not evidence that a later operation's outcome
-	// is unknown. closeNormal still rejects abnormal process exits
-	// independently of this flag.
+	// uncertain is sticky after operation RPC errors, cancelled Describe calls,
+	// or Describe errors without SDK handler-completion evidence. A process
+	// exiting 0 does not prove that go-plugin waited for a blocked handler.
+	// closeNormal independently rejects abnormal process exits.
 	uncertain atomic.Bool
 	// servedOperation records that Generate or Scan was invoked on this
 	// client. It distinguishes an operation-bearing provider from a
@@ -263,16 +262,10 @@ func (c *Client) closeNormal() error {
 func (c *Client) Describe(ctx context.Context, req *DescribeRequest) (*DescribeResponse, error) {
 	_ = req
 
-	protoResp, err := c.grpcClient.Describe(ctx, &pluginv2.DescribeRequest{})
+	var trailers metadata.MD
+	protoResp, err := c.grpcClient.Describe(ctx, &pluginv2.DescribeRequest{}, grpc.Trailer(&trailers))
 	if err != nil {
-		// A cancelled or deadline-expired call does not confirm that the
-		// server-side handler stopped: go-plugin stops the gRPC server
-		// without waiting for handlers, so the provider can exit 0 while the
-		// handler is still running. Retain uncertainty for that boundary only.
-		code := status.Code(err)
-		if ctx.Err() != nil || code == codes.Canceled || code == codes.DeadlineExceeded {
-			c.uncertain.Store(true)
-		}
+		c.retainDescribeUncertainty(ctx, err, trailers)
 		return nil, fmt.Errorf("Describe RPC failed: %w", err)
 	}
 
@@ -284,6 +277,18 @@ func (c *Client) Describe(ctx context.Context, req *DescribeRequest) (*DescribeR
 		RequiredTargetVariables:      protoResp.GetRequiredTargetVariables(),
 		OptionalTargetVariableGroups: protoResp.GetOptionalTargetVariableGroups(),
 	}, nil
+}
+
+func (c *Client) retainDescribeUncertainty(ctx context.Context, err error, trailers metadata.MD) {
+	// Non-cancellation statuses can also come from interrupted transport
+	// or an early response while provider code is still running. Require
+	// the adapter's exact completion attestation, not merely any trailers.
+	completion := trailers.Get(describeCompletionTrailer)
+	code := status.Code(err)
+	if ctx.Err() != nil || code == codes.Canceled || code == codes.DeadlineExceeded ||
+		len(completion) != 1 || completion[0] != describeCompletionVersion {
+		c.uncertain.Store(true)
+	}
 }
 
 func (c *Client) Generate(ctx context.Context, req *GenerateRequest) (*GenerateResponse, error) {

@@ -24,6 +24,7 @@ import (
 	"github.com/hashicorp/go-hclog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -147,6 +148,19 @@ func (coordTestProvider) Describe(ctx context.Context, _ *provider.DescribeReque
 	if os.Getenv(coordModeEnv) == "describe-hang" {
 		coordBarrier("describe-enter")
 		select {}
+	}
+	if os.Getenv(coordModeEnv) == "describe-interrupted" {
+		coordBarrier("describe-enter")
+		stream, ok := grpc.ServerTransportStreamFromContext(ctx).(interface {
+			WriteStatus(*status.Status) error
+		})
+		if !ok {
+			os.Exit(30)
+		}
+		if err := stream.WriteStatus(status.New(codes.Internal, "Describe stream interrupted")); err != nil {
+			os.Exit(31)
+		}
+		select {} // The SDK adapter must never observe implementation completion.
 	}
 	return &provider.DescribeResponse{Healthy: true, Version: "test"}, nil
 }
@@ -644,6 +658,28 @@ func TestProviderCommands_DiscoveryOnlyDeadlineRetainsRecord(t *testing.T) {
 	err := withWorkspaceMutation(workspace, func() error { ran = true; return nil })
 	require.ErrorIs(t, err, workspacecoord.ErrUnresolvedActivity)
 	assert.False(t, ran, "callback must not run when activity remains")
+}
+
+func TestProviderCommands_DiscoveryOnlyInterruptedTransportRetainsRecord(t *testing.T) {
+	root, workspace := setupCoordHost(t)
+	listener := coordListener(t)
+	cmd, logs := startCoordHost(t, root, workspacecoord.OperationScan,
+		"describe-interrupted", listener.Addr().String())
+	releaseCoordStage(t, awaitCoordStage(t, listener, "startup"))
+	releaseCoordStage(t, awaitCoordStage(t, listener, "describe-enter"))
+
+	shutdown := awaitCoordStage(t, listener, "shutdown")
+	assertCoordActive(t, workspace, workspacecoord.OperationScan)
+	releaseCoordStage(t, shutdown)
+	require.Error(t, cmd.Wait(), logs.String())
+	assert.Contains(t, logs.String(), "code = Internal")
+	assert.Contains(t, logs.String(), "completion or shutdown is uncertain")
+	assertCoordResolved(t, workspace, true)
+
+	ran := false
+	err := withWorkspaceMutation(workspace, func() error { ran = true; return nil })
+	require.ErrorIs(t, err, workspacecoord.ErrUnresolvedActivity)
+	assert.False(t, ran, "unconfirmed Describe completion must block later mutation")
 }
 
 func TestProviderCommands_KilledHostRetainsRecord(t *testing.T) {

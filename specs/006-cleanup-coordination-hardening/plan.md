@@ -138,8 +138,13 @@ See [research.md](./research.md). Confirmed against `origin/main` `404f1057`:
 
 See [data-model.md](./data-model.md). Key design decisions:
 
-1. **Provider recovery**: stop marking `Describe` uncertain for
-   non-cancellation errors; classify discovery-only failures; conservatively
+1. **Provider recovery**: recover only completed `Describe` errors
+   carrying an exact single versioned SDK completion trailer. The
+   server adapter adds that trailer after the implementation returns;
+   the client captures it with `grpc.Trailer`. Unattested errors,
+   including from older providers, retain uncertainty. No protobuf,
+   dependency, or public signature change is needed. Classify
+   discovery-only failures; conservatively
    retain uncertainty for a `Describe` cancellation/deadline (local
    `ctx.Err()` or gRPC `Canceled`/`DeadlineExceeded`, even when the server
    reports a completed error); keep `startupUncertain`, `Generate`, `Scan`,

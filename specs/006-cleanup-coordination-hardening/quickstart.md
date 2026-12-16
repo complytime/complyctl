@@ -18,7 +18,8 @@ go test ./pkg/provider/... -run 'TestManager_CleanupNormal|TestClient_Describe' 
 go test ./cmd/complyctl/cli/... -run 'TestProviderCommands_|TestWorkspaceMutation_' -race -v
 ```
 
-Expected: `describe-error` with graceful exit produces no retained record and a
+Expected: completion-attested `describe-error` with graceful exit
+produces no retained record and a
 subsequent no-op `withWorkspaceMutation` succeeds; force-killed, non-zero
 self-exit, and startup-failure fixtures still retain. The package-level
 `TestClient_Describe*` tests drive the blocked-handler boundary with a 500ms
@@ -26,6 +27,12 @@ deadline; the CLI `describe-hang` fixture waits out the real 30s
 `describeTimeout` end to end, retaining the record so a later
 `withWorkspaceMutation` is refused — cancellation cannot confirm handler
 completion.
+
+An interrupted or prematurely ended response without the SDK
+completion trailer retains activity, even after exit 0. Older
+providers' RPC errors remain fail-closed until rebuilt with the
+updated SDK. Test the real transport and mutation boundary, not
+only a fake client's status-code classification.
 
 ## Story 2 — Publication and inventory robustness
 

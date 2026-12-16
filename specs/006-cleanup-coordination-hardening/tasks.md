@@ -48,9 +48,9 @@ this spec.
 
 ## Phase 2: User Story 1 — Provider recovery (Priority: P1) 🎯 PR-1
 
-**Goal**: A discovery-only `Describe` failure with confirmed normal shutdown no
-longer retains the workspace activity record; all genuine uncertainty stays
-fail-closed.
+**Goal**: A completed discovery error with the SDK completion trailer
+and confirmed normal shutdown no longer retains workspace activity;
+unattested errors and all genuine uncertainty stay fail-closed.
 
 **Independent Test**: `go test ./pkg/provider/... ./cmd/complyctl/cli/... -run 'CleanupNormal|ProviderCommands'`.
 
@@ -61,7 +61,8 @@ fail-closed.
   document why it exists).
 - [x] T005 [US1] Stop calling `uncertain.Store(true)` on `Describe` error in
   `pkg/provider/client.go:240`; keep the `Generate` (`:271`) and `Scan` (`:294`)
-  store calls.
+  store calls. Historical initial implementation; the recovery policy
+  is superseded by T045 and T050.
 - [x] T006 [US1] Ensure `pkg/provider/manager.go` retains the client for shutdown
   accounting but does not treat discovery-only noise as uncertain; preserve
   `startupUncertain` (`:70,145`) and `CleanupNormal` (`:143-152`) semantics.
@@ -98,7 +99,8 @@ fail-closed.
   deadline: in `pkg/provider/client.go` (`:262-263`), store `uncertain` when
   `ctx.Err() != nil` or `status.Code(err)` is `Canceled`/`DeadlineExceeded`
   (conservative even for server-reported completed errors);
-  non-cancellation errors (e.g. `codes.Unavailable`) stay non-uncertain.
+  completed non-cancellation errors stay recoverable only with the
+  completion evidence required by T050.
   Update the `uncertain` field comment (`:202-206`) and the
   `Manager.CleanupNormal` GoDoc (`manager.go:136-145`). Keep the check inside
   `Client.Describe`: the manager cancels its 30s context immediately after
@@ -114,16 +116,49 @@ fail-closed.
   record is retained and a subsequent `withWorkspaceMutation` is refused
   (patterns at `workspace_access_test.go:589,642`); the CLI leg waits the
   real 30s `describeTimeout` — do not gate it behind a build tag.
-- [ ] T047 [P] [US1] Docs: qualify discovery-only recovery in
+- [x] T047 [P] [US1] Docs: qualify discovery-only recovery in
   `docs/EVIDENCE.md` (~:960), both man pages, and `CHANGELOG.md`, and add the
   cancellation carve-out to the PR fail-closed matrix row ("discovery-only
   `Describe` failure + host-confirmed exit 0 | released"). Keep this PR-caused
   regression distinct from the pre-existing status-0 sample-window
   limitation; T044 remains open.
 
-**Checkpoint**: Recovery and documented fail-closed boundaries covered except
-the Describe cancellation boundary (T045–T047 above, from the PR review);
-PR-1 ready only after those tasks are implemented and verified.
+### PR-1 transport-completion follow-up
+
+- [x] T049 [US1] Reproduce a real early/interrupted Describe response
+  with its implementation blocked, followed by provider exit 0.
+  Verify activity retention and subsequent mutation refusal;
+  demonstrate failure on the original PR client and retention on base.
+- [x] T050 [US1] Emit one private versioned completion trailer only
+  after the SDK adapter observes Describe return. Require that exact
+  single value on errored client calls; preserve sticky cancellation,
+  operation, startup, force-kill, and abnormal-exit boundaries.
+- [x] T051 [US1] Cover completed errors, absent/invalid/duplicate
+  trailers, conservative cancellation, sticky state, and legacy
+  providers without the trailer using unit and real gRPC regressions.
+- [ ] T052 [US1] Run CI-parity local checks and final council before submission;
+  disclose any unavailable gate and do not change quality thresholds.
+  Documentation synchronization is recorded by T047, not this gate.
+- [ ] T053 [US1] Maintainer rollout follow-up under #1008:
+  after the SDK release containing this change, update the
+  `complytime-providers` SDK dependency, rebuild/publish provider
+  binaries, and verify completed-error recovery with the updated
+  host. Record the first compatible release/version boundary.
+  No cross-repository implementation or publication is claimed here.
+
+**Checkpoint**: T047 and T049–T051 are verified: all three new
+transport regressions fail against the original PR client, pass
+against the fix, and pass ten race-enabled repetitions. The early
+response/activity and stream-reset cases retain against the base.
+Full unit/race, lint, vet, E2E, integration, and release-baseline
+API analyses pass locally. Both Describe methods have CRAP 2 and
+100% line coverage; the new helpers have CRAP 6 and 2.
+The repository-wide baseline gate still fails (120 failures
+reproduced on frozen base, plus provider measurement differences
+against baseline zeros); no baseline/threshold changes were made.
+Final council and gate reconciliation remain pending in T052;
+the provider rollout prerequisite remains pending in T053.
+T044 and US2–US4 remain separate work.
 
 ---
 
@@ -276,7 +311,9 @@ bookkeeping.
   `openspec validate evidence-cleanup --strict` only if that change file is
   edited.
 - [ ] T042 Run `/speckit.analyze` across spec/plan/tasks and resolve findings.
-- [ ] T043 Reviewer completes `checklists/requirements.md` and leaves findings.
+- [ ] T043 Reviewer completes the epic-wide `checklists/requirements.md`
+  and leaves findings. This remains pending for the complete epic;
+  the US1 code council does not certify the US2–US4 requirements.
 - [ ] T044 [P] Follow-up: design a race-free prior-exit re-probe to close the
   status-0 self-exit sample window documented as a bounded limitation in
   `pkg/provider/client.go` and `specs/006-cleanup-coordination-hardening/`.

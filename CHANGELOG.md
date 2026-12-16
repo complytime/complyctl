@@ -197,8 +197,12 @@
 
 - Provider recovery no longer leaves a workspace activity record that blocks
   `clean`, `get`, or `init` after an ordinary discovery-only `Describe` RPC
-  failure (e.g., `Unavailable`) when the provider then shuts down normally with
-  exit 0. A discovery-only `Describe` blocked past the production 30s deadline
+  error (e.g., `Unavailable`) when the SDK completion trailer confirms the
+  provider implementation returned and the provider then shuts down normally
+  with exit 0. Interrupted responses and errors without completion evidence
+  retain activity, including from older providers until rebuilt with the
+  updated SDK; successful responses are unchanged.
+  A discovery-only `Describe` blocked past the production 30s deadline
   (local context cancellation/deadline or gRPC `Canceled`/`DeadlineExceeded`)
   is retained as `discovery-only` uncertain even if the provider later exits 0.
   `CleanupNormal` errors now name `discovery-only` versus `operation` risk,

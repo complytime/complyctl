@@ -65,3 +65,24 @@ func TestClient_DescribeDeadlineBlockedHandlerRetainsUncertainty(t *testing.T) {
 	assert.True(t, client.uncertain.Load())
 	assert.Equal(t, cleanupErr, mgr.CleanupNormal(), "retained uncertainty is sticky")
 }
+
+func TestClient_DescribeInterruptedHandlerRetainsUncertainty(t *testing.T) {
+	t.Setenv(lifecycleFixtureEnv, "describe-interrupted")
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	client, err := NewClient(executable, hclog.NewNullLogger())
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err = client.Describe(ctx, &DescribeRequest{})
+	require.Equal(t, codes.Internal, status.Code(err))
+	require.NoError(t, ctx.Err(), "the live local context must not trigger the cancellation guard")
+
+	err = client.closeNormal()
+	require.NotNil(t, client.cmd.ProcessState)
+	assert.True(t, client.cmd.ProcessState.Success(), "the blocked implementation must exit 0")
+	require.ErrorContains(t, err, "completion or shutdown is uncertain")
+	assert.True(t, client.uncertain.Load())
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	pluginv2 "github.com/complytime/complyctl/api/plugin"
@@ -21,11 +22,17 @@ import (
 // subprocess. Only Describe is exercised; the other methods are unused.
 type describeStubClient struct {
 	describe func(context.Context, *pluginv2.DescribeRequest) (*pluginv2.DescribeResponse, error)
+	trailers metadata.MD
 }
 
 func (s describeStubClient) Describe(ctx context.Context, req *pluginv2.DescribeRequest,
-	_ ...grpc.CallOption,
+	options ...grpc.CallOption,
 ) (*pluginv2.DescribeResponse, error) {
+	for _, option := range options {
+		if trailer, ok := option.(grpc.TrailerCallOption); ok {
+			*trailer.TrailerAddr = s.trailers.Copy()
+		}
+	}
 	return s.describe(ctx, req)
 }
 
@@ -41,10 +48,11 @@ func (describeStubClient) Scan(context.Context, *pluginv2.ScanRequest,
 	return nil, status.Error(codes.Unimplemented, "unused")
 }
 
-func newDescribeClient(err error) *Client {
+func newDescribeClient(err error, trailers metadata.MD) *Client {
 	return &Client{
 		executablePath: "stub",
 		grpcClient: describeStubClient{
+			trailers: trailers,
 			describe: func(context.Context, *pluginv2.DescribeRequest) (*pluginv2.DescribeResponse, error) {
 				return &pluginv2.DescribeResponse{Healthy: true, Version: "stub-v1"}, err
 			},
@@ -70,14 +78,33 @@ func TestClient_DescribeFailureClassification(t *testing.T) {
 		name          string
 		ctx           func(*testing.T) context.Context
 		err           error
+		completion    []string
 		wantUncertain bool
 	}{
 		{name: "success", ctx: live, err: nil},
-		{name: "unavailable", ctx: live, err: status.Error(codes.Unavailable, "down")},
-		{name: "internal", ctx: live, err: status.Error(codes.Internal, "bad")},
-		{name: "unknown", ctx: live, err: status.Error(codes.Unknown, "unknown")},
-		{name: "resource exhausted", ctx: live, err: status.Error(codes.ResourceExhausted, "limit")},
-		{name: "plain error", ctx: live, err: errors.New("plain")},
+		{name: "unavailable", ctx: live,
+			err: status.Error(codes.Unavailable, "down"), wantUncertain: true},
+		{name: "internal", ctx: live,
+			err: status.Error(codes.Internal, "bad"), wantUncertain: true},
+		{name: "unknown", ctx: live,
+			err: status.Error(codes.Unknown, "unknown"), wantUncertain: true},
+		{name: "resource exhausted", ctx: live,
+			err: status.Error(codes.ResourceExhausted, "limit"), wantUncertain: true},
+		{name: "plain error", ctx: live, err: errors.New("plain"), wantUncertain: true},
+		{name: "completed unavailable", ctx: live,
+			err: status.Error(codes.Unavailable, "down"), completion: []string{describeCompletionVersion}},
+		{name: "completed internal", ctx: live,
+			err: status.Error(codes.Internal, "bad"), completion: []string{describeCompletionVersion}},
+		{name: "completed unknown", ctx: live,
+			err: status.Error(codes.Unknown, "unknown"), completion: []string{describeCompletionVersion}},
+		{name: "completed plain error", ctx: live,
+			err: errors.New("plain"), completion: []string{describeCompletionVersion}},
+		{name: "empty completion", ctx: live, err: errors.New("plain"),
+			completion: []string{""}, wantUncertain: true},
+		{name: "unsupported completion", ctx: live, err: errors.New("plain"),
+			completion: []string{"2"}, wantUncertain: true},
+		{name: "duplicate completion", ctx: live, err: errors.New("plain"),
+			completion: []string{describeCompletionVersion, describeCompletionVersion}, wantUncertain: true},
 		{name: "grpc canceled", ctx: live,
 			err: status.Error(codes.Canceled, "canceled"), wantUncertain: true},
 		{name: "grpc deadline", ctx: live,
@@ -90,10 +117,24 @@ func TestClient_DescribeFailureClassification(t *testing.T) {
 			err: status.Error(codes.Unavailable, "down"), wantUncertain: true},
 		{name: "local expired with internal", ctx: expired,
 			err: status.Error(codes.Internal, "bad"), wantUncertain: true},
+		{name: "completed grpc canceled", ctx: live,
+			err:        status.Error(codes.Canceled, "canceled"),
+			completion: []string{describeCompletionVersion}, wantUncertain: true},
+		{name: "completed grpc deadline", ctx: live,
+			err:        status.Error(codes.DeadlineExceeded, "deadline"),
+			completion: []string{describeCompletionVersion}, wantUncertain: true},
+		{name: "completed local canceled", ctx: canceled,
+			err:        status.Error(codes.Unavailable, "down"),
+			completion: []string{describeCompletionVersion}, wantUncertain: true},
+		{name: "completed local expired", ctx: expired,
+			err:        status.Error(codes.Internal, "bad"),
+			completion: []string{describeCompletionVersion}, wantUncertain: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			client := newDescribeClient(tc.err)
+			client := newDescribeClient(tc.err, metadata.MD{
+				describeCompletionTrailer: tc.completion,
+			})
 			ctx := tc.ctx(t)
 
 			resp, err := client.Describe(ctx, &DescribeRequest{})
@@ -136,4 +177,15 @@ func TestClient_DescribeUncertaintyIsSticky(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, client.uncertain.Load(),
 		"a later successful Describe must not clear retained uncertainty")
+
+	client.grpcClient = describeStubClient{
+		trailers: metadata.Pairs(describeCompletionTrailer, describeCompletionVersion),
+		describe: func(context.Context, *pluginv2.DescribeRequest) (*pluginv2.DescribeResponse, error) {
+			return nil, status.Error(codes.Unavailable, "completed")
+		},
+	}
+	_, err = client.Describe(context.Background(), &DescribeRequest{})
+	require.Error(t, err)
+	assert.True(t, client.uncertain.Load(),
+		"a later attested error must not clear earlier uncertainty")
 }

@@ -95,8 +95,9 @@ func persistActivity(file *os.File, contents []byte) error {
 // completion (including discovery-only Describe blocked past production 30s
 // deadline: local cancellation/deadline or gRPC Canceled/DeadlineExceeded
 // retains even if provider later exits 0), abnormal exit, or force-killing.
-// Ordinary discovery-only Describe failure (e.g., Unavailable) with exit 0 may
-// complete normally; status-0 Exited() race is bounded limitation T044.
+// Only completion-attested, non-cancelled discovery errors with normal exit 0
+// may recover. Missing handler-completion evidence retains activity even after
+// exit 0; the status-0 Exited() race remains bounded limitation T044.
 // Only this Activity's unchanged record is removed; workspace access stays held.
 // As with workspace access, callers must maintain a stable namespace. Unix has
 // no inode-conditional unlink; this detects observed replacements, not arbitrary

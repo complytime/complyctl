@@ -14,8 +14,8 @@ behavior.
   - `CompleteNormal()` removes it when shutdown is confirmed.
   - Retained (fail-closed) on uncertain shutdown, forced termination, operation
     failure, or startup/handshake failure.
-- **Change**: A discovery-only `Describe` failure with confirmed normal shutdown
-  completes normally instead of retaining.
+- **Change**: A completion-attested, non-cancelled discovery error
+  with confirmed normal shutdown completes instead of retaining.
 - **Invariant**: The record is removed only when shutdown is confirmed; all
   other uncertain paths retain it.
 
@@ -26,20 +26,22 @@ behavior.
   `uncertain` is set by a served `Generate`/`Scan` RPC failure and,
   conservatively, by a `Describe` failure observed as a local context
   cancellation/deadline (`ctx.Err()`) or gRPC `Canceled`/`DeadlineExceeded` —
-  even when the server reports a completed error; a non-cancellation
-  `Describe` error does not set it.
-- **New/clarified field**: `servedOperation` (or discovery-only classification)
+  even when the server reports a completed error. An error without
+  the exact single SDK completion trailer also sets uncertainty;
+  only a non-cancellation, completion-attested error may recover.
+- **New/clarified field**: `servedOperation`
   — true once `Generate`/`Scan` is invoked; distinguishes operation failures
   from discovery-only noise.
 - **Transition rules**:
 
 | Event | uncertain | startupUncertain | Record outcome |
 |-------|-----------|------------------|----------------|
-| `Describe` fails with a non-cancellation error, provider exits 0 after host-confirmed shutdown, no op served | not set | not set | removed |
+| Completed `Describe` error with valid SDK trailer, non-cancelled, normal exit 0, no op served | not set | not set | removed |
+| Interrupted or unattested `Describe` error, including older providers, even with exit 0 | set | not set | retained |
 | `Describe` cancelled/deadline-expired (local `ctx.Err()` or gRPC `Canceled`/`DeadlineExceeded`), provider exits 0 | set | not set | retained (cancellation cannot confirm handler completion) |
-| `Describe` fails, provider force-killed | (not set) | not set | retained (`!Success`) |
-| `Describe` fails, provider self-exits/crashes non-zero | (not set) | not set | retained (`exited` or `!Success`) |
-| `Describe` fails, provider self-exits 0 in the pre-shutdown sample window | (not set) | not set | removed (pre-existing bounded limitation; T044) |
+| `Describe` fails, provider force-killed | depends on completion evidence | not set | retained (`!Success`) |
+| `Describe` fails, provider self-exits/crashes non-zero | depends on completion evidence | not set | retained (`exited` or `!Success`) |
+| Attested non-cancelled error, provider self-exits 0 in the pre-shutdown sample window | not set | not set | removed (pre-existing bounded limitation; T044) |
 | Handshake/start fails before `Describe` | not set | set | retained |
 | `Generate`/`Scan` RPC fails | set | — | retained |
 | `Generate`/`Scan` force-killed with no RPC error | (not set) | — | retained (`!Success`) |
