@@ -24,6 +24,7 @@ import (
 	"github.com/hashicorp/go-hclog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -122,6 +123,9 @@ func coordProviderMain() {
 		[]byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
 		os.Exit(27)
 	}
+	if os.Getenv(coordModeEnv) == "startup-fail" {
+		os.Exit(1)
+	}
 	coordBarrier("startup")
 	provider.Serve(coordTestProvider{})
 	// Serve has returned but the process has not exited. The host must still
@@ -134,9 +138,29 @@ func coordProviderMain() {
 
 type coordTestProvider struct{}
 
-func (coordTestProvider) Describe(context.Context, *provider.DescribeRequest) (*provider.DescribeResponse, error) {
+func (coordTestProvider) Describe(ctx context.Context, _ *provider.DescribeRequest) (*provider.DescribeResponse, error) {
+	if os.Getenv(coordModeEnv) == "describe-exit" {
+		os.Exit(44)
+	}
 	if os.Getenv(coordModeEnv) == "describe-error" {
 		return nil, status.Error(codes.Unavailable, "describe interrupted")
+	}
+	if os.Getenv(coordModeEnv) == "describe-hang" {
+		coordBarrier("describe-enter")
+		select {}
+	}
+	if os.Getenv(coordModeEnv) == "describe-interrupted" {
+		coordBarrier("describe-enter")
+		stream, ok := grpc.ServerTransportStreamFromContext(ctx).(interface {
+			WriteStatus(*status.Status) error
+		})
+		if !ok {
+			os.Exit(30)
+		}
+		if err := stream.WriteStatus(status.New(codes.Internal, "Describe stream interrupted")); err != nil {
+			os.Exit(31)
+		}
+		select {} // The SDK adapter must never observe implementation completion.
 	}
 	return &provider.DescribeResponse{Healthy: true, Version: "test"}, nil
 }
@@ -259,9 +283,9 @@ controls:
 	return root, workspace
 }
 
-func startCoordHost(t *testing.T, root, command, mode, address string) (*exec.Cmd, *bytes.Buffer) {
+func startCoordHostWithTimeout(t *testing.T, root, command, mode, address string, timeout time.Duration) (*exec.Cmd, *bytes.Buffer) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), coordTestTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	t.Cleanup(cancel)
 	executable, err := os.Executable()
 	require.NoError(t, err)
@@ -294,6 +318,10 @@ func startCoordHost(t *testing.T, root, command, mode, address string) (*exec.Cm
 	return cmd, &logs
 }
 
+func startCoordHost(t *testing.T, root, command, mode, address string) (*exec.Cmd, *bytes.Buffer) {
+	return startCoordHostWithTimeout(t, root, command, mode, address, coordTestTimeout)
+}
+
 func coordListener(t *testing.T) *net.TCPListener {
 	t.Helper()
 	listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -302,17 +330,21 @@ func coordListener(t *testing.T) *net.TCPListener {
 	return listener
 }
 
-func awaitCoordStage(t *testing.T, listener *net.TCPListener, stage string) net.Conn {
+func awaitCoordStageWithTimeout(t *testing.T, listener *net.TCPListener, stage string, timeout time.Duration) net.Conn {
 	t.Helper()
-	require.NoError(t, listener.SetDeadline(time.Now().Add(coordTestTimeout)))
+	require.NoError(t, listener.SetDeadline(time.Now().Add(timeout)))
 	conn, err := listener.Accept()
 	require.NoError(t, err, "waiting for %s", stage)
 	t.Cleanup(func() { _ = conn.Close() })
-	require.NoError(t, conn.SetDeadline(time.Now().Add(coordTestTimeout)))
+	require.NoError(t, conn.SetDeadline(time.Now().Add(timeout)))
 	got, err := bufio.NewReader(conn).ReadString('\n')
 	require.NoError(t, err)
 	require.Equal(t, stage, strings.TrimSpace(got))
 	return conn
+}
+
+func awaitCoordStage(t *testing.T, listener *net.TCPListener, stage string) net.Conn {
+	return awaitCoordStageWithTimeout(t, listener, stage, coordTestTimeout)
 }
 
 func releaseCoordStage(t *testing.T, conn net.Conn) {
@@ -404,7 +436,9 @@ func TestProviderCommands_HandledVersusUncertain(t *testing.T) {
 		{"generate-handled", workspacecoord.OperationGenerate, false},
 		{"scan-rpc", workspacecoord.OperationScan, true},
 		{"generate-rpc", workspacecoord.OperationGenerate, true},
-		{"describe-error", workspacecoord.OperationScan, true},
+		{"describe-error", workspacecoord.OperationScan, false},
+		{"describe-exit", workspacecoord.OperationScan, true},
+		{"startup-fail", workspacecoord.OperationScan, true},
 		{"crash", workspacecoord.OperationScan, true},
 		{"timeout", workspacecoord.OperationScan, true},
 		{"abnormal-shutdown", workspacecoord.OperationScan, true},
@@ -416,6 +450,14 @@ func TestProviderCommands_HandledVersusUncertain(t *testing.T) {
 			assertCoordResolved(t, workspace, tc.unresolved)
 			if tc.unresolved {
 				assert.Contains(t, logs.String(), "retaining uncertain activity record")
+			} else {
+				assert.NotContains(t, logs.String(), "retaining uncertain activity record")
+			}
+			if tc.mode == "describe-error" {
+				// T011: a discovery-only failure must not fail CheckNoActivity
+				// inside withWorkspaceMutation.
+				require.NoError(t, withWorkspaceMutation(workspace, func() error { return nil }),
+					"discovery-only failure must not block later mutations")
 			}
 		})
 	}
@@ -560,6 +602,84 @@ func TestProviderCommands_ForcedShutdownRetainsRecord(t *testing.T) {
 	_, err := io.ReadAll(conn)
 	require.NoError(t, err)
 	assertCoordResolved(t, workspace, true)
+}
+
+// TestProviderCommands_DiscoveryOnlyForcedShutdownRetainsRecord covers spec
+// US1 scenario 2, FR-005, and SC-002 for the discovery-only case. Describe
+// fails, so no Generate or Scan is served, but the provider then refuses a
+// normal shutdown: it blocks at its exit barrier until go-plugin's bounded
+// graceful-shutdown wait expires and force-kills it. The activity record must
+// stay retained (fail-closed), and the retained risk must be named
+// discovery-only rather than operation. The operation-bearing forced-shutdown
+// test above cannot prove this because it runs Generate and Scan first.
+func TestProviderCommands_DiscoveryOnlyForcedShutdownRetainsRecord(t *testing.T) {
+	root, workspace := setupCoordHost(t)
+	listener := coordListener(t)
+	cmd, logs := startCoordHost(t, root, workspacecoord.OperationScan, "describe-error", listener.Addr().String())
+	releaseCoordStage(t, awaitCoordStage(t, listener, "startup"))
+	conn := awaitCoordStage(t, listener, "shutdown")
+	// Do not release the exit barrier: leaving it closed forces go-plugin's
+	// bounded graceful-shutdown wait to expire and force-kill the provider.
+	require.Error(t, cmd.Wait(), logs.String())
+	assert.Contains(t, logs.String(), "retaining uncertain activity record")
+	assert.Contains(t, logs.String(), "discovery-only completion or shutdown is uncertain")
+	_, err := io.ReadAll(conn)
+	require.NoError(t, err)
+	assertCoordResolved(t, workspace, true)
+}
+
+// TestProviderCommands_DiscoveryOnlyDeadlineRetainsRecord covers the literal
+// handler-blocked past production 30s Describe deadline. Provider signals
+// describe-enter then blocks forever; go-plugin Serve returns after Stop
+// despite handler still blocked. Stage sequence startup→describe-enter→shutdown
+// proves no Generate/Scan; entry barrier + forever handler is proof.
+func TestProviderCommands_DiscoveryOnlyDeadlineRetainsRecord(t *testing.T) {
+	const extended = 3 * coordTestTimeout
+	root, workspace := setupCoordHost(t)
+	listener := coordListener(t)
+	cmd, logs := startCoordHostWithTimeout(t, root, workspacecoord.OperationScan, "describe-hang", listener.Addr().String(), extended)
+
+	releaseCoordStage(t, awaitCoordStage(t, listener, "startup"))
+
+	connEnter := awaitCoordStage(t, listener, "describe-enter")
+	releaseCoordStage(t, connEnter)
+
+	connShutdown := awaitCoordStageWithTimeout(t, listener, "shutdown", extended)
+	assertCoordActive(t, workspace, workspacecoord.OperationScan)
+
+	releaseCoordStage(t, connShutdown)
+	require.Error(t, cmd.Wait(), logs.String())
+	assert.Contains(t, logs.String(), "DeadlineExceeded")
+	assert.Contains(t, logs.String(), "retaining uncertain activity record")
+	assert.Contains(t, logs.String(), "discovery-only completion or shutdown is uncertain")
+	assertCoordResolved(t, workspace, true)
+
+	ran := false
+	err := withWorkspaceMutation(workspace, func() error { ran = true; return nil })
+	require.ErrorIs(t, err, workspacecoord.ErrUnresolvedActivity)
+	assert.False(t, ran, "callback must not run when activity remains")
+}
+
+func TestProviderCommands_DiscoveryOnlyInterruptedTransportRetainsRecord(t *testing.T) {
+	root, workspace := setupCoordHost(t)
+	listener := coordListener(t)
+	cmd, logs := startCoordHost(t, root, workspacecoord.OperationScan,
+		"describe-interrupted", listener.Addr().String())
+	releaseCoordStage(t, awaitCoordStage(t, listener, "startup"))
+	releaseCoordStage(t, awaitCoordStage(t, listener, "describe-enter"))
+
+	shutdown := awaitCoordStage(t, listener, "shutdown")
+	assertCoordActive(t, workspace, workspacecoord.OperationScan)
+	releaseCoordStage(t, shutdown)
+	require.Error(t, cmd.Wait(), logs.String())
+	assert.Contains(t, logs.String(), "code = Internal")
+	assert.Contains(t, logs.String(), "completion or shutdown is uncertain")
+	assertCoordResolved(t, workspace, true)
+
+	ran := false
+	err := withWorkspaceMutation(workspace, func() error { ran = true; return nil })
+	require.ErrorIs(t, err, workspacecoord.ErrUnresolvedActivity)
+	assert.False(t, ran, "unconfirmed Describe completion must block later mutation")
 }
 
 func TestProviderCommands_KilledHostRetainsRecord(t *testing.T) {

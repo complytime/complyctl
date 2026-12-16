@@ -91,8 +91,13 @@ func persistActivity(file *os.File, contents []byte) error {
 // operation/RPC completed normally (including handled application errors), all
 // report writes finished, and normal provider teardown completed. This is the
 // accepted host-operation boundary, NOT proof that arbitrary descendants exited.
-// Never call after transport failure, cancellation with uncertain completion,
-// abnormal exit, or force-killing a provider: those paths must retain the record.
+// Never call after operation-bearing RPC failure, cancellation with uncertain
+// completion (including discovery-only Describe blocked past production 30s
+// deadline: local cancellation/deadline or gRPC Canceled/DeadlineExceeded
+// retains even if provider later exits 0), abnormal exit, or force-killing.
+// Only completion-attested, non-cancelled discovery errors with normal exit 0
+// may recover. Missing handler-completion evidence retains activity even after
+// exit 0; the status-0 Exited() race remains bounded limitation T044.
 // Only this Activity's unchanged record is removed; workspace access stays held.
 // As with workspace access, callers must maintain a stable namespace. Unix has
 // no inode-conditional unlink; this detects observed replacements, not arbitrary

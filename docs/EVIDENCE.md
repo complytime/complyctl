@@ -955,9 +955,33 @@ not mean that the scan succeeded or every report was published.
 Treat a remaining activity record as unresolved activity, not as an
 expired lock. A killed host can lose its kernel lock while a provider
 or provider-launched tool still runs. Host interruption, abnormal or
-forced provider termination, transport failure, or cancellation with
-uncertain completion leaves the record in place. Closing workspace
-access alone does not remove it.
+forced provider termination, operation-bearing RPC failure, or
+cancellation with uncertain completion leaves the record in place.
+A discovery-only error occurs before the provider serves any `Generate`
+or `Scan` request. A `Describe` RPC error may recover only when the SDK
+adapter's completion trailer confirms that the provider implementation
+returned, the call was not cancelled or deadline-expired, and the
+provider then shuts down normally with exit 0. A status code or
+ordinary response trailers alone do not establish handler completion.
+Interrupted responses and errors with missing, malformed, duplicate,
+or unsupported completion evidence retain activity even after exit 0.
+Older provider binaries remain compatible, but must adopt the
+`pkg/provider` SDK adapter from the complyctl release containing this
+change and be rebuilt to recover from discovery RPC errors. Custom
+provider protocol implementations need compatible completion evidence
+as well. Successful responses, including an unhealthy-provider response,
+keep their existing behavior. This trailer is a convention between
+trusted provider peers, not cryptographic verification of a hostile
+binary or proof that descendant tools exited.
+
+Local context cancellation/deadline or gRPC
+`Canceled`/`DeadlineExceeded` always retains uncertainty, even with the
+completion trailer. This includes a handler blocked past the production
+30s deadline. When completion is otherwise established, a status-0
+self-exit that races the pre-shutdown process-exit check is also
+treated as normal shutdown and the record is released
+(bounded limitation; a race-free check remains follow-up work). Closing
+workspace access alone does not remove a retained record.
 
 The coordination checks reject unresolved activity even after the
 kernel lock becomes available. Cleanup uses these checks before
@@ -1056,8 +1080,11 @@ filesystem check alone does not validate descendant mounts or
 authorize deletion. Cleanup also refuses unavailable
 confinement facilities and unsafe or ambiguous mount layouts.
 
-Coordination works with unchanged provider binaries launched by an
-updated host; it requires no new provider RPC or provider-side marker.
+Host-side locking and activity-record protection work with unchanged
+provider binaries launched by an updated host, without a new provider
+RPC. Recovery from discovery-only `Describe` RPC errors additionally
+requires the SDK completion trailer described above; unchanged older
+providers remain protected but do not gain that recovery behavior.
 Older hosts, direct provider calls, and independent external writers
 do not participate in these host locks. Running them against the same
 workspace during cleanup is unsupported. Keep the workspace namespace

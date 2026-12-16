@@ -346,9 +346,28 @@ Scan protection extends through report publication and normal provider
 teardown.
 Normal RPC completion and teardown allow removal of the invocation\[cq]s
 own activity record, including handled application errors.
-Host interruption, forced or abnormal termination, transport failure, or
-uncertain cancellation leaves unresolved activity that blocks cleanup
-even after lock release.
+Host interruption, forced or abnormal termination, operation-bearing RPC
+failure, or uncertain cancellation leaves unresolved activity that blocks
+cleanup even after lock release.
+A discovery-only error precedes any Generate or Scan request.
+A Describe RPC error may recover only when the SDK completion trailer
+confirms that the provider implementation returned, the call was not
+cancelled or deadline-expired, and shutdown exits 0.
+Interrupted responses or missing, malformed, duplicate, or unsupported
+completion evidence retain activity even after exit 0.
+SDK-based providers must adopt the SDK adapter from the complyctl release
+containing this change and be rebuilt to enable discovery RPC error
+recovery.
+Custom protocol implementations need compatible completion evidence;
+successful responses are unchanged.
+The trailer is a trusted-peer convention, not cryptographic verification
+or descendant-exit proof.
+Local cancellation/deadline or gRPC Canceled/DeadlineExceeded retains
+uncertainty even with completion evidence.
+When completion is otherwise established, a status-0 self-exit that races
+the pre-shutdown process-exit check is also treated as normal shutdown
+and the record is released (bounded limitation; a race-free check remains
+follow-up work).
 Normal completion is not proof that arbitrary descendant tools exited.
 .PP
 Cleanup targets Linux and macOS on amd64 and arm64.

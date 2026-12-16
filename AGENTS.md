@@ -9,7 +9,7 @@ reports in multiple formats (EvaluationLog, OSCAL, SARIF,
 Markdown).
 
 - **Type**: CLI tool (Cobra-based)
-- **Language**: Go 1.25 (`github.com/complytime/complyctl`)
+- **Language**: Go 1.26.11 (`github.com/complytime/complyctl`)
 - **License**: Apache-2.0
 - **Mission**: Automate compliance policy evaluation through
   a provider-extensible, OCI-native workflow
@@ -381,6 +381,19 @@ packages organized by domain responsibility.
 <!-- MANUAL ADDITIONS END -->
 
 ## Recent Changes
+- provider-discovery-recovery (006 US1): a completed discovery-only
+  `Describe` RPC error may recover only with the exact single versioned
+  SDK completion trailer and normal shutdown with exit 0. Interrupted or
+  unattested errors remain uncertain; older providers need rebuilding
+  to enable RPC-error recovery, while successful responses are unchanged.
+  A discovery-only `Describe` blocked past the
+  production 30s deadline (local context cancellation/deadline or gRPC
+  `Canceled`/`DeadlineExceeded`) is retained as `discovery-only` uncertain even
+  if the provider later exits 0. Force-kill, non-zero self-exit,
+  startup/handshake failure, and uncertain `Generate`/`Scan` remain fail-closed.
+  `CleanupNormal` errors name `discovery-only` vs `operation`; a status-0
+  self-exit in the pre-shutdown sample window is a documented bounded
+  limitation. See `specs/006-cleanup-coordination-hardening/`.
 - fix-post-create-policy-anchor: devcontainer bundle registration anchored to `policies:` via `.devcontainer/scripts/register-bundle-policy.sh` regardless of section order (`policies:` -> `complypacks:` -> `targets:`, reordered, or `policies:` last); exact-line `grep -qxF` idempotency avoids `foo` vs `foo-bar` substring collisions; warning-only baseline for entries misfiled under `complypacks:` (on success, stdout tokens `inserted|present|misfiled`, warning names misfiled line number and enclosing block `line N under '<block>:'`, no automatic self-heal; error paths print no token); atomic same-directory `mktemp` rewrite with `trap` cleanup and mode preservation; LF/two-space/column-0 convention documented; offline suite `tests/post_create_registration_test.sh` as `make test-post-create-registration` (no Docker/registry/network) and CI wiring in `ci_local.yml` (#749)
 - correct-evallog-definition-references: `internal/policy/` retains declaring
   Policy documents and plan owners; `internal/output/` binds controls and
