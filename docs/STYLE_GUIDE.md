@@ -131,5 +131,5 @@ Record unresolved first-party findings rather than broadening exclusions.
 These per-hook commands do not run unrelated Go tests; full-stage repository
 verification must separately cover both pre-commit and pre-push. An unqualified
 all-files run alone does not cover both. See the
-[hook-scope design](../openspec/changes/fix-pre-commit-vendor-scope/design.md)
+[openspec/changes/archive/2026-12-15-fix-pre-commit-vendor-scope/design.md](../openspec/changes/archive/2026-12-15-fix-pre-commit-vendor-scope/design.md)
 for fixture coverage and baseline-finding procedures.

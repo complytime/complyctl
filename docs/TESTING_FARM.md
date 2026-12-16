@@ -92,12 +92,13 @@ Task 10.8 is historically verified at
 `b8d6c80f34f9ce585f31b00a0769b0ed91a5b427`: retained Fedora 43, 44, 45,
 and rawhide x86_64 results cover all 12 cases in both modes, including
 96 child transcripts. The recorded artifact links and verification details
-remain in [the task evidence](../openspec/changes/evidence-cleanup/tasks.md).
+remain in [openspec/changes/archive/2026-12-15-evidence-cleanup/tasks.md](../openspec/changes/archive/2026-12-15-evidence-cleanup/tasks.md).
 Those results certify that historical revision, not subsequent source changes
-or the current head. Task 10.9 still requires human maintainer verification
-of the actual checks and retained evidence before merge. Task 5.4's broader
-Linux/macOS, amd64/arm64, and baseline-filesystem matrix remains open;
-the historical four-target results do not complete it.
+or the current head. Task 10.9's maintainer verification was subsequently
+recorded at `73d3b659`. Task 5.4's broader matrix was not fully verified:
+native Intel macOS coverage remains unavailable. The user accepted that
+coverage gap for archival; the historical four-target results do not
+complete it or certify the missing platform.
 
 See [contributor guidance](CONTRIBUTING.md) and
 [cleanup scope and recovery](EVIDENCE.md#cleanup-grouping-and-preview).

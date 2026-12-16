@@ -35,7 +35,7 @@
   evidence tokens or overlap provider mappings with unproven document identity
   now refuse the affected target with a non-zero scan exit; valid targets still
   publish. The first scan may automatically regenerate provider artifacts.
-  Spec: `openspec/changes/correct-evallog-definition-references/`.
+  Spec: `openspec/changes/archive/2026-12-15-correct-evallog-definition-references/`.
 
 ### Added
 
@@ -43,7 +43,7 @@
   configuration and writes it to `target.name` in the EvaluationLog
   (YAML and JSON). The name defaults to the target `id` when omitted;
   duplicate names are allowed because `id` remains the routing and
-  filename key. Spec: `openspec/changes/target-name-evallog/`.
+  filename key. Spec: `openspec/changes/archive/2026-12-15-target-name-evallog/`.
 - Cleanup now supports `--format human|text|json`, matching doctor's default
   and `NO_COLOR` precedence. Human output adds one green/red status heading;
   no-op and age-only retention are successful completions. Explicit text
@@ -89,7 +89,7 @@
   current managed SARIF reports block cleanup because provenance is
   missing. See [cleanup guidance](docs/EVIDENCE.md#cleanup-grouping-and-preview)
   for scope, exclusions, and manual recovery.
-  Spec: `openspec/changes/evidence-cleanup/specs/evidence-cleanup/spec.md`.
+  Spec: `openspec/specs/evidence-cleanup/spec.md`.
 - Cross-repository validation follows the scan's mapped Ampel/Snappy
   evidence instead of filename globs, supports explicit prebuilt hosts via
   `COMPLYCTL_BIN_DIR`, and exports/schema-validates JSON and YAML logs.
@@ -105,7 +105,7 @@
   explicit `API_COMPATIBILITY_REMOTE` selection. `apidiff` detects
   exported API comparability changes; downstream validation remains required
   for unkeyed composite literals and provider interoperability. Spec:
-  `openspec/changes/public-api-compatibility-guardrails/`.
+  `openspec/specs/public-api-compatibility/spec.md`.
 - `complyctl get --from-oci-layout <path>` imports digest-pinned configured
   policies and complypacks from a local OCI image layout for air-gapped
   provisioning. (#892)
@@ -181,7 +181,7 @@
   `make test-post-create-registration` (no Docker/registry/network) and is
   wired into `ci_local.yml`. (#749)
   Spec:
-  `openspec/changes/fix-post-create-policy-anchor/specs/devcontainer-bundle-registration/spec.md`
+  `openspec/specs/devcontainer-bundle-registration/spec.md`
 - EvaluationLog steps now use the resolved plan ID to select their
   complypack source, preserving digest qualifiers when plan and
   requirement IDs differ. Requirement-scoped assessments retain exact
@@ -190,7 +190,7 @@
   JSON and YAML share this behavior; provider step names and historical
   reports remain unchanged. See
   [docs/EVIDENCE.md#step-source-qualification](docs/EVIDENCE.md#step-source-qualification).
-  Spec: `openspec/changes/fix-step-complypack-lookup/`.
+  Spec: `openspec/changes/archive/2026-12-15-fix-step-complypack-lookup/`.
 - **ci**: Stop requesting Packit builds, tests, and downstream updates for
   end-of-life Fedora 43; retain Fedora 44/45, Rawhide, and existing
   CentOS Stream 9/10 build and RPM smoke coverage.
@@ -228,7 +228,7 @@
   `.opencode/commands/uf.address-feedback.md`. These exceptions are not
   repairs; other commands and archived specs remain checked. Added
   `make test-pre-commit-scope` for isolated real-hook regression coverage.
-  Spec: `openspec/changes/fix-pre-commit-vendor-scope/specs/project-hook-scope/spec.md`
+  Spec: `openspec/specs/project-hook-scope/spec.md`
   (#972)
 
 - Acceptance-test lint findings resolved with request-local trust
