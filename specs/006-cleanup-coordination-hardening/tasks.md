@@ -241,10 +241,12 @@ workspace; Markdown framing is unambiguous.
 
 ### PR #1027 review follow-up
 
-- [ ] T054 [US2] Reject multiple complete embedded Markdown logs before
+- [x] T054 [US2] Reject multiple complete embedded Markdown logs before
   resolving membership. Preserve delimiter-lookalike support. Add
   distinct-reference inventory, preview, and run regressions proving
   global refusal and zero deletions; retain positive framing coverage.
+  Targeted race regressions fail on the original parser and pass with
+  the ambiguity check. Full CI-parity and council remain in T056.
 - [ ] T055 [US2] Bound Markdown embedding reads with `MaxReportBytes`;
   propagate read/size errors through `Markdown.Write` and the existing
   secondary formatter warning path. Cover exact/over-bound reads,

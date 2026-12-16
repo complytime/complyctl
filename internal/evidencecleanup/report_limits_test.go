@@ -125,3 +125,22 @@ func TestReportLimits_LargeKnownMembershipRetainsOnlyItsGroup(t *testing.T) {
 	assert.DirExists(t, filepath.Join(workspace, evaluation))
 	assert.FileExists(t, filepath.Join(workspace, report))
 }
+
+func TestReportLimits_LargeEligibleReportDoesNotRequireRetention(t *testing.T) {
+	workspace := t.TempDir()
+	requirePreviewSupport(t, workspace)
+	evaluation := addGroupEvaluation(t, workspace, "opa", "eligible", groupOldStart)
+	report := addGroupReport(t, workspace, "large", filepath.Join(evaluation, "first.json"))
+	padManagedReport(t, filepath.Join(workspace, report), reportpublication.MaxBytes+1)
+
+	preview, err := Preview(previewOptions(t, workspace))
+	require.NoError(t, err)
+	outcome := PreviewOutcome(preview, nil)
+	assert.Equal(t, 1, *outcome.Totals.Reports.WouldDelete)
+	assert.Equal(t, 1, *outcome.Totals.Evaluations.WouldDelete)
+	result, err := Run(executionOptions(t, workspace))
+	require.NoError(t, err)
+	assert.Nil(t, ExecutionOutcome(result, nil).Error)
+	assert.NoFileExists(t, filepath.Join(workspace, report))
+	assert.NoDirExists(t, filepath.Join(workspace, evaluation))
+}

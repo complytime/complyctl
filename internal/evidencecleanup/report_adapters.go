@@ -189,10 +189,50 @@ func parseInventoryMarkdown(data []byte) (*parsedReport, error) {
 	return parseInventoryLog(log)
 }
 
+// markdownLogClosings indexes the last exact closing fence of each length in
+// one pass. Reusing this index avoids rescanning the report for each lookalike.
+func markdownLogClosings(data []byte) map[int]int {
+	closings := make(map[int]int)
+	for start := 0; start < len(data); {
+		rest := data[start:]
+		fence := 0
+		for fence < len(rest) && rest[fence] == '`' {
+			fence++
+		}
+		if fence >= 3 && bytes.HasPrefix(rest[fence:], []byte(markdownLogSuffix)) {
+			closings[fence] = start
+		}
+		newline := bytes.IndexByte(rest, '\n')
+		if newline < 0 {
+			break
+		}
+		start += newline + 1
+	}
+	return closings
+}
+
+// hasCompleteMarkdownLog distinguishes an incomplete provider-authored opener
+// from a complete earlier section whose evidence membership cannot be ignored.
+func hasCompleteMarkdownLog(data []byte) bool {
+	closings := markdownLogClosings(data)
+	for end := len(data); end > 0; {
+		start, fence, ok := lastMarkdownLogStart(data[:end])
+		if !ok {
+			return false
+		}
+		bodyStart := start + len(markdownLogPrefix) + fence + len("yaml\n")
+		if closing, exists := closings[fence]; exists && closing > bodyStart {
+			return true
+		}
+		end = start
+	}
+	return false
+}
+
 // extractInventoryMarkdownLog returns the raw EvaluationLog bytes embedded by
 // the Markdown writer. It anchors on the last writer-shaped log start and
-// requires the matching-length closing fence, so provider text earlier in the
-// findings cannot shadow the real log.
+// requires the matching-length closing fence. Earlier complete sections refuse
+// membership, while incomplete delimiter lookalikes in findings remain allowed.
 func extractInventoryMarkdownLog(data []byte) ([]byte, error) {
 	idx, fence, ok := lastMarkdownLogStart(data)
 	if !ok {
@@ -200,6 +240,9 @@ func extractInventoryMarkdownLog(data []byte) ([]byte, error) {
 	}
 	if idx > 0 && bytes.HasSuffix(data[:idx], []byte(markdownLogPrefix)) {
 		return nil, fmt.Errorf("markdown lacks one unambiguous embedded EvaluationLog")
+	}
+	if hasCompleteMarkdownLog(data[:idx]) {
+		return nil, fmt.Errorf("markdown has ambiguous complete embedded EvaluationLogs")
 	}
 	body := data[idx+len(markdownLogPrefix)+fence+len("yaml\n"):]
 	closing := "\n" + strings.Repeat("`", fence) + markdownLogSuffix
