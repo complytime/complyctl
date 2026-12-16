@@ -629,6 +629,15 @@ report sharing an evaluation cannot prove the failing report has no
 other links. Restore the complete readable report before retrying;
 do not delete evidence to bypass this refusal.
 
+Exceeding the former 8 MiB report limit alone does not require retention.
+A fully parsed report within the supported bound follows normal cleanup
+eligibility; a separate blocker, such as missing evidence, retains its
+connected group. Markdown with multiple complete embedded EvaluationLogs
+refuses inventory because its membership is ambiguous. Incomplete
+delimiter lookalikes in findings remain supported. Markdown embedding
+also bounds its input read to 64 MiB; read/size failures use the existing
+secondary formatter warning path without writing partial Markdown.
+
 If a report cannot be restored within the supported bounds, or the
 aggregate byte/entry limits are exceeded, there is no force override.
 Quiesce writers or use a consistent filesystem snapshot to preserve the

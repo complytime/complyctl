@@ -3,17 +3,19 @@
 package output
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/log"
 	"github.com/gemaraproj/go-gemara"
 
 	"github.com/complytime/complyctl/internal/complytime"
+	"github.com/complytime/complyctl/internal/reportpublication"
 )
 
 // Markdown generates a human-readable compliance report in Markdown format.
@@ -137,15 +139,21 @@ func (m *Markdown) Write(outDir string) (string, error) {
 	m.writeSummary(&sb, now)
 	m.writeControlsTable(&sb)
 	m.writeFindings(&sb)
-	m.writeEvaluationLog(&sb)
+	if err := m.writeEvaluationLog(&sb); err != nil {
+		return "", fmt.Errorf("failed to embed evaluation log: %w", err)
+	}
+	filename := BuildReportFilename("report", m.policyID, m.evalLog.Target.Id, "md")
+	return writeMarkdownReport(outDir, filename, []byte(sb.String()))
+}
 
+// Keep publication separate from assembly so embedding failures cannot publish
+// an incomplete Markdown report or create its output directory.
+func writeMarkdownReport(outDir, filename string, data []byte) (string, error) {
 	if err := os.MkdirAll(outDir, 0755); err != nil {
 		return "", fmt.Errorf("failed to create output directory: %w", err)
 	}
-
-	filename := BuildReportFilename("report", m.policyID, m.evalLog.Target.Id, "md")
 	path := filepath.Join(outDir, filename)
-	if err := writeReportFile(path, []byte(sb.String())); err != nil {
+	if err := writeReportFile(path, data); err != nil {
 		return "", fmt.Errorf("failed to write markdown report: %w", err)
 	}
 
@@ -307,15 +315,31 @@ func markdownLogFence(data []byte) string {
 	return strings.Repeat("`", longest+1)
 }
 
-func (m *Markdown) writeEvaluationLog(sb *strings.Builder) {
+func readMarkdownEvaluationLog(path string) (data []byte, err error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open evaluation log: %w", err)
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	data, err = io.ReadAll(io.LimitReader(file, reportpublication.MaxReportBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read evaluation log: %w", err)
+	}
+	if len(data) > reportpublication.MaxReportBytes {
+		return nil, fmt.Errorf("evaluation log byte limit exceeded (%d bytes)",
+			reportpublication.MaxReportBytes)
+	}
+	return data, nil
+}
+
+func (m *Markdown) writeEvaluationLog(sb *strings.Builder) error {
 	if !m.embedLog || m.evaluationLog == "" {
-		return
+		return nil
 	}
 
-	data, err := os.ReadFile(m.evaluationLog)
+	data, err := readMarkdownEvaluationLog(m.evaluationLog)
 	if err != nil {
-		log.Warn("failed to read evaluation log for embedding", "path", m.evaluationLog, "error", err)
-		return
+		return err
 	}
 
 	fence := markdownLogFence(data)
@@ -327,4 +351,5 @@ func (m *Markdown) writeEvaluationLog(sb *strings.Builder) {
 	sb.WriteString("\n")
 	sb.WriteString(fence)
 	sb.WriteString("\n\n</details>\n")
+	return nil
 }

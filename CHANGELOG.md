@@ -191,7 +191,12 @@
   cannot be established still refuse inventory globally before any deletion.
   Markdown embedding now negotiates a backtick fence
   length that does not collide with the embedded EvaluationLog, so provider
-  findings containing the delimiter no longer invalidate the report. The
+  findings containing an incomplete delimiter lookalike no longer invalidate
+  the report. Multiple complete embedded logs refuse inventory before
+  deletion, rather than hiding earlier evidence links. Embedding reads use
+  the report bound and failures reach the secondary formatter warning path
+  without writing partial Markdown. Large reports within the supported bound
+  follow normal cleanup eligibility unless a separate blocker applies. The
   256 MiB aggregate and 10,000-entry caps remain global refusals. Spec:
   `specs/006-cleanup-coordination-hardening/`.
 - Devcontainer bundle registration now inserts mounted bundles inside the

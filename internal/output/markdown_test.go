@@ -3,6 +3,7 @@
 package output_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/complytime/complyctl/internal/complytime"
 	"github.com/complytime/complyctl/internal/output"
+	"github.com/complytime/complyctl/internal/reportpublication"
 )
 
 func mockGemaraEvalLogWithFindings() *gemara.EvaluationLog {
@@ -313,13 +315,52 @@ func TestMarkdown_EmbedEvaluationLog_MissingFile(t *testing.T) {
 	md.SetEmbedEvaluationLog(filepath.Join(outDir, "nonexistent.yaml"))
 
 	path, err := md.Write(outDir)
+	require.ErrorContains(t, err, "evaluation log")
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	assert.Empty(t, path)
+	entries, err := os.ReadDir(outDir)
 	require.NoError(t, err)
+	assert.Empty(t, entries, "embedding failure must not publish a partial report")
+}
 
-	data, err := os.ReadFile(path)
-	require.NoError(t, err)
-	content := string(data)
+func TestMarkdown_EmbedEvaluationLog_BoundedRead(t *testing.T) {
+	for _, extra := range []int64{0, 1} {
+		t.Run(fmt.Sprintf("limit+%d", extra), func(t *testing.T) {
+			root := t.TempDir()
+			input := filepath.Join(root, "log.yaml")
+			file, err := os.Create(input)
+			require.NoError(t, err)
+			size := int64(reportpublication.MaxReportBytes) + extra
+			require.NoError(t, file.Truncate(size))
+			require.NoError(t, file.Close())
+			outDir := filepath.Join(root, "reports")
+			md := output.NewMarkdown("policy", mockGemaraEvalLog())
+			md.SetEmbedEvaluationLog(input)
 
-	assert.NotContains(t, content, "<summary>Evaluation Log</summary>")
+			path, err := md.Write(outDir)
+			if extra > 0 {
+				require.ErrorContains(t, err, "byte limit exceeded")
+				assert.Empty(t, path)
+				assert.NoDirExists(t, outDir)
+			} else {
+				require.NoError(t, err)
+				info, err := os.Stat(path)
+				require.NoError(t, err)
+				assert.Greater(t, info.Size(), size, "the entire input must be embedded")
+			}
+		})
+	}
+}
+
+func TestMarkdown_EmbedEvaluationLog_ReadFailure(t *testing.T) {
+	root := t.TempDir()
+	md := output.NewMarkdown("policy", mockGemaraEvalLog())
+	md.SetEmbedEvaluationLog(root) // Opening succeeds, but reading a directory fails.
+	outDir := filepath.Join(root, "reports")
+	path, err := md.Write(outDir)
+	require.ErrorContains(t, err, "read evaluation log")
+	assert.Empty(t, path)
+	assert.NoDirExists(t, outDir)
 }
 
 func TestMarkdown_EvidenceEmptyDescriptionOmitted(t *testing.T) {

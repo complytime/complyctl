@@ -38,12 +38,15 @@ func TestMarkdownMembership_MultipleCompleteLogsRefuseBeforeMutation(t *testing.
 					string(log)+"\n"+sectionFence+markdownLogSuffix)
 			}
 			report := filepath.Join(reportDirectory, "report-ambiguous.md")
-			require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(workspace, report)), 0o700))
+			root, err := os.OpenRoot(workspace)
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, root.Close()) })
+			require.NoError(t, root.MkdirAll(reportDirectory, 0o700))
 			content := strings.Join(sections, "\nfindings between sections\n")
-			require.NoError(t, os.WriteFile(filepath.Join(workspace, report), []byte(content), 0o600))
+			require.NoError(t, root.WriteFile(report, []byte(content), 0o600))
 			before := groupSnapshot(t, workspace)
 
-			_, err := parseInventoryMarkdown([]byte(content))
+			_, err = parseInventoryMarkdown([]byte(content))
 			require.ErrorContains(t, err, "ambiguous")
 			inventory, err := InventoryReports(DiscoveryOptions{Workspace: workspace})
 			require.Error(t, err)

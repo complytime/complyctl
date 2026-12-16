@@ -247,14 +247,24 @@ workspace; Markdown framing is unambiguous.
   global refusal and zero deletions; retain positive framing coverage.
   Targeted race regressions fail on the original parser and pass with
   the ambiguity check. Full CI-parity and council remain in T056.
-- [ ] T055 [US2] Bound Markdown embedding reads with `MaxReportBytes`;
+- [x] T055 [US2] Bound Markdown embedding reads with `MaxReportBytes`;
   propagate read/size errors through `Markdown.Write` and the existing
   secondary formatter warning path. Cover exact/over-bound reads,
   unreadable input, and absence of partial Markdown output.
+  Focused race tests cover the boundary, missing/read-failing inputs,
+  no partial output, and continuation to a successful OSCAL formatter.
 - [ ] T056 [US2] Verify normal eligibility of otherwise valid reports
   above the former limit and localized retention with a separate blocker.
   Run relevant CI-parity checks and final local council review; record
   actual results without claiming epic-wide or native-matrix completion.
+  Normal large-report eligibility and localized-blocker regressions pass.
+  Full race/coverage, E2E, integration, lint, vet, Buf, and registration
+  checks pass locally. All four new helpers score below CRAP 30.
+  The committed CRAP baseline still fails with the same 16 regressions
+  reproduced on frozen `main`; its three remaining new-function
+  violations also exist there. The cached pre-push unit-test hook fails
+  its fixed 30-second timeout, reproduced on frozen `main`; no timeout,
+  baseline, or gate was changed. Final local council remains pending.
 
 **Checkpoint**: PR-2 review follow-up T054–T056 remains pending.
 
