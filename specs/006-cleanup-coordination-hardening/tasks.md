@@ -266,7 +266,14 @@ workspace; Markdown framing is unambiguous.
   its fixed 30-second timeout, reproduced on frozen `main`; no timeout,
   baseline, or gate was changed. Final local council remains pending.
 
-**Checkpoint**: PR-2 review follow-up T054–T056 remains pending.
+- [ ] T057 [US2] Centralize bounded byte consumption in
+  `internal/reportpublication.ReadBounded`. Keep explicit caller-selected
+  report/manifest limits, inventory pre-read size rejection, contextual
+  errors, and nil partial results. Test exact/over bounds, invalid limits,
+  read failures, and consumption limited to the bound plus one byte.
+  Revalidate all affected packages and rerun the full local council.
+
+**Checkpoint**: T054/T055 complete; T056/T057 remain pending.
 
 ---
 

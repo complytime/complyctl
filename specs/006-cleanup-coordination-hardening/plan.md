@@ -155,6 +155,11 @@ See [data-model.md](./data-model.md). Key design decisions:
    when the report's complete membership is trustworthy — read, size, parse,
    or evidence-resolution failures that hide references keep the global
    refusal (missing-bound-report precedent).
+   Publication, inventory, and Markdown embedding MUST share a
+   limit-parameterized reader in `internal/reportpublication`, retaining
+   each caller's confinement, identity checks, and selected byte limit.
+   The inventory's pre-read size rejection remains an optimization;
+   the shared reader MUST also reject growth beyond the bound.
 3. **Framing**: writer picks a collision-free fence length after a bounded
    embedding read and propagates embedding errors through the existing
    secondary formatter warning path. Parser anchors the last start
