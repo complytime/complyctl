@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/complytime/complyctl/internal/cache"
 	"github.com/complytime/complyctl/internal/cache/cachetest"
+	"github.com/complytime/complyctl/internal/workspacecoord"
 	"github.com/complytime/complypack/pkg/complypack"
 )
 
@@ -545,6 +547,69 @@ func TestComplypackSync_DigestChanged(t *testing.T) {
 	ps, ok := state3.GetComplypackState("example.com/complypacks/opa-bundle")
 	require.True(t, ok)
 	assert.Equal(t, cachetest.DigestE, ps.Digest, "state should reflect the updated digest")
+}
+
+func TestComplypackSync_BusyStateStorePreservesActiveCache(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("state directory locks require Linux or macOS")
+	}
+
+	const (
+		repository = "example.com/complypacks/opa-bundle"
+		evaluator  = "io.complytime.opa"
+		version    = "1.0.0"
+	)
+	cacheDir, dataDir := t.TempDir(), t.TempDir()
+	source := newMockComplypackSource()
+	source.seedComplypack(repository, evaluator, version, cachetest.DigestD, "old content")
+	state, err := cache.LoadState(dataDir)
+	require.NoError(t, err)
+	packs := cache.NewComplypackCache(cacheDir, state)
+	syncer := cache.NewComplypackSync(packs, state, source, dataDir, "")
+	fetched, err := syncer.SyncComplypack(t.Context(), repository, version)
+	require.NoError(t, err)
+	require.True(t, fetched)
+	path, _, err := packs.Lookup(evaluator, version)
+	require.NoError(t, err)
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+	previous, ok := state.GetComplypackState(repository)
+	require.True(t, ok)
+	require.NotEmpty(t, previous.InvalidationToken())
+
+	source.seedComplypack(repository, evaluator, version, cachetest.DigestE, "new content")
+	access, err := workspacecoord.Acquire(workspacecoord.Options{
+		Workspace: dataDir, Mode: workspacecoord.Exclusive,
+	})
+	require.NoError(t, err)
+	fetched, busyErr := syncer.SyncComplypack(t.Context(), repository, version)
+	require.NoError(t, access.Close())
+	require.ErrorIs(t, busyErr, workspacecoord.ErrBusy)
+	assert.False(t, fetched)
+
+	disk, err := cache.LoadState(dataDir)
+	require.NoError(t, err)
+	persisted, ok := disk.GetComplypackState(repository)
+	require.True(t, ok)
+	assert.Equal(t, cachetest.DigestD, persisted.Digest)
+	assert.Equal(t, previous.InvalidationToken(), persisted.InvalidationToken())
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.True(t, bytes.Equal(before, after), "busy sync replaced active content")
+
+	fetched, err = syncer.SyncComplypack(t.Context(), repository, version)
+	require.NoError(t, err)
+	assert.True(t, fetched)
+	disk, err = cache.LoadState(dataDir)
+	require.NoError(t, err)
+	persisted, ok = disk.GetComplypackState(repository)
+	require.True(t, ok)
+	assert.Equal(t, cachetest.DigestE, persisted.Digest)
+	assert.NotEmpty(t, persisted.InvalidationToken())
+	assert.NotEqual(t, previous.InvalidationToken(), persisted.InvalidationToken())
+	after, err = os.ReadFile(path)
+	require.NoError(t, err)
+	assert.False(t, bytes.Equal(before, after), "retry did not replace active content")
 }
 
 // TestComplypackSync_InvalidEvaluatorID verifies that a complypack with a

@@ -210,22 +210,24 @@ func (s *ComplypackSync) SyncComplypack(ctx context.Context, repository, version
 	}
 	defer result.Content.Close()
 
-	// Store the unpacked config and content into the ComplypackCache.
-	_, err = s.complypackCache.Store(result.Config, result.Content)
-	if err != nil {
-		return false, fmt.Errorf("failed to store complypack %s@%s: %w", repository, version, err)
-	}
-
 	// Use result.Config.Version (from the complypack's embedded config.json)
 	// instead of the OCI tag `version` for state tracking. Store() creates
 	// on-disk directories using config.Version (e.g., "1.0.0"), so state
 	// must record the same value to keep state ↔ filesystem consistent.
 	// See: https://github.com/complytime/complyctl/issues/694
 	if err := UpdateState(s.state, s.dataDir, func(latest *State) error {
-		return latest.UpdateComplypackStateWithVerification(
-			repository, result.Config.Version, remoteDigest, result.Config.EvaluatorID, verifyResult)
+		if err := latest.UpdateComplypackStateWithVerification(
+			repository, result.Config.Version, remoteDigest, result.Config.EvaluatorID,
+			verifyResult); err != nil {
+			return err
+		}
+		// A refused state lock must leave active cache content unchanged.
+		if _, err := s.complypackCache.Store(result.Config, result.Content); err != nil {
+			return fmt.Errorf("store complypack content: %w", err)
+		}
+		return nil
 	}); err != nil {
-		return false, fmt.Errorf("failed to save state after complypack sync: %w (complypack blobs are valid)", err)
+		return false, fmt.Errorf("publish complypack %s@%s: %w", repository, version, err)
 	}
 
 	return true, nil
