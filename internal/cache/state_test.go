@@ -519,14 +519,14 @@ func TestLoadState_ComplypackInvalidationPending_AbsentFieldIsFalse(t *testing.T
 
 	state, err := cache.LoadState(tmpDir)
 	require.NoError(t, err)
-	assert.False(t, state.HasPendingComplypackInvalidation("repo/pack"),
+	assert.False(t, state.HasPendingComplypackInvalidation("repo/pack", tmpDir),
 		"state written before the marker existed must load as not pending")
 }
 
 // TestUpdateComplypackStateWithVerification_MarksInvalidationPending verifies
-// a cache/state mutation marks invalidation pending, the marker survives
-// Save/Load, a re-sync does not lose an already-pending marker, and a
-// clear→update→re-arm cycle restores the marker after a completed
+// a cache/state mutation makes invalidation pending, the generation survives
+// Save/Load, a re-sync assigns a new pending generation, and a
+// complete→update→re-arm cycle requests invalidation after a completed
 // invalidation.
 func TestUpdateComplypackStateWithVerification_MarksInvalidationPending(t *testing.T) {
 	stateDir := t.TempDir()
@@ -535,33 +535,36 @@ func TestUpdateComplypackStateWithVerification_MarksInvalidationPending(t *testi
 
 	require.NoError(t, state.UpdateComplypackStateWithVerification(
 		"repo/pack", "1.0.0", cachetest.DigestA, "opa", nil))
-	assert.True(t, state.HasPendingComplypackInvalidation("repo/pack"),
+	assert.True(t, state.HasPendingComplypackInvalidation("repo/pack", stateDir),
 		"a cache/state mutation must mark invalidation pending")
 
 	require.NoError(t, cache.SaveState(state, stateDir))
 	reloaded, err := cache.LoadState(stateDir)
 	require.NoError(t, err)
-	assert.True(t, reloaded.HasPendingComplypackInvalidation("repo/pack"),
+	assert.True(t, reloaded.HasPendingComplypackInvalidation("repo/pack", stateDir),
 		"the marker must survive Save/Load")
 
 	require.NoError(t, reloaded.UpdateComplypackStateWithVerification(
 		"repo/pack", "1.0.1", cachetest.DigestB, "opa", nil))
-	assert.True(t, reloaded.HasPendingComplypackInvalidation("repo/pack"),
+	assert.True(t, reloaded.HasPendingComplypackInvalidation("repo/pack", stateDir),
 		"a re-sync must not lose an already-pending marker")
 
 	// Clear as a completed invalidation would; a later mutation must re-arm.
-	reloaded.ClearComplypackInvalidationPending("repo/pack")
-	assert.False(t, reloaded.HasPendingComplypackInvalidation("repo/pack"),
+	require.NoError(t, cache.SaveState(reloaded, stateDir))
+	ps, _ := reloaded.GetComplypackState("repo/pack")
+	require.NoError(t, cache.CompleteComplypackInvalidation(
+		reloaded, stateDir, "repo/pack", stateDir, ps.InvalidationToken()))
+	assert.False(t, reloaded.HasPendingComplypackInvalidation("repo/pack", stateDir),
 		"a completed invalidation must clear the marker")
 	require.NoError(t, reloaded.UpdateComplypackStateWithVerification(
 		"repo/pack", "1.0.2", cachetest.DigestC, "opa", nil))
-	assert.True(t, reloaded.HasPendingComplypackInvalidation("repo/pack"),
+	assert.True(t, reloaded.HasPendingComplypackInvalidation("repo/pack", stateDir),
 		"a later mutation must re-arm the marker after a clear")
 }
 
-// TestClearComplypackInvalidationPending verifies clearing drops a persisted
-// marker and is a safe no-op without one.
-func TestClearComplypackInvalidationPending(t *testing.T) {
+// TestCompleteComplypackInvalidation verifies persisted workspace completion,
+// empty-generation no-op behavior, and refusal of unknown mutation identities.
+func TestCompleteComplypackInvalidation(t *testing.T) {
 	t.Run("clears marker that survives save/load", func(t *testing.T) {
 		stateDir := t.TempDir()
 		state, err := cache.LoadState(stateDir)
@@ -569,13 +572,16 @@ func TestClearComplypackInvalidationPending(t *testing.T) {
 		require.NoError(t, state.UpdateComplypackStateWithVerification(
 			"repo/pack", "1.0.0", cachetest.DigestA, "opa", nil))
 
-		state.ClearComplypackInvalidationPending("repo/pack")
-		assert.False(t, state.HasPendingComplypackInvalidation("repo/pack"))
+		require.NoError(t, cache.SaveState(state, stateDir))
+		ps, _ := state.GetComplypackState("repo/pack")
+		require.NoError(t, cache.CompleteComplypackInvalidation(
+			state, stateDir, "repo/pack", stateDir, ps.InvalidationToken()))
+		assert.False(t, state.HasPendingComplypackInvalidation("repo/pack", stateDir))
 
 		require.NoError(t, cache.SaveState(state, stateDir))
 		reloaded, err := cache.LoadState(stateDir)
 		require.NoError(t, err)
-		assert.False(t, reloaded.HasPendingComplypackInvalidation("repo/pack"),
+		assert.False(t, reloaded.HasPendingComplypackInvalidation("repo/pack", stateDir),
 			"the cleared marker must survive Save/Load as false")
 	})
 
@@ -583,15 +589,18 @@ func TestClearComplypackInvalidationPending(t *testing.T) {
 		state := &cache.State{Complypacks: map[string]cache.PolicyState{
 			"repo/pack": {Version: "1.0.0", Digest: cachetest.DigestA, EvaluatorID: "opa"},
 		}}
-		state.ClearComplypackInvalidationPending("repo/pack")
+		require.NoError(t, cache.CompleteComplypackInvalidation(
+			state, t.TempDir(), "repo/pack", "workspace", ""))
 		ps, exists := state.GetComplypackState("repo/pack")
 		require.True(t, exists)
 		assert.False(t, ps.InvalidationPending)
 	})
 
-	t.Run("unknown repository is a no-op", func(t *testing.T) {
+	t.Run("unknown repository refuses a nonempty generation", func(t *testing.T) {
 		state := &cache.State{Complypacks: map[string]cache.PolicyState{}}
-		state.ClearComplypackInvalidationPending("repo/unknown")
-		assert.False(t, state.HasPendingComplypackInvalidation("repo/unknown"))
+		err := cache.CompleteComplypackInvalidation(
+			state, t.TempDir(), "repo/unknown", "workspace", "unknown-generation")
+		require.ErrorContains(t, err, "changed during invalidation")
+		assert.False(t, state.HasPendingComplypackInvalidation("repo/unknown", "workspace"))
 	})
 }

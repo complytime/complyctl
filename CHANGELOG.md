@@ -162,13 +162,22 @@
   observed in PR #1019 without weakening digest validation.
   Spec: _(none — test-only fixture correction, `skip_specs: true`)_.
 - Busy-workspace failures no longer silently strand a complypack refresh:
-  `complyctl get` records a pending-invalidation marker in `state.json` when a
+  `complyctl get` records an invalidation generation in `state.json` when a
   complypack cache/state mutation is persisted, retries the generated-artifacts
   invalidation on a later `get` even when the cached digest already matches,
   and fails closed with an actionable busy error stating the invalidation is
-  pending. The retry removes stale `.complytime/<evaluator>/` artifacts and
+  pending. Completion is scoped to the canonical workspace and repository,
+  so another workspace cannot consume its retry. Targeted, locked state
+  updates preserve concurrent changes, and an older retry cannot acknowledge
+  a newer complypack mutation. Legacy pending markers remain readable.
+  On Linux/macOS, competing state writers now fail promptly with retry
+  guidance rather than silently overwriting updates, including across
+  workspaces. Other platforms retain their existing uncoordinated behavior.
+  The retry removes stale `.complytime/<evaluator>/` artifacts and
   generation state, and the scan-time digest comparison remains the
-  defense-in-depth backstop. Spec:
+  defense-in-depth backstop. Filesystem-removal failures remain warnings;
+  crash-window durability is tracked separately in #1030. See
+  `docs/EVIDENCE.md`. Spec:
   `specs/006-cleanup-coordination-hardening/`.
 - Devcontainer bundle registration now inserts mounted bundles inside the
   `policies:` list via `.devcontainer/scripts/register-bundle-policy.sh`

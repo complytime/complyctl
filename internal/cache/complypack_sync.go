@@ -76,11 +76,11 @@ func (s *ComplypackSync) cacheExistsForState(ps PolicyState) bool {
 //
 // Caller obligation (006 US3, FR-012/FR-013): every successful state mutation
 // here — a fresh fetch or a local-cache-hit version switch — marks
-// PolicyState.InvalidationPending and persists it via SaveState. Callers that
-// mutate must then finish the generated-artifacts invalidation and clear the
-// marker (cmd/complyctl/cli's completeComplypackInvalidation); until they do,
-// the next `complyctl get` will retry it even across the incremental skip
-// below, which leaves the marker untouched.
+// a unique PolicyState.InvalidationGeneration through UpdateState. Callers
+// finish generated-artifacts invalidation and record completion for their
+// canonical workspace (cmd/complyctl/cli's completeComplypackInvalidation).
+// Every workspace independently retries across the incremental skip below;
+// completion never acknowledges a concurrently created newer generation.
 //
 // Returns (true, nil) when a fetch occurred, (false, nil) when the local cache
 // was already up-to-date (incremental skip), or (false, err) on failure.
@@ -221,10 +221,10 @@ func (s *ComplypackSync) SyncComplypack(ctx context.Context, repository, version
 	// on-disk directories using config.Version (e.g., "1.0.0"), so state
 	// must record the same value to keep state ↔ filesystem consistent.
 	// See: https://github.com/complytime/complyctl/issues/694
-	if err := s.state.UpdateComplypackStateWithVerification(repository, result.Config.Version, remoteDigest, result.Config.EvaluatorID, verifyResult); err != nil {
-		return false, err
-	}
-	if err := SaveState(s.state, s.dataDir); err != nil {
+	if err := UpdateState(s.state, s.dataDir, func(latest *State) error {
+		return latest.UpdateComplypackStateWithVerification(
+			repository, result.Config.Version, remoteDigest, result.Config.EvaluatorID, verifyResult)
+	}); err != nil {
 		return false, fmt.Errorf("failed to save state after complypack sync: %w (complypack blobs are valid)", err)
 	}
 
@@ -268,13 +268,10 @@ func (s *ComplypackSync) tryLocalCacheHit(
 	// check (localState.Digest == remoteDigest) can skip redundant
 	// fetches on subsequent runs. Using a local content digest would
 	// cause a permanent mismatch and force re-fetches every time.
-	if err := s.state.UpdateComplypackStateWithVerification(
-		repository, version, remoteDigest,
-		localState.EvaluatorID, verifyResult,
-	); err != nil {
-		return false, err
-	}
-	if err := SaveState(s.state, s.dataDir); err != nil {
+	if err := UpdateState(s.state, s.dataDir, func(latest *State) error {
+		return latest.UpdateComplypackStateWithVerification(
+			repository, version, remoteDigest, localState.EvaluatorID, verifyResult)
+	}); err != nil {
 		return false, err
 	}
 

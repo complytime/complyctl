@@ -174,7 +174,7 @@ governance/          # compliance governance artifacts
 ├── policies/        # policy definitions
 └── threats/         # threat models
 internal/
-├── cache/           # OCI layout cache management
+├── cache/           # OCI caches and coordinated latest-state updates
 ├── complytime/      # workspace config and export logic
 ├── doctor/          # pre-flight diagnostics
 ├── evidencecleanup/ # report/evaluation grouping, preview, confined expiry
@@ -184,7 +184,7 @@ internal/
 ├── reportpublication/ # pure first-party report manifest types and validation
 ├── terminal/        # TUI components (spinner, bubbles)
 ├── version/         # version info (injected via ldflags)
-└── workspacecoord/  # workspace locks and provider activity records
+└── workspacecoord/  # directory locks and workspace provider activity records
 openspec/            # OpenSpec tactical specification schemas
 pkg/
 ├── log/             # structured logging
@@ -382,11 +382,17 @@ packages organized by domain responsibility.
 
 ## Recent Changes
 - retry-safe-complypack-invalidation (006 US3): complypack state updates
-  persist `PolicyState.InvalidationPending` (`invalidation_pending`) via
-  `SaveState`. `complyctl get` retries generation invalidation for the same
-  workspace even when the cached digest matches. Coordination failures retain
-  the marker and fail closed with retry guidance; completed invalidation clears
-  it. Filesystem-removal failures remain warnings backed by scan-time digest
+  persist `PolicyState.InvalidationGeneration`; `InvalidationCompleted`
+  acknowledges that generation per canonical workspace and repository.
+  `UpdateState` serializes targeted latest-state writes across policy sync,
+  complypack sync, metadata updates, and invalidation completion.
+  Linux/macOS state writers use nonblocking exclusive data-directory locks;
+  other platforms retain existing uncoordinated non-cleanup behavior.
+  `complyctl get` retries even when the cached digest matches; one workspace
+  cannot consume another's retry or acknowledge a newer generation.
+  Legacy `invalidation_pending` markers remain readable.
+  Coordination failures fail closed with retry guidance.
+  Filesystem-removal failures remain warnings backed by scan-time digest
   checks. Durability follow-up: #1030. See
   `specs/006-cleanup-coordination-hardening/`.
 - provider-discovery-recovery (006 US1): a completed discovery-only

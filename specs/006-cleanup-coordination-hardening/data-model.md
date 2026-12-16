@@ -57,6 +57,30 @@ behavior.
 - **Backstop**: `IsFresh` digest comparison forces regeneration on mismatch even
   if invalidation was skipped.
 
+### Persisted Complypack Invalidation State
+
+- **Location**: User-scoped `state.json`, inside each complypack entry
+  keyed by repository.
+- **Fields**: `invalidation_generation` is an opaque mutation identity;
+  `invalidation_completed` maps absolute, symlink-resolved workspace
+  paths to the generation each workspace acknowledged.
+- **Mutation**: A fresh fetch or cached-version switch assigns a new
+  generation and resets completions. Paths accumulate within a generation
+  until the next mutation replaces that map.
+- **Completion**: Only the exact generation invalidated in that workspace
+  is acknowledged. A newer generation refuses the older completion.
+  Missing completion requests invalidation even on a matching digest.
+- **Legacy input**: `invalidation_pending` is read-only compatibility
+  state. Its stable token is acknowledged independently per workspace.
+  Entries without either generation or legacy marker remain unchanged.
+- **Persistence**: Linux/macOS writers apply targeted latest-state
+  mutations under a nonblocking exclusive data-directory lock. Busy
+  writers fail promptly with retry guidance; unavailable locking fails
+  closed. Other platforms retain existing uncoordinated behavior.
+  Network fetching and workspace invalidation do not hold this lock.
+- **Limits**: Filesystem-removal retry and cache/state crash-window
+  durability remain separate follow-ups in #1030.
+
 ## Report Publication Manifest
 
 - **Location**: `{workspace}/.complytime/coordination/report-publications/`

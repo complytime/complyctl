@@ -166,10 +166,9 @@ func (s *Sync) SyncPolicy(ctx context.Context, policyID, version string) (bool, 
 		return false, fmt.Errorf("policy %s@%s: install failed: %w", policyID, version, err)
 	}
 
-	if err := s.state.UpdatePolicyStateWithVerification(policyID, version, remoteDigest, verifyResult); err != nil {
-		return false, err
-	}
-	if err := SaveState(s.state, s.dataDir); err != nil {
+	if err := UpdateState(s.state, s.dataDir, func(latest *State) error {
+		return latest.UpdatePolicyStateWithVerification(policyID, version, remoteDigest, verifyResult)
+	}); err != nil {
 		return false, fmt.Errorf("failed to save state after sync: %w (policy blobs are valid)", err)
 	}
 

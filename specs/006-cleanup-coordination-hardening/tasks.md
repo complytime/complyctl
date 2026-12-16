@@ -236,10 +236,14 @@ retry reliably re-invalidates; no stale artifacts remain.
   persist a pending-invalidation marker at mutation time honored on retry.
   Touch `cmd/complyctl/cli/get.go` (`syncSingleComplypack`) and/or
   `internal/cache/complypack_sync.go` (`SyncComplypack`).
-  Chose the pending-marker alternative: `PolicyState.InvalidationPending` is
-  set by `UpdateComplypackStateWithVerification` and persisted by the existing
-  `SaveState` in `ComplypackSync`, so no exclusive lock is held across the
-  network fetch (`internal/cache/state.go`; `complypack_sync.go` doc only).
+  Chose the pending-state alternative. After PR #1029 feedback,
+  `UpdateComplypackStateWithVerification` assigns an opaque
+  `InvalidationGeneration`; `ComplypackSync` persists it through
+  `UpdateState`. Completion is recorded per canonical workspace and
+  repository, while `InvalidationPending` is read-only legacy input.
+  On Linux/macOS, targeted latest-state writes take an exclusive
+  data-directory lock; no lock spans network fetching. Other platforms
+  retain their existing uncoordinated non-cleanup behavior.
 - [x] T024 [US3] Remove the silent skip: a retry with a matching digest must still
   invalidate when a pending invalidation exists
   (`cmd/complyctl/cli/get.go`, `completeComplypackInvalidation`).
@@ -251,11 +255,20 @@ retry reliably re-invalidates; no stale artifacts remain.
   helper-level retry is `TestComplypackInvalidation_BusyThenRetry`, and the
   wiring through `syncComplypacks` (incremental skip → marker-driven
   invalidation) is `TestComplypackInvalidation_SyncBusyThenRetry`.
+  `TestComplypackInvalidation_WorkspacesKeepIndependentRetries`
+  proves B cannot consume A's retry and workspace aliases share a
+  completion. `state_update_test.go` covers unrelated updates surviving
+  completion, refusal of newer same-digest generations, legacy markers,
+  and concurrent writers retaining every reported successful update.
 - [x] T025 [US3] Return an actionable busy error with explicit retry semantics;
   do not leave "mutated but not invalidated" state.
   The busy error wraps `workspacecoord.ErrBusy` and names the pending
   invalidation plus the `complyctl get` retry; the marker stays set so the
   retry re-invalidates (`get.go` `completeComplypackInvalidation`).
+  State-store contention is distinguished from workspace contention.
+  Lock-capability/permission errors require recovery, not blind retries.
+  `state_update_internal_test.go` covers the uncoordinated update path
+  and validation/save failures without changing the caller's snapshot.
 
 ### Tests
 

@@ -27,19 +27,27 @@ const (
 	us3PolicyID   = "test-policy"
 )
 
+func us3Workspace(t *testing.T) string {
+	t.Helper()
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	return workspace
+}
+
 // seedUS3Invalidation seeds a workspace whose complypack cache entry carries
-// the pending-invalidation marker (as a busy get would have left behind),
+// a legacy pending-invalidation marker, which current hosts still honor,
 // plus the generated artifacts and generation state that invalidation must
 // remove. The cached digest matches the remote digest, so the helper-level
 // tests below stand in for that retry: they call completeComplypackInvalidation
 // directly with fetched=false instead of running SyncComplypack's incremental
 // skip. The end-to-end wiring through syncComplypacks is covered by
-// TestComplypackInvalidation_SyncBusyThenRetry.
+// TestComplypackInvalidation_SyncBusyThenRetry, including the generation
+// metadata current writers leave after a busy failure.
 func seedUS3Invalidation(
 	t *testing.T, evaluatorID string, pending bool,
 ) (baseDir, dataDir string) {
 	t.Helper()
-	baseDir = t.TempDir()
+	baseDir = us3Workspace(t)
 	dataDir = t.TempDir()
 
 	evalDir := filepath.Join(baseDir, complytime.WorkspaceDir, us3Evaluator)
@@ -127,7 +135,7 @@ func TestComplypackInvalidation_BusyThenRetry(t *testing.T) {
 		"the retry error must attribute the update to the earlier invocation")
 
 	// The busy failure must not clear the marker or remove anything.
-	assert.True(t, state.HasPendingComplypackInvalidation(us3Repository))
+	assert.True(t, state.HasPendingComplypackInvalidation(us3Repository, baseDir))
 	assert.Contains(t, us3StateJSON(t, dataDir), "invalidation_pending")
 	us3ArtifactsIntact(t, baseDir)
 
@@ -139,10 +147,10 @@ func TestComplypackInvalidation_BusyThenRetry(t *testing.T) {
 	require.NoError(t,
 		completeComplypackInvalidation(state, us3Repository, baseDir, dataDir, false))
 
-	assert.False(t, state.HasPendingComplypackInvalidation(us3Repository),
+	assert.False(t, state.HasPendingComplypackInvalidation(us3Repository, baseDir),
 		"successful invalidation must clear the marker")
-	assert.NotContains(t, us3StateJSON(t, dataDir), "invalidation_pending",
-		"omitempty must drop the cleared marker from state.json")
+	assert.Contains(t, us3StateJSON(t, dataDir), "invalidation_completed",
+		"the workspace completion must be persisted")
 	us3ArtifactsRemoved(t, baseDir)
 }
 
@@ -181,7 +189,7 @@ func TestComplypackInvalidation_UnresolvedActivityRequiresRecovery(t *testing.T)
 		assert.Contains(t, err.Error(), "invalidation is pending")
 		assert.Contains(t, err.Error(), "then rerun `complyctl get`")
 		assert.NotContains(t, err.Error(), "will complete it")
-		assert.True(t, state.HasPendingComplypackInvalidation(us3Repository))
+		assert.True(t, state.HasPendingComplypackInvalidation(us3Repository, baseDir))
 		assert.Equal(t, stateBefore, us3StateJSON(t, dataDir))
 		us3ArtifactsIntact(t, baseDir)
 		recordAfter, err := os.ReadFile(activity.Path())
@@ -196,7 +204,7 @@ func TestComplypackInvalidation_UnresolvedActivityRequiresRecovery(t *testing.T)
 	require.NoError(t, err)
 	require.NoError(t,
 		completeComplypackInvalidation(state, us3Repository, baseDir, dataDir, false))
-	assert.NotContains(t, us3StateJSON(t, dataDir), "invalidation_pending")
+	assert.False(t, state.HasPendingComplypackInvalidation(us3Repository, baseDir))
 	us3ArtifactsRemoved(t, baseDir)
 }
 
@@ -262,7 +270,8 @@ func TestCompleteComplypackInvalidation_Decision(t *testing.T) {
 			}
 			reloaded, err := cache.LoadState(dataDir)
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantPendingAfter, reloaded.HasPendingComplypackInvalidation(us3Repository))
+			assert.Equal(t, tt.wantPendingAfter,
+				reloaded.HasPendingComplypackInvalidation(us3Repository, baseDir))
 		})
 	}
 }
@@ -310,10 +319,10 @@ func TestComplypackInvalidation_SyncSkipKeepsPendingMarker(t *testing.T) {
 	fetched, err := syncer.SyncComplypack(context.Background(), "packs/pack", digestValue)
 	require.NoError(t, err)
 	assert.True(t, fetched, "a first sync with no cached entry must fetch")
-	require.True(t, state.HasPendingComplypackInvalidation("packs/pack"),
+	require.True(t, state.HasPendingComplypackInvalidation("packs/pack", cacheDir),
 		"the fetch must mark invalidation pending")
 	stateAfterFetch := us3StateJSON(t, dataDir)
-	assert.Contains(t, stateAfterFetch, "invalidation_pending",
+	assert.Contains(t, stateAfterFetch, "invalidation_generation",
 		"SyncComplypack must persist the marker with the mutation")
 
 	// Retry as the next get invocation would: reload state from disk; the
@@ -327,7 +336,7 @@ func TestComplypackInvalidation_SyncSkipKeepsPendingMarker(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, fetched, "a matching digest with cached content must skip")
 
-	assert.True(t, retryState.HasPendingComplypackInvalidation("packs/pack"),
+	assert.True(t, retryState.HasPendingComplypackInvalidation("packs/pack", cacheDir),
 		"the incremental skip must leave the pending marker set")
 	assert.Equal(t, stateAfterFetch, us3StateJSON(t, dataDir),
 		"the incremental skip must not rewrite state.json")
@@ -343,7 +352,7 @@ func TestComplypackInvalidation_SyncSkipKeepsPendingMarker(t *testing.T) {
 func TestComplypackInvalidation_SyncBusyThenRetry(t *testing.T) {
 	layoutPath, digestValue := createLocalComplypackLayoutForCLI(t)
 	guard := installLocalModeInitializerGuards(t)
-	baseDir := t.TempDir()
+	baseDir := us3Workspace(t)
 	options := &getOptions{
 		cacheDir:      t.TempDir(),
 		dataDir:       t.TempDir(),
@@ -377,7 +386,7 @@ func TestComplypackInvalidation_SyncBusyThenRetry(t *testing.T) {
 	require.ErrorIs(t, err, workspacecoord.ErrBusy)
 	assert.Contains(t, err.Error(), "complypack packs/pack updated",
 		"a fresh fetch must be reported as an update in this invocation")
-	assert.Contains(t, us3StateJSON(t, options.dataDir), "invalidation_pending",
+	assert.Contains(t, us3StateJSON(t, options.dataDir), "invalidation_generation",
 		"the busy failure must leave the persisted marker behind")
 	assert.DirExists(t, evalDir)
 	gen, genErr := policy.LoadGenerationState(baseDir, us3PolicyID)
@@ -392,11 +401,74 @@ func TestComplypackInvalidation_SyncBusyThenRetry(t *testing.T) {
 	// the marker clear.
 	require.NoError(t,
 		options.syncComplypacks(context.Background(), config, baseDir, nil, nil))
-	assert.NotContains(t, us3StateJSON(t, options.dataDir), "invalidation_pending",
-		"the retried invalidation must clear the persisted marker")
+	reloaded, err := cache.LoadState(options.dataDir)
+	require.NoError(t, err)
+	assert.False(t, reloaded.HasPendingComplypackInvalidation("packs/pack", baseDir),
+		"the retried invalidation must persist this workspace's completion")
 	assert.NoDirExists(t, evalDir)
 	gen, genErr = policy.LoadGenerationState(baseDir, us3PolicyID)
 	require.NoError(t, genErr)
 	assert.Nil(t, gen)
+	assertLocalModeInitializersUnused(t, guard)
+}
+
+func TestComplypackInvalidation_WorkspacesKeepIndependentRetries(t *testing.T) {
+	layoutPath, digestValue := createLocalComplypackLayoutForCLI(t)
+	guard := installLocalModeInitializerGuards(t)
+	options := &getOptions{
+		cacheDir: t.TempDir(), dataDir: t.TempDir(), fromOCILayout: layoutPath,
+	}
+	config := &complytime.WorkspaceConfig{Complypacks: []complytime.PolicyEntry{{
+		ID: "pack", URL: "registry.example.com/packs/pack@" + digestValue,
+	}}}
+	workspaceA, workspaceB := us3Workspace(t), us3Workspace(t)
+	const evaluator = "io.complytime.test"
+	for _, workspace := range []string{workspaceA, workspaceB} {
+		require.NoError(t, os.MkdirAll(
+			filepath.Join(workspace, complytime.WorkspaceDir, evaluator), 0750))
+		require.NoError(t, policy.SaveGenerationState(workspace, us3PolicyID,
+			&policy.GenerationState{
+				PolicyID: us3PolicyID, PolicyDigest: cachetest.DigestA,
+				EvaluatorIDs: []string{evaluator},
+			}))
+	}
+	access, err := workspacecoord.Acquire(workspacecoord.Options{
+		Workspace: workspaceA, Mode: workspacecoord.Shared,
+	})
+	require.NoError(t, err)
+	closed := false
+	t.Cleanup(func() {
+		if !closed {
+			assert.NoError(t, access.Close())
+		}
+	})
+	require.ErrorIs(t,
+		options.syncComplypacks(context.Background(), config, workspaceA, nil, nil),
+		workspacecoord.ErrBusy)
+
+	require.NoError(t,
+		options.syncComplypacks(context.Background(), config, workspaceB, nil, nil))
+	assert.NoDirExists(t, filepath.Join(workspaceB, complytime.WorkspaceDir, evaluator))
+	assert.DirExists(t, filepath.Join(workspaceA, complytime.WorkspaceDir, evaluator))
+	state, err := cache.LoadState(options.dataDir)
+	require.NoError(t, err)
+	assert.True(t, state.HasPendingComplypackInvalidation("packs/pack", workspaceA))
+	assert.False(t, state.HasPendingComplypackInvalidation("packs/pack", workspaceB))
+
+	require.NoError(t, access.Close())
+	closed = true
+	alias := filepath.Join(t.TempDir(), "workspace-alias")
+	require.NoError(t, os.Symlink(workspaceA, alias))
+	require.NoError(t,
+		options.syncComplypacks(context.Background(), config, alias, nil, nil))
+	assert.NoDirExists(t, filepath.Join(workspaceA, complytime.WorkspaceDir, evaluator))
+	generation, err := policy.LoadGenerationState(workspaceA, us3PolicyID)
+	require.NoError(t, err)
+	assert.Nil(t, generation)
+	state, err = cache.LoadState(options.dataDir)
+	require.NoError(t, err)
+	assert.False(t, state.HasPendingComplypackInvalidation("packs/pack", workspaceA))
+	ps, _ := state.GetComplypackState("packs/pack")
+	assert.Len(t, ps.InvalidationCompleted, 2, "aliases must share one completion identity")
 	assertLocalModeInitializersUnused(t, guard)
 }
