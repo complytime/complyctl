@@ -174,8 +174,10 @@ scan exit-code contract and can permanently block all evidence cleanup.
 **Independent Test**: Generate a ~9 MiB report and a report whose findings text
 embeds the full `<details>`/` ```yaml ` log delimiter; confirm both scans exit 0,
 both bind to the publication manifest, and `clean --dry-run` plans independent
-groups while clearly retaining only the affected group when a report of
-establishable membership exceeds the new bound. Also make an unreadable or
+groups while clearly retaining only the affected group when a fully parsed
+large report has a separate bounded blocker, such as missing evidence.
+Size above the former limit alone MUST NOT require retention.
+Also make an unreadable or
 over-bound report an evaluation's only reference and confirm cleanup refuses
 the workspace and deletes nothing.
 
@@ -186,7 +188,8 @@ the workspace and deletes nothing.
    to the manifest without reading it unboundedly into memory.
 2. **Given** a managed report above the former 8 MiB limit whose references
    are established reliably (fully read and parsed under a supported raised
-   bound or streaming), **When** `clean --dry-run` or `clean --older-than`
+   bound or streaming) and a separate bounded blocker, such as a missing
+   evidence file, **When** `clean --dry-run` or `clean --older-than`
    runs, **Then** only that report's connected group is retained with an
    explicit reason and all other groups remain plannable/removable.
 3. **Given** a legacy report above the former 8 MiB limit, written before
@@ -205,6 +208,14 @@ the workspace and deletes nothing.
    `clean --older-than` runs, **Then** cleanup refuses inventory globally with
    a `CodeDiscovery` reason, retains the affected evaluation(s), and deletes no
    evidence, even when another readable report also references one of them.
+7. **Given** a Markdown report containing multiple complete embedded
+   EvaluationLogs, **When** cleanup inventories it, **Then** inventory
+   MUST refuse globally before mutation because membership is ambiguous.
+   A delimiter lookalike without a complete log MUST NOT cause refusal.
+8. **Given** an EvaluationLog selected for Markdown embedding exceeds
+   the supported report bound or cannot be read, **When** formatting
+   runs, **Then** the formatter MUST return an error through the existing
+   secondary-formatter warning path without writing a partial report.
 
 ---
 
@@ -358,6 +369,8 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
 - **FR-015**: Report reads MUST remain bounded (no unbounded in-memory reads),
   while reports larger than the current 8 MiB bound MUST be supported through a
   raised bound and/or streaming/chunked validation.
+  Markdown embedding MUST apply the report bound before fence selection
+  and propagate read/size errors to the secondary formatter warning path.
 - **FR-016**: A per-report read/size failure MUST be localized to the
   affected report's connected group as an explicit reason, and MUST NOT
   globally refuse cleanup inventory for unrelated groups, only when the
@@ -369,12 +382,16 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
   globally rather than treat potentially referenced evaluations as
   independent orphans, and another report referencing the same evaluation
   MUST NOT be treated as proof that the failing report has no other links.
+  A fully parsed report within the supported bound MUST follow normal
+  cleanup eligibility; exceeding the former bound alone is not a blocker.
 - **FR-017**: Legacy oversized reports already on disk MUST NOT prevent cleanup
   of independent groups when their complete group membership is trustworthy;
   the FR-016 global-refusal boundary applies otherwise.
 - **FR-018**: Markdown report framing MUST be unambiguous: the writer MUST
   choose a fence length absent from the embedded log, and the parser MUST anchor
   on the last log-start delimiter with an exact matching suffix.
+  The parser MUST distinguish delimiter lookalikes from multiple complete
+  embedded logs and refuse ambiguous authoritative membership.
 - **FR-019**: The system MUST NOT escape or mutate the embedded YAML log
   content to achieve unambiguous framing.
 - **FR-020**: The aggregate inventory caps (total bytes and entry count) MUST be
@@ -420,9 +437,10 @@ constant, absent `✅ ... completed` output, and reconciled tasks with citations
 - **SC-003**: A scan producing a report above 8 MiB exits 0 and the report is
   bound to the manifest.
 - **SC-004**: With one report above the former 8 MiB limit whose references
-  are established reliably present, cleanup plans/removes all independent
-  groups and reports an explicit retained reason for only the affected
-  group.
+  are established reliably and which has a separate bounded blocker,
+  cleanup plans/removes all independent groups and reports an explicit
+  retained reason for only the affected group. Without a separate
+  blocker, the report follows normal cleanup eligibility.
 - **SC-005**: A writer-produced Markdown report whose findings text contains the
   full delimiter literal validates and inventories, with the extracted log
   matching byte-for-byte.

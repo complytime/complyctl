@@ -239,7 +239,22 @@ workspace; Markdown framing is unambiguous.
   aggregate budget is covered by
   `TestInventoryReportEntry_AggregateByteLimitRemainsGlobal`.
 
-**Checkpoint**: HIGH-severity wedge closed; PR-2 ready.
+### PR #1027 review follow-up
+
+- [ ] T054 [US2] Reject multiple complete embedded Markdown logs before
+  resolving membership. Preserve delimiter-lookalike support. Add
+  distinct-reference inventory, preview, and run regressions proving
+  global refusal and zero deletions; retain positive framing coverage.
+- [ ] T055 [US2] Bound Markdown embedding reads with `MaxReportBytes`;
+  propagate read/size errors through `Markdown.Write` and the existing
+  secondary formatter warning path. Cover exact/over-bound reads,
+  unreadable input, and absence of partial Markdown output.
+- [ ] T056 [US2] Verify normal eligibility of otherwise valid reports
+  above the former limit and localized retention with a separate blocker.
+  Run relevant CI-parity checks and final local council review; record
+  actual results without claiming epic-wide or native-matrix completion.
+
+**Checkpoint**: PR-2 review follow-up T054–T056 remains pending.
 
 ---
 

@@ -155,8 +155,13 @@ See [data-model.md](./data-model.md). Key design decisions:
    when the report's complete membership is trustworthy — read, size, parse,
    or evidence-resolution failures that hide references keep the global
    refusal (missing-bound-report precedent).
-3. **Framing**: writer picks a collision-free fence length; parser anchors last
-   start delimiter + exact suffix; YAML bytes untouched.
+3. **Framing**: writer picks a collision-free fence length after a bounded
+   embedding read and propagates embedding errors through the existing
+   secondary formatter warning path. Parser anchors the last start
+   delimiter + exact suffix, rejects earlier complete embedded logs,
+   and tolerates incomplete delimiter lookalikes; YAML bytes untouched.
+   Fully parsed large reports follow normal cleanup eligibility unless
+   a separate bounded blocker requires group retention.
 4. **Invalidation**: acquire coordination before mutation, or persist a pending
    invalidation honored on retry; add busy-then-retry test.
 5. **Cleanup**: shared constants/allowlist; move age window under lock; delete
