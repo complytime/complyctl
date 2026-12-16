@@ -242,12 +242,9 @@ func readBoundedInventoryFile(dir *os.File, name string, maxBytes int) (
 	if identity.Size() > int64(maxBytes) {
 		return nil, nil, fmt.Errorf("inventory file byte limit exceeded (%d bytes)", maxBytes)
 	}
-	data, err = io.ReadAll(io.LimitReader(file, int64(maxBytes)+1))
+	data, err = reportpublication.ReadBounded(file, int64(maxBytes))
 	if err != nil {
-		return nil, nil, fmt.Errorf("read inventory file: %w", err)
-	}
-	if len(data) > maxBytes {
-		return nil, nil, fmt.Errorf("inventory file byte limit exceeded (%d bytes)", maxBytes)
+		return nil, nil, fmt.Errorf("inventory file %w", err)
 	}
 	return data, identity, nil
 }

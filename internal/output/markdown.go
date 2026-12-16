@@ -5,7 +5,6 @@ package output
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -321,13 +320,9 @@ func readMarkdownEvaluationLog(path string) (data []byte, err error) {
 		return nil, fmt.Errorf("open evaluation log: %w", err)
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	data, err = io.ReadAll(io.LimitReader(file, reportpublication.MaxReportBytes+1))
+	data, err = reportpublication.ReadBounded(file, reportpublication.MaxReportBytes)
 	if err != nil {
 		return nil, fmt.Errorf("read evaluation log: %w", err)
-	}
-	if len(data) > reportpublication.MaxReportBytes {
-		return nil, fmt.Errorf("evaluation log byte limit exceeded (%d bytes)",
-			reportpublication.MaxReportBytes)
 	}
 	return data, nil
 }

@@ -186,8 +186,9 @@
 - Report publication and cleanup inventory now tolerate large reports: report
   bodies are read with a bounded 64 MiB per-report limit, while the 8 MiB limit
   continues to bound publication manifests. Reports above the former limit
-  can now establish their evidence links; bounded failures retain only their
-  connected group. Unreadable or over-limit reports whose full membership
+  can now establish their evidence links; bounded failures with complete,
+  trustworthy membership retain only their connected group.
+  Unreadable or over-limit reports whose full membership
   cannot be established still refuse inventory globally before any deletion.
   Markdown embedding now negotiates a backtick fence
   length that does not collide with the embedded EvaluationLog, so provider
@@ -195,7 +196,9 @@
   the report. Multiple complete embedded logs refuse inventory before
   deletion, rather than hiding earlier evidence links. Embedding reads use
   the report bound and failures reach the secondary formatter warning path
-  without writing partial Markdown. Large reports within the supported bound
+  without publishing a Markdown report; other formats can still succeed.
+  Publication, inventory, and embedding share bounded byte consumption with
+  explicit report/manifest limits. Large reports within the supported bound
   follow normal cleanup eligibility unless a separate blocker applies. The
   256 MiB aggregate and 10,000-entry caps remain global refusals. Spec:
   `specs/006-cleanup-coordination-hardening/`.

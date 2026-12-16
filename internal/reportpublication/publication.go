@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package reportpublication defines first-party report publication bindings.
-// It performs no filesystem I/O and makes no provider allocation claims.
+// It opens no filesystem paths and makes no provider allocation claims.
 package reportpublication
 
 import (

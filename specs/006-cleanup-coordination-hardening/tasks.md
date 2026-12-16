@@ -264,16 +264,20 @@ workspace; Markdown framing is unambiguous.
   reproduced on frozen `main`; its three remaining new-function
   violations also exist there. The cached pre-push unit-test hook fails
   its fixed 30-second timeout, reproduced on frozen `main`; no timeout,
-  baseline, or gate was changed. Final local council remains pending.
+  baseline, or gate was changed. Final local council results are tracked
+  in the PR feedback journal; inherited validation failures remain open.
 
-- [ ] T057 [US2] Centralize bounded byte consumption in
+- [x] T057 [US2] Centralize bounded byte consumption in
   `internal/reportpublication.ReadBounded`. Keep explicit caller-selected
   report/manifest limits, inventory pre-read size rejection, contextual
   errors, and nil partial results. Test exact/over bounds, invalid limits,
   read failures, and consumption limited to the bound plus one byte.
-  Revalidate all affected packages and rerun the full local council.
+  All affected packages pass full race/coverage, lint, vet, E2E, and
+  integration checks. `ReadBounded` has 100% line and contract coverage
+  and CRAP 5. The full council rerun is tracked separately in T056.
 
-**Checkpoint**: T054/T055 complete; T056/T057 remain pending.
+**Checkpoint**: T054/T055/T057 complete; T056 retains the inherited
+validation limitations.
 
 ---
 

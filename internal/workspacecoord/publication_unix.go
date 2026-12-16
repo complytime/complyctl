@@ -7,7 +7,6 @@ package workspacecoord
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -53,12 +52,9 @@ func (a *Access) ReadPublicationReport(path string) (data []byte, info os.FileIn
 	if !ok || !info.Mode().IsRegular() || stat.Nlink != 1 {
 		return nil, nil, fmt.Errorf("publication report must be a non-aliased regular file: %q", path)
 	}
-	data, err = io.ReadAll(io.LimitReader(file, reportpublication.MaxReportBytes+1))
+	data, err = reportpublication.ReadBounded(file, reportpublication.MaxReportBytes)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read publication report: %w", err)
-	}
-	if len(data) > reportpublication.MaxReportBytes {
-		return nil, nil, fmt.Errorf("publication report byte limit exceeded")
+		return nil, nil, fmt.Errorf("publication report %w", err)
 	}
 	if err := a.Validate(); err != nil {
 		return nil, nil, err
