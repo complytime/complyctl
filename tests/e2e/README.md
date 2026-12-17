@@ -34,6 +34,9 @@ Build tag: `e2e`.
 | `CleanReleaseActivityRecovery` | Unresolved activity refuses cleanup; exact activity-record recovery |
 | `CleanReleaseSARIFRefusal` | SARIF provenance uncertainty refuses preview/execution without deletion |
 | `CleanReleaseFilesystemContract` | Unsupported storage asserts refusal; supported storage asserts actual cleanup, never skips |
+| `ScanReleaseDefinitionBindings` | Binary JSON/YAML definition references identify actual catalog and declaring Policy |
+| `ScanReleaseDefinitionRefusal` | Missing/ambiguous owners fail without publishing affected reports or manifests |
+| `ScanReleaseValidTargetSurvivesRefusal` | Valid target publishes despite another target's binding refusal, in either target order |
 
 ### Cleanup release fixtures
 
@@ -47,6 +50,11 @@ fail rather than skip when it is unavailable. On Linux, set `TMPDIR` to a
 writable tmpfs or local ext4/XFS/Btrfs directory before running the suite.
 Do not point fixtures at a real workspace. This suite does not certify
 the separate native filesystem matrix.
+
+The standalone test provider accepts the opt-in target variable
+`e2e_unknown_plan: "true"` to return one unknown plan ID. Definition-refusal
+tests use this fixture to exercise mixed-target outcomes. Default provider
+responses are unchanged; no production provider implements this variable.
 
 ## Mock Registry
 

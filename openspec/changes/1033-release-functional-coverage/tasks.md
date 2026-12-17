@@ -27,15 +27,15 @@
 
 ## 3. Definition-reference binding and refusal commit
 
-- [ ] 3.1 Add binary scans whose selector, catalog, and declaring
+- [x] 3.1 Add binary scans whose selector, catalog, and declaring
   Policy identities differ; verify actual control, requirement,
   plan, and metadata reference joins in emitted EvaluationLogs.
-- [ ] 3.2 Add missing/ambiguous owner cases; assert nonzero exit,
+- [x] 3.2 Add missing/ambiguous owner cases; assert nonzero exit,
   actionable diagnostics, and no affected report publication.
-- [ ] 3.3 Test mixed valid/refused targets; assert valid reports
+- [x] 3.3 Test mixed valid/refused targets; assert valid reports
   survive the overall failure. Verify default/opt-in behavior if
   a narrowly scoped test-provider fixture mode is needed.
-- [ ] 3.4 Document the cases, run focused E2E tests and affected
+- [x] 3.4 Document the cases, run focused E2E tests and affected
   provider tests if applicable, and commit the third group.
 
 ## 4. Duplicate-name target identity commit

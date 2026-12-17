@@ -34,6 +34,12 @@ type testEvaluator struct {
 	matchIDs []string
 }
 
+// Opt-in fixture names are confined to the standalone test provider.
+const (
+	unknownPlanVariable = "e2e_unknown_plan"
+	unknownPlanID       = "e2e-unknown-plan"
+)
+
 func (t *testEvaluator) Describe(_ context.Context, _ *provider.DescribeRequest) (*provider.DescribeResponse, error) {
 	return &provider.DescribeResponse{
 		Healthy:                 true,
@@ -93,6 +99,12 @@ func (t *testEvaluator) Scan(_ context.Context, req *provider.ScanRequest) (*pro
 			},
 			Recommendation: "No action needed",
 		})
+	}
+	// Let binary tests verify that one target's invalid definition binding
+	// does not suppress another target's valid report.
+	if len(req.Targets) == 1 && req.Targets[0].Variables[unknownPlanVariable] == "true" &&
+		len(assessments) > 0 {
+		assessments[0].PlanID = unknownPlanID
 	}
 	return &provider.ScanResponse{
 		Assessments: assessments,
