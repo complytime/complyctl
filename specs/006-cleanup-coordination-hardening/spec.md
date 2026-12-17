@@ -4,8 +4,9 @@
 
 **Created**: 2026-12-11
 
-**Status**: In Progress (US1 completion guard implemented and
-regression-tested; final review/gate reconciliation and US2–US4 pending)
+**Status**: In Progress (US1 completion guard and US3 retry-safe
+invalidation implemented and regression-tested; final review/gate
+reconciliation and US2/US4 pending)
 
 **Input**: User description: "Triage of complytime/complyctl#1008: address the #991 review (6248521345) and #1009 review (6265362155) follow-ups — provider recovery from Describe-only failures, cleanup correctness, complypack invalidation atomicity, and report publication robustness."
 
@@ -228,8 +229,10 @@ evaluator artifacts and generation state were invalidated.
 **Acceptance Scenarios**:
 
 1. **Given** a changed complypack and a busy workspace, **When** `get` runs,
-   **Then** the command fails closed with an actionable busy message and no
-   partial "mutated but not invalidated" state is left.
+   **Then** the command fails closed with an actionable busy message and
+   leaves no silent, untracked partial state: the cache mutation stays
+   tracked by the persisted pending-invalidation marker, and the retry
+   completes the invalidation (FR-012, FR-013).
 2. **Given** the same changed complypack after the workspace is free, **When**
    `get` is retried, **Then** invalidation occurs (artifacts and generation
    state removed) even though the cached digest already matches.

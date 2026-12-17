@@ -232,27 +232,76 @@ retry reliably re-invalidates; no stale artifacts remain.
 
 ### Implementation
 
-- [ ] T023 [US3] Acquire coordination before cache/`state.json` mutation, or
+- [x] T023 [US3] Acquire coordination before cache/`state.json` mutation, or
   persist a pending-invalidation marker at mutation time honored on retry.
-  Touch `cmd/complyctl/cli/get.go` (`:750,765-787`) and/or
-  `internal/cache/complypack_sync.go` (`:127-130,206-219`).
-- [ ] T024 [US3] Remove the silent skip: a retry with a matching digest must still
+  Touch `cmd/complyctl/cli/get.go` (`syncSingleComplypack`) and/or
+  `internal/cache/complypack_sync.go` (`SyncComplypack`).
+  Chose the pending-state alternative. After PR #1029 feedback,
+  `UpdateComplypackStateWithVerification` assigns an opaque
+  `InvalidationGeneration`; `ComplypackSync` persists it through
+  `UpdateState`. Completion is recorded per canonical workspace and
+  repository, while `InvalidationPending` is read-only legacy input.
+  On Linux/macOS, targeted latest-state writes take an exclusive
+  data-directory lock; no lock spans network fetching. Other platforms
+  retain their existing uncoordinated non-cleanup behavior.
+- [x] T024 [US3] Remove the silent skip: a retry with a matching digest must still
   invalidate when a pending invalidation exists
-  (`cmd/complyctl/cli/get.go:750`, `invalidateGenerationForComplypack`).
-- [ ] T025 [US3] Return an actionable busy error with explicit retry semantics;
+  (`cmd/complyctl/cli/get.go`, `completeComplypackInvalidation`).
+  `completeComplypackInvalidation` invalidates on `fetched || pending`; the
+  decision table (`TestCompleteComplypackInvalidation_Decision`) covers the
+  pending-only and `fetched && pending` rows,
+  `TestComplypackInvalidation_SyncSkipKeepsPendingMarker` pins that
+  `SyncComplypack`'s skip leaves the persisted marker untouched, the
+  helper-level retry is `TestComplypackInvalidation_BusyThenRetry`, and the
+  wiring through `syncComplypacks` (incremental skip → marker-driven
+  invalidation) is `TestComplypackInvalidation_SyncBusyThenRetry`.
+  `TestComplypackInvalidation_WorkspacesKeepIndependentRetries`
+  proves B cannot consume A's retry and workspace aliases share a
+  completion. `state_update_test.go` covers unrelated updates surviving
+  completion, refusal of newer same-digest generations, legacy markers,
+  and concurrent writers retaining every reported successful update.
+- [x] T025 [US3] Return an actionable busy error with explicit retry semantics;
   do not leave "mutated but not invalidated" state.
+  The busy error wraps `workspacecoord.ErrBusy` and names the pending
+  invalidation plus the `complyctl get` retry; the marker stays set so the
+  retry re-invalidates (`get.go` `completeComplypackInvalidation`).
+  State-store contention is distinguished from workspace contention.
+  Lock-capability/permission errors require recovery, not blind retries.
+  `state_update_internal_test.go` covers the uncoordinated update path
+  and validation/save failures without changing the caller's snapshot.
 
 ### Tests
 
-- [ ] T026 [P] [US3] Busy-then-retry regression: hold a shared lock, run `get`
+- [x] T026 [P] [US3] Busy-then-retry regression: hold a shared lock, run `get`
   for a changed complypack, release, retry, assert generation state and
   `.complytime/<evalID>/` artifacts are removed.
-- [ ] T027 [P] [US3] Assert the self-heal backstop remains: a subsequent scan
-  regenerates on digest mismatch (`scan.go:699-714`,
-  `generation_state.go:75-79`).
-- [ ] T028 [P] [US3] Cross-story: with US1 applied, no Describe-only record
+  Two layers in `cmd/complyctl/cli/get_complypack_invalidation_test.go`:
+  `TestComplypackInvalidation_BusyThenRetry` drives the
+  `completeComplypackInvalidation` helper with a held shared
+  `workspacecoord.Access` (marker persistence asserted against raw
+  `state.json` bytes), and `TestComplypackInvalidation_SyncBusyThenRetry`
+  runs the real `syncComplypacks` wiring against a local OCI layout — the
+  busy fetch persists the marker and keeps artifacts, and the released-lock
+  retry invalidates through `SyncComplypack`'s incremental skip
+  (fetched=false), so deleting the `completeComplypackInvalidation` call in
+  `syncSingleComplypack` fails the integration test.
+- [x] T027 [P] [US3] Assert the self-heal backstop remains: a subsequent scan
+  regenerates on digest mismatch (`scan.go`, `needsRegeneration`;
+  `generation_state.go`, `IsFresh`).
+  `TestCompleteComplypackInvalidation_SelfHealBackstop` pins `IsFresh` false
+  and `needsRegeneration` true on a complypack digest mismatch; the generic
+  path stays covered by the pre-existing
+  `TestNeedsRegeneration_ComplypackDigestChanged` (`cli_test.go`).
+- [x] T028 [P] [US3] Cross-story: with US1 applied, no Describe-only record
   remains to wedge invalidation; assert pure lock contention is handled by
   re-invalidation on retry.
+  `TestComplypackInvalidation_BusyThenRetry` holds a bare shared lock with no
+  activity record. `TestComplypackInvalidation_UnresolvedActivityRequiresRecovery`
+  covers FR-021's retained-record path: repeated retries preserve the marker,
+  activity record, and artifacts and require recovery; retry after removal of
+  the fixture's exact record completes invalidation. US1's
+  `TestProviderCommands_HandledVersusUncertain` separately covers
+  completion-attested Describe recovery.
 
 **Checkpoint**: MEDIUM invalidation defect closed; PR-3 ready.
 
@@ -302,11 +351,13 @@ bookkeeping.
 ## Phase 6: Polish & Cross-Cutting
 
 - [ ] T039 [P] Update `CHANGELOG.md` for each merged story (US1 entry added in
-  PR-1; remaining stories land with their PRs).
+  PR-1; US3 entry added in PR-3; US2/US4 land with their PRs).
 - [ ] T040 [P] Documentation gate: assess/update `AGENTS.md` Recent Changes,
   `docs/EVIDENCE.md`, `README.md`, and `docs/man` only where contracts/output
   change (US1: EVIDENCE, man pages, CHANGELOG, and AGENTS Recent Changes updated
-  in PR-1).
+  in PR-1; US3: pending-marker state/retry behavior documented in EVIDENCE
+  and AGENTS Recent Changes in PR-3; README and man pages assessed, with no
+  command/flag or project-description changes requiring updates).
 - [ ] T041 Run `make test-unit`, `make lint`, `make vet`; run
   `openspec validate evidence-cleanup --strict` only if that change file is
   edited.

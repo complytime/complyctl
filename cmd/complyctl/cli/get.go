@@ -21,6 +21,7 @@ import (
 	"github.com/complytime/complyctl/internal/complytime"
 	"github.com/complytime/complyctl/internal/policy"
 	"github.com/complytime/complyctl/internal/registry"
+	"github.com/complytime/complyctl/internal/workspacecoord"
 )
 
 var localLayoutMetadataReader = cache.ReadOCILayoutMetadata
@@ -462,15 +463,6 @@ func syncAllPolicies(
 		}
 	}
 
-	// Batch-flush metadata state after all policies are synced,
-	// rather than writing to disk per-policy.
-	if saveErr := cache.SaveState(
-		state, dataDir,
-	); saveErr != nil {
-		logger.Warn("Failed to save metadata state",
-			"error", saveErr)
-	}
-
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
@@ -576,13 +568,18 @@ func syncSinglePolicy(
 		changed := ps.PolicyTitle != meta.Title || ps.PolicyEvaluator != meta.EvaluatorID ||
 			ps.ControlCount != meta.ControlCount || ps.AssessmentCount != meta.AssessmentCount
 		if changed {
-			state.SetPolicyMetadata(
-				ref.Repository,
-				meta.Title,
-				meta.EvaluatorID,
-				meta.ControlCount,
-				meta.AssessmentCount,
-			)
+			if saveErr := cache.UpdateState(state, dataDir, func(latest *cache.State) error {
+				current, exists := latest.GetPolicyState(ref.Repository)
+				// Never attach metadata extracted from an older policy to a
+				// concurrently installed version.
+				if exists && current.Digest == ps.Digest && current.Version == ps.Version {
+					latest.SetPolicyMetadata(ref.Repository, meta.Title, meta.EvaluatorID,
+						meta.ControlCount, meta.AssessmentCount)
+				}
+				return nil
+			}); saveErr != nil {
+				logger.Warn("Failed to save metadata state", "error", saveErr)
+			}
 		}
 		summary := formatPolicySummary(meta)
 		if summary != "" && (fetched || changed) {
@@ -762,18 +759,22 @@ func syncSingleComplypack(
 				"Complypack not cryptographically verified",
 				"complypack", entry.EffectiveID())
 		}
-		if err := invalidateGenerationForComplypack(
-			state, ref.Repository, baseDir,
-		); err != nil {
-			return err
-		}
+	}
+
+	// Invalidation must also run on retry: a previous coordination (busy)
+	// failure left the cache mutated with a persisted pending marker even
+	// though the cached digest already matches (FR-012/FR-013).
+	if err := completeComplypackInvalidation(
+		state, ref.Repository, baseDir, dataDir, fetched,
+	); err != nil {
+		return err
 	}
 
 	return nil
 }
 
 // invalidateGenerationForComplypack removes workspace generation state and
-// evaluator artifacts when a complypack has been re-fetched. Errors are logged
+// evaluator artifacts after a complypack mutation or pending retry. Errors are logged
 // as warnings, except coordination failures which stop removal and fail get.
 func invalidateGenerationForComplypack(state *cache.State, repository, baseDir string) error {
 	ps, exists := state.GetComplypackState(repository)
@@ -784,6 +785,116 @@ func invalidateGenerationForComplypack(state *cache.State, repository, baseDir s
 		invalidateEvaluatorArtifacts(ps.EvaluatorID, repository, baseDir)
 		return nil
 	})
+}
+
+// completeComplypackInvalidation decides whether a complypack sync needs
+// generation invalidation and finishes it. fetched reports a fresh mutation in
+// this invocation; a persisted generation and workspace completion cover retry after a
+// coordination (busy) failure left the cache updated but generated artifacts
+// stale (FR-012, FR-013). On such a failure completion stays absent so the next
+// get retries, and the error explains that. Filesystem-level invalidation
+// failures are not kept pending: they remain warnings backstopped by the
+// scan-time digest self-heal.
+func completeComplypackInvalidation(
+	state *cache.State, repository, baseDir, dataDir string, fetched bool,
+) error {
+	workspace, err := filepath.Abs(baseDir)
+	if err != nil {
+		return fmt.Errorf("resolve invalidation workspace: %w", err)
+	}
+	workspace, err = filepath.EvalSymlinks(workspace)
+	if err != nil {
+		return fmt.Errorf("resolve invalidation workspace: %w", err)
+	}
+	latest, err := cache.LoadState(dataDir)
+	if err != nil {
+		return err
+	}
+	*state = *latest
+	ps, exists := state.GetComplypackState(repository)
+	pending := state.HasPendingComplypackInvalidation(repository, workspace)
+	if !fetched && pending {
+		completed, err := completedComplypackInvalidation(ps, workspace)
+		if err != nil {
+			return err
+		}
+		pending = !completed
+	}
+	if !fetched && !pending {
+		return nil
+	}
+	if exists && ps.EvaluatorID == "" {
+		// Without an evaluator-id there is nothing to invalidate; clearing
+		// the marker avoids retrying forever.
+		return cache.CompleteComplypackInvalidation(
+			state, dataDir, repository, workspace, ps.InvalidationToken())
+	}
+	if err := invalidateGenerationForComplypack(state, repository, workspace); err != nil {
+		// Coordination failure: keep the marker so the next get retries
+		// (FR-012/FR-013).
+		if errors.Is(err, workspacecoord.ErrBusy) {
+			return fmt.Errorf(
+				"%s, but the workspace is busy, so its generated artifacts were "+
+					"not invalidated; the invalidation is pending and a later "+
+					"`complyctl get` will complete it: %w",
+				invalidationOrigin(repository, fetched), err)
+		}
+		return fmt.Errorf(
+			"%s, but its generated artifacts could not be invalidated; the "+
+				"invalidation is pending; resolve the reported workspace "+
+				"coordination problem, then rerun `complyctl get`: %w",
+			invalidationOrigin(repository, fetched), err)
+	}
+	return cache.CompleteComplypackInvalidation(
+		state, dataDir, repository, workspace, ps.InvalidationToken())
+}
+
+// completedComplypackInvalidation recognizes existing completion paths by
+// directory identity, including case aliases on case-insensitive filesystems.
+// Keep path-keyed state compatible without conflating distinct case-sensitive
+// directories or persisting reusable inode numbers as permanent identities.
+func completedComplypackInvalidation(ps cache.PolicyState, workspace string) (bool, error) {
+	generation := ps.InvalidationToken()
+	if generation == "" {
+		return false, nil
+	}
+	if ps.InvalidationCompleted[workspace] == generation {
+		return true, nil
+	}
+	identity, err := os.Stat(workspace)
+	if err != nil {
+		return false, fmt.Errorf("inspect invalidation workspace %q: %w", workspace, err)
+	}
+	for completed, token := range ps.InvalidationCompleted {
+		if token != generation {
+			continue
+		}
+		previous, err := os.Stat(completed)
+		if err != nil {
+			// Deleted or inaccessible workspaces cannot prove completion for
+			// this selection. Keep the pending obligation rather than trusting
+			// an unverifiable path or wedging unrelated workspaces forever.
+			logger.Debug("Cannot reuse invalidation completion", "workspace", completed,
+				"error", err)
+			continue
+		}
+		if os.SameFile(identity, previous) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// invalidationOrigin describes what left the generated artifacts stale: a
+// fresh cache/state mutation in this invocation (fetched), or an invalidation
+// already persisted as pending by an earlier get. The distinction keeps busy
+// errors honest about what the current invocation did (FR-012/FR-013).
+func invalidationOrigin(repository string, fetched bool) string {
+	if fetched {
+		return fmt.Sprintf("complypack %s updated", repository)
+	}
+	return fmt.Sprintf(
+		"complypack %s has a pending invalidation from an earlier update", repository)
 }
 
 func invalidateEvaluatorArtifacts(evalID, repository, baseDir string) {

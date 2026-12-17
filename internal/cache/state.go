@@ -3,6 +3,7 @@
 package cache
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -39,7 +40,7 @@ type State struct {
 }
 
 // PolicyState holds version, digest, verification status, timestamp, and
-// display-oriented metadata for a single cached policy or complypack.
+// display-oriented metadata and invalidation state for a cached policy or complypack.
 // The metadata fields (PolicyTitle, PolicyEvaluator, ControlCount,
 // AssessmentCount) are populated at sync time by ExtractPolicyMetadata
 // and are used by the list and get commands for display purposes.
@@ -52,6 +53,19 @@ type PolicyState struct {
 	SignerIdentity string    `json:"signer_identity,omitempty"`
 	Issuer         string    `json:"issuer,omitempty"`
 	VerifiedAt     time.Time `json:"verified_at,omitempty"`
+
+	// InvalidationPending reads legacy repository-wide pending markers.
+	// Each workspace acknowledges these independently; clearing this shared
+	// bit would lose other workspaces' retries. New mutations use generations.
+	InvalidationPending bool `json:"invalidation_pending,omitempty"`
+
+	// InvalidationGeneration identifies a cache mutation. Completion belongs
+	// to a canonical workspace, never to the shared repository entry alone.
+	InvalidationGeneration string `json:"invalidation_generation,omitempty"`
+	// InvalidationCompleted maps canonical workspace paths to acknowledged
+	// generations. New mutations reset the map; paths accumulate within a
+	// generation, including deleted or ephemeral workspaces.
+	InvalidationCompleted map[string]string `json:"invalidation_completed,omitempty"`
 
 	// Display-oriented metadata extracted from Gemara policy YAML.
 	PolicyTitle     string `json:"policy_title,omitempty"`
@@ -123,7 +137,9 @@ func initStateMaps(s *State) {
 }
 
 // SaveState atomically writes the state to state.json in the given base
-// directory. It marshals to a sibling temp file then renames it into place so
+// directory. Production mutations must use UpdateState to avoid lost updates;
+// SaveState alone replaces the complete snapshot (also useful for fixtures).
+// It marshals to a sibling temp file then renames it into place so
 // concurrent readers never observe a truncated or partial write. The directory
 // is created with 0700 permissions (user-only access) since state.json resides
 // in the XDG data directory.
@@ -199,7 +215,12 @@ func (s *State) UpdatePolicyStateWithVerification(policyID, version, dgst string
 }
 
 // UpdateComplypackStateWithVerification records version, digest, evaluator-id,
-// verification metadata, and current timestamp for a cached complypack.
+// verification metadata, and current timestamp for a cached complypack, and
+// assigns a new invalidation generation (006 US3): the cache mutation is
+// persisted before get can invalidate generated artifacts, so a busy-blocked
+// invalidation stays discoverable and the next `complyctl get` completes it.
+// Each workspace records completion once invalidation is confirmed; filesystem-level
+// removal failures stay warnings backstopped by the scan digest self-heal.
 // Returns an error if the digest is non-empty and not a valid OCI content
 // digest.
 func (s *State) UpdateComplypackStateWithVerification(repository, version, dgst, evaluatorID string, vr *VerificationResult) error {
@@ -210,10 +231,11 @@ func (s *State) UpdateComplypackStateWithVerification(repository, version, dgst,
 		s.Complypacks = make(map[string]PolicyState)
 	}
 	ps := PolicyState{
-		Version:     version,
-		Digest:      dgst,
-		EvaluatorID: evaluatorID,
-		LastUpdated: time.Now(),
+		Version:                version,
+		Digest:                 dgst,
+		EvaluatorID:            evaluatorID,
+		LastUpdated:            time.Now(),
+		InvalidationGeneration: rand.Text(),
 	}
 	if vr != nil {
 		ps.Verified = vr.Verified
@@ -243,6 +265,33 @@ func (s *State) GetComplypackState(repository string) (PolicyState, bool) {
 	}
 	state, exists := s.Complypacks[repository]
 	return state, exists
+}
+
+// HasPendingComplypackInvalidation reports whether workspace has not completed
+// invalidation for repository's current mutation using an exact path-key lookup.
+// workspace must be absolute and symlink-resolved. Filesystem-identity alias
+// resolution remains the caller's obligation: cmd/complyctl/cli uses
+// completedComplypackInvalidation. Without that same-file check, a case alias
+// reports pending and can repeat invalidation and add a second completion key.
+func (s *State) HasPendingComplypackInvalidation(repository, workspace string) bool {
+	ps, exists := s.GetComplypackState(repository)
+	generation := ps.InvalidationToken()
+	return exists && generation != "" && ps.InvalidationCompleted[workspace] != generation
+}
+
+// InvalidationToken returns the mutation identity, including a stable identity
+// for legacy repository-wide markers. Keeping legacy obligations lets every
+// workspace complete its own retry without guessing which workspace set it.
+// It returns an empty string if no mutation or legacy marker was recorded.
+func (ps PolicyState) InvalidationToken() string {
+	if ps.InvalidationGeneration != "" {
+		return ps.InvalidationGeneration
+	}
+	if ps.InvalidationPending {
+		return fmt.Sprintf("legacy:%s:%s:%s:%s",
+			ps.Digest, ps.Version, ps.EvaluatorID, ps.LastUpdated.UTC().Format(time.RFC3339Nano))
+	}
+	return ""
 }
 
 // EvaluatorIDToVersion performs a reverse lookup on the Complypacks map,

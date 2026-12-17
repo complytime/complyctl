@@ -74,6 +74,14 @@ func (s *ComplypackSync) cacheExistsForState(ps PolicyState) bool {
 // OCI Layout store, unpacked via complypack.Unpack(), and stored via
 // ComplypackCache.Store(). State is updated and persisted on success.
 //
+// Caller obligation (006 US3, FR-012/FR-013): every successful state mutation
+// here — a fresh fetch or a local-cache-hit version switch — marks
+// a unique PolicyState.InvalidationGeneration through UpdateState. Callers
+// finish generated-artifacts invalidation and record completion for their
+// canonical workspace (cmd/complyctl/cli's completeComplypackInvalidation).
+// Every workspace independently retries across the incremental skip below;
+// completion never acknowledges a concurrently created newer generation.
+//
 // Returns (true, nil) when a fetch occurred, (false, nil) when the local cache
 // was already up-to-date (incremental skip), or (false, err) on failure.
 func (s *ComplypackSync) SyncComplypack(ctx context.Context, repository, version string) (bool, error) {
@@ -202,22 +210,24 @@ func (s *ComplypackSync) SyncComplypack(ctx context.Context, repository, version
 	}
 	defer result.Content.Close()
 
-	// Store the unpacked config and content into the ComplypackCache.
-	_, err = s.complypackCache.Store(result.Config, result.Content)
-	if err != nil {
-		return false, fmt.Errorf("failed to store complypack %s@%s: %w", repository, version, err)
-	}
-
 	// Use result.Config.Version (from the complypack's embedded config.json)
 	// instead of the OCI tag `version` for state tracking. Store() creates
 	// on-disk directories using config.Version (e.g., "1.0.0"), so state
 	// must record the same value to keep state ↔ filesystem consistent.
 	// See: https://github.com/complytime/complyctl/issues/694
-	if err := s.state.UpdateComplypackStateWithVerification(repository, result.Config.Version, remoteDigest, result.Config.EvaluatorID, verifyResult); err != nil {
-		return false, err
-	}
-	if err := SaveState(s.state, s.dataDir); err != nil {
-		return false, fmt.Errorf("failed to save state after complypack sync: %w (complypack blobs are valid)", err)
+	if err := UpdateState(s.state, s.dataDir, func(latest *State) error {
+		if err := latest.UpdateComplypackStateWithVerification(
+			repository, result.Config.Version, remoteDigest, result.Config.EvaluatorID,
+			verifyResult); err != nil {
+			return err
+		}
+		// A refused state lock must leave active cache content unchanged.
+		if _, err := s.complypackCache.Store(result.Config, result.Content); err != nil {
+			return fmt.Errorf("store complypack content: %w", err)
+		}
+		return nil
+	}); err != nil {
+		return false, fmt.Errorf("publish complypack %s@%s: %w", repository, version, err)
 	}
 
 	return true, nil
@@ -260,13 +270,10 @@ func (s *ComplypackSync) tryLocalCacheHit(
 	// check (localState.Digest == remoteDigest) can skip redundant
 	// fetches on subsequent runs. Using a local content digest would
 	// cause a permanent mismatch and force re-fetches every time.
-	if err := s.state.UpdateComplypackStateWithVerification(
-		repository, version, remoteDigest,
-		localState.EvaluatorID, verifyResult,
-	); err != nil {
-		return false, err
-	}
-	if err := SaveState(s.state, s.dataDir); err != nil {
+	if err := UpdateState(s.state, s.dataDir, func(latest *State) error {
+		return latest.UpdateComplypackStateWithVerification(
+			repository, version, remoteDigest, localState.EvaluatorID, verifyResult)
+	}); err != nil {
 		return false, err
 	}
 

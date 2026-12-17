@@ -5,7 +5,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"runtime"
 	"time"
 
 	"github.com/complytime/complyctl/internal/workspacecoord"
@@ -15,7 +14,7 @@ import (
 // acquireCommandAccess preserves existing commands on platforms without the
 // coordination backend. On Linux/Darwin, failures must never run unprotected.
 func acquireCommandAccess(baseDir string, mode workspacecoord.Mode) (*workspacecoord.Access, error) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+	if !workspacecoord.SupportsDirectoryLocking() {
 		return nil, nil
 	}
 	access, err := workspacecoord.Acquire(workspacecoord.Options{Workspace: baseDir, Mode: mode})

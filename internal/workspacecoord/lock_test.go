@@ -40,6 +40,12 @@ type helperResponse struct {
 	UnsupportedFilesystem bool
 }
 
+func TestSupportsDirectoryLocking_NativeBackend(t *testing.T) {
+	// This build-tagged test asserts the supported implementation natively.
+	// Cross-compilation checks the unsupported implementation, not its runtime.
+	assert.True(t, SupportsDirectoryLocking())
+}
+
 // TestAcquire_HelperProcess runs only in a child test binary. The JSON response
 // is the acquisition barrier; stdin EOF is the release barrier. No timing-based
 // inference is used to decide whether the directory is locked.

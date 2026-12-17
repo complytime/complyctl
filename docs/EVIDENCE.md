@@ -935,6 +935,57 @@ waiting or starting conflicting work. Workspace aliases contend on
 the same directory, while separate workspaces remain independent.
 Acquiring access does not create a lock file.
 
+If `complyctl get` updates a complypack but workspace coordination
+blocks generation invalidation, it fails with a pending-invalidation
+message. For a busy workspace, let the active operation finish, then
+rerun `complyctl get` for the same workspace. While the complypack remains
+configured, its persisted `invalidation_generation` in `state.json` requests invalidation
+even when the cached digest already matches. Completion is recorded for
+the canonical (absolute, symlink-resolved) workspace and repository;
+`invalidation_completed` records each workspace's acknowledged generation;
+another workspace cannot consume this workspace's retry. Do not delete
+invalidation metadata to silence the error. Legacy `invalidation_pending`
+markers remain readable and each workspace completes them independently.
+Completion checks also compare the selected directory with recorded completion
+paths by filesystem identity. Case aliases on case-insensitive filesystems
+therefore reuse a completed generation without removing newly generated
+artifacts again; distinct case-sensitive directories remain independent.
+Completion records remain keyed by workspace path; no inode-based identity
+format is stored. A deleted or inaccessible
+completion path cannot prove completion for another spelling, so it does not
+suppress that selection's pending invalidation.
+Unresolved activity still requires the recovery checks below before retrying.
+
+On Linux and macOS, state updates take a nonblocking exclusive lock on the
+data directory, shared by all current state writers, and apply only their
+intended changes to the latest `state.json`. Concurrent `get` operations
+using the same state store can therefore fail with a state-store busy
+error even in different workspaces; rerun after the writer finishes.
+Complypack fetching and unpacking do not hold this lock; cache publication
+and eviction run after it is acquired, before the generation is saved.
+A refused state lock therefore leaves complypack cache content and recorded state
+unchanged, including during a same-version refresh. This does not make cache
+publication and state persistence crash-atomic.
+A retry acknowledges only the generation it invalidated. If a concurrent
+mutation changes that generation during invalidation, completion is refused
+and asks you to rerun. A lock-close error after a successful save does not roll back
+the saved state; retry remains safe.
+
+If locking is unavailable rather than busy, check the named data directory's
+permissions and filesystem directory-locking support. For a filesystem
+without that support, move the state and providers to a supported local
+filesystem and set `XDG_DATA_HOME` to its parent data directory
+(`complytime` is appended). Do not delete the state to work around locking.
+Older binaries and external writers do not participate in this state lock;
+do not run them concurrently with current writers. Outside Linux/macOS,
+existing non-cleanup commands retain their uncoordinated platform behavior.
+
+This retry covers coordination failures. Filesystem removal failures
+remain warnings, and scan-time digest checks remain the regeneration
+backstop. Filesystem-failure retry policy and crash consistency between
+cache writes and state persistence are tracked separately in
+https://github.com/complytime/complyctl/issues/1030.
+
 Before starting providers, the host persists a uniquely owned activity
 record under `.complytime/coordination/operations/`. If locking or
 record persistence fails, provider startup stops. Generation nested
