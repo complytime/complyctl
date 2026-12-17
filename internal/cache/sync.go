@@ -100,8 +100,9 @@ func NewSync(cache *Cache, state *State, source PolicySource, dataDir, registryH
 }
 
 // SyncPolicy performs incremental synchronization of a policy. Compares local
-// digest against remote manifest digest; if they match, sync is skipped. On
-// failure, the OCI Layout store retains its previous state.
+// digest against remote manifest digest; if they match, sync is skipped. If
+// the state lock is refused, the active OCI Layout is unchanged. Publication
+// does not roll back the installed store if persisting state later fails.
 //
 // Returns (true, nil) when a fetch occurred, (false, nil) when the local cache
 // was already up-to-date (incremental skip), or (false, err) on failure.
@@ -162,14 +163,18 @@ func (s *Sync) SyncPolicy(ctx context.Context, policyID, version string) (bool, 
 	if err != nil {
 		return false, fmt.Errorf("policy %s@%s: copy failed: %w", policyID, version, err)
 	}
-	if err := stagedStore.install(ctx); err != nil {
-		return false, fmt.Errorf("policy %s@%s: install failed: %w", policyID, version, err)
-	}
-
+	// A refused state lock must not replace the active policy store.
 	if err := UpdateState(s.state, s.dataDir, func(latest *State) error {
-		return latest.UpdatePolicyStateWithVerification(policyID, version, remoteDigest, verifyResult)
+		if err := latest.UpdatePolicyStateWithVerification(
+			policyID, version, remoteDigest, verifyResult); err != nil {
+			return err
+		}
+		if err := stagedStore.install(ctx); err != nil {
+			return fmt.Errorf("install staged policy store: %w", err)
+		}
+		return nil
 	}); err != nil {
-		return false, fmt.Errorf("failed to save state after sync: %w (policy blobs are valid)", err)
+		return false, fmt.Errorf("publish policy %s@%s: %w", policyID, version, err)
 	}
 
 	return true, nil
