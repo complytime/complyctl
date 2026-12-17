@@ -12,6 +12,26 @@ import (
 	"github.com/complytime/complyctl/internal/complytime"
 )
 
+func TestMarkdownDisplayText_IndentsOnlyContinuationLines(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{"empty", "", ""},
+		{"single line", "unchanged", "unchanged"},
+		{"continuations", "first\nsecond\nthird", "first\n  second\n  third"},
+		{"leading newline", "\n<details>\n<summary>Evaluation Log</summary>",
+			"\n  <details>\n  <summary>Evaluation Log</summary>"},
+		{"CRLF", "first\r\nsecond", "first\r\n  second"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, markdownDisplayText(tt.text))
+		})
+	}
+}
+
 func TestMarkdownLogFence(t *testing.T) {
 	tests := []struct {
 		name string

@@ -141,6 +141,10 @@ func (m *Markdown) Write(outDir string) (string, error) {
 	if err := m.writeEvaluationLog(&sb); err != nil {
 		return "", fmt.Errorf("failed to embed evaluation log: %w", err)
 	}
+	if sb.Len() > reportpublication.MaxReportBytes {
+		return "", fmt.Errorf("rendered Markdown report byte limit exceeded (%d bytes)",
+			reportpublication.MaxReportBytes)
+	}
 	filename := BuildReportFilename("report", m.policyID, m.evalLog.Target.Id, "md")
 	return writeMarkdownReport(outDir, filename, []byte(sb.String()))
 }
@@ -159,8 +163,15 @@ func writeMarkdownReport(outDir, filename string, data []byte) (string, error) {
 	return path, nil
 }
 
+// markdownDisplayText keeps continuation lines inside their display context,
+// so provider/catalog text cannot impersonate the host's embedded-log section.
+// The authoritative embedded log bypasses this helper and remains byte-exact.
+func markdownDisplayText(value string) string {
+	return strings.ReplaceAll(value, "\n", "\n  ")
+}
+
 func (m *Markdown) writeSummary(sb *strings.Builder, now time.Time) {
-	fmt.Fprintf(sb, "# Compliance Scan Report: %s\n\n", m.policyID)
+	fmt.Fprintf(sb, "# Compliance Scan Report: %s\n\n", markdownDisplayText(m.policyID))
 
 	targetID := m.evalLog.Target.Id
 	if targetID == "" {
@@ -178,9 +189,9 @@ func (m *Markdown) writeSummary(sb *strings.Builder, now time.Time) {
 
 	fmt.Fprintf(sb, "| Field | Value |\n")
 	fmt.Fprintf(sb, "|-------|-------|\n")
-	fmt.Fprintf(sb, "| Policy | %s |\n", m.policyID)
-	fmt.Fprintf(sb, "| Target | %s |\n", targetID)
-	fmt.Fprintf(sb, "| Tool | %s |\n", toolName)
+	fmt.Fprintf(sb, "| Policy | %s |\n", markdownDisplayText(m.policyID))
+	fmt.Fprintf(sb, "| Target | %s |\n", markdownDisplayText(targetID))
+	fmt.Fprintf(sb, "| Tool | %s |\n", markdownDisplayText(toolName))
 	fmt.Fprintf(sb, "| Result | %s |\n", m.evalLog.Result.String())
 	fmt.Fprintf(sb, "| Date | %s |\n\n", now.Format(time.RFC3339))
 
@@ -210,10 +221,11 @@ func (m *Markdown) writeControlsTable(sb *strings.Builder) {
 
 	for _, ce := range m.evalLog.Evaluations {
 		fmt.Fprintf(sb, "| **%s** | **%s %s** | %s |\n",
-			ce.Name, resultEmoji(ce.Result), ce.Result.String(), ce.Message)
+			markdownDisplayText(ce.Name), resultEmoji(ce.Result), ce.Result.String(),
+			markdownDisplayText(ce.Message))
 		for _, al := range ce.AssessmentLogs {
 			fmt.Fprintf(sb, "| &nbsp;&nbsp;%s | %s %s | |\n",
-				al.Requirement.EntryId, resultEmoji(al.Result), al.Result.String())
+				markdownDisplayText(al.Requirement.EntryId), resultEmoji(al.Result), al.Result.String())
 		}
 	}
 	sb.WriteString("\n")
@@ -238,16 +250,16 @@ func (m *Markdown) writeFindings(sb *strings.Builder) {
 			fmt.Fprintf(sb, "### %s %s\n\n", resultEmoji(currentResult), currentResult.String())
 		}
 
-		fmt.Fprintf(sb, "#### %s -- %s\n\n", f.requirementID, f.result.String())
-		fmt.Fprintf(sb, "- **Control**: %s\n", f.controlID)
-		fmt.Fprintf(sb, "- **Message**: %s\n", f.message)
+		fmt.Fprintf(sb, "#### %s -- %s\n\n", markdownDisplayText(f.requirementID), f.result.String())
+		fmt.Fprintf(sb, "- **Control**: %s\n", markdownDisplayText(f.controlID))
+		fmt.Fprintf(sb, "- **Message**: %s\n", markdownDisplayText(f.message))
 
 		if f.confidence != gemara.Undetermined {
 			fmt.Fprintf(sb, "- **Confidence**: %s\n", f.confidence.String())
 		}
 
 		if f.recommendation != "" {
-			fmt.Fprintf(sb, "- **Recommendation**: %s\n", f.recommendation)
+			fmt.Fprintf(sb, "- **Recommendation**: %s\n", markdownDisplayText(f.recommendation))
 		}
 
 		if len(f.evidence) > 0 {
@@ -260,12 +272,12 @@ func (m *Markdown) writeFindings(sb *strings.Builder) {
 				}
 				meta := formatEvidenceMeta(ev)
 				if meta != "" {
-					fmt.Fprintf(sb, "- %s (%s)\n", label, meta)
+					fmt.Fprintf(sb, "- %s (%s)\n", markdownDisplayText(label), markdownDisplayText(meta))
 				} else {
-					fmt.Fprintf(sb, "- %s\n", label)
+					fmt.Fprintf(sb, "- %s\n", markdownDisplayText(label))
 				}
 				if p, ok := ev.Payload.(string); ok && p != "" {
-					fmt.Fprintf(sb, "\n  ```\n  %s\n  ```\n\n", p)
+					fmt.Fprintf(sb, "\n  ```\n  %s\n  ```\n\n", markdownDisplayText(p))
 				}
 			}
 			sb.WriteString("\n</details>\n")
@@ -338,7 +350,7 @@ func (m *Markdown) writeEvaluationLog(sb *strings.Builder) error {
 	}
 
 	fence := markdownLogFence(data)
-	sb.WriteString("---\n\n")
+	sb.WriteString(reportpublication.MarkdownLogSeparator)
 	sb.WriteString("<details>\n<summary>Evaluation Log</summary>\n\n")
 	sb.WriteString(fence)
 	sb.WriteString("yaml\n")

@@ -192,11 +192,12 @@
   cannot be established still refuse inventory globally before any deletion.
   Markdown embedding now negotiates a backtick fence
   length that does not collide with the embedded EvaluationLog, so provider
-  findings containing an incomplete delimiter lookalike no longer invalidate
-  the report. Multiple complete embedded logs refuse inventory before
-  deletion, rather than hiding earlier evidence links. Embedding reads use
-  the report bound and failures reach the secondary formatter warning path
-  without publishing a Markdown report; other formats can still succeed.
+  findings may quote YAML examples without impersonating host log sections:
+  continuation lines in display values are indented, while embedded log
+  bytes remain unchanged. Earlier
+  fenced sections that may carry evidence links refuse inventory before
+  deletion. The embedding read and assembled Markdown both use the report
+  bound; failures warn without writing Markdown or stopping other formats.
   Publication, inventory, and embedding share bounded byte consumption with
   explicit report/manifest limits. Large reports within the supported bound
   follow normal cleanup eligibility unless a separate blocker applies. The

@@ -472,7 +472,8 @@ func TestParseInventoryMarkdown_ExtractsLogDespiteDelimiterInFindings(t *testing
 			require.NoError(t, err)
 			content, err := os.ReadFile(markdown)
 			require.NoError(t, err)
-			assert.Contains(t, string(content), markdownLogStart)
+			assert.Contains(t, string(content), "\n  <summary>Evaluation Log</summary>\n")
+			assert.Contains(t, string(content), "  ```yaml")
 			_, err = parseInventoryMarkdown(content)
 			require.NoError(t, err)
 			extracted, err := extractInventoryMarkdownLog(content)
@@ -490,6 +491,74 @@ func TestExtractInventoryMarkdownLog_HonorsLongerWriterFence(t *testing.T) {
 	extracted, err := extractInventoryMarkdownLog(content)
 	require.NoError(t, err)
 	assert.Equal(t, log, extracted)
+}
+
+func TestParseInventoryMarkdown_MultilineProviderTextRemainsQuoted(t *testing.T) {
+	fields := []struct {
+		name string
+		set  func(*gemara.EvaluationLog, string)
+	}{
+		{"message", func(log *gemara.EvaluationLog, value string) {
+			log.Evaluations[0].AssessmentLogs[0].Message = value
+		}},
+		{"control summary", func(log *gemara.EvaluationLog, value string) {
+			log.Evaluations[0].Message = value
+		}},
+		{"recommendation", func(log *gemara.EvaluationLog, value string) {
+			log.Evaluations[0].AssessmentLogs[0].Recommendation = value
+		}},
+		{"evidence description", func(log *gemara.EvaluationLog, value string) {
+			log.Evaluations[0].AssessmentLogs[0].Evidence[0].Description = value
+		}},
+		{"evidence payload", func(log *gemara.EvaluationLog, value string) {
+			log.Evaluations[0].AssessmentLogs[0].Evidence[0].Payload = value
+		}},
+	}
+	quotes := []struct {
+		name  string
+		value string
+	}{
+		{"unclosed", "quoted:\n" + markdownLogStart + "tail ["},
+		{"complete example log", "quoted:\n" + markdownLogStart + "evaluations: []" + markdownLogEnd},
+	}
+	for _, format := range []string{"json", "yaml"} {
+		for _, field := range fields {
+			for _, quote := range quotes {
+				t.Run(format+"/"+field.name+"/"+quote.name, func(t *testing.T) {
+					fixture := newReportFixture(t, "opa")
+					log := fixture.evaluator.GemaraLog()
+					field.set(log, quote.value)
+					logPath, err := fixture.evaluator.Write(fixture.dir, format)
+					require.NoError(t, err)
+					original, err := os.ReadFile(logPath)
+					require.NoError(t, err)
+					writer := output.NewMarkdown("policy", log)
+					writer.SetEmbedEvaluationLog(logPath)
+					path, err := writer.Write(fixture.dir)
+					require.NoError(t, err)
+					content, err := os.ReadFile(path)
+					require.NoError(t, err)
+
+					_, err = parseInventoryMarkdown(content)
+					require.NoError(t, err)
+					extracted, err := extractInventoryMarkdownLog(content)
+					require.NoError(t, err)
+					assert.Equal(t, original, extracted)
+					idx, _, ok := lastMarkdownLogStart(content)
+					require.True(t, ok)
+					assert.NotContains(t, string(content[:idx]), markdownLogPrefix,
+						"finding text must not impersonate a host section")
+					inventory, err := InventoryReports(DiscoveryOptions{Workspace: fixture.workspace})
+					require.NoError(t, err)
+					require.Len(t, inventory.Reports, 2)
+					for _, report := range inventory.Reports {
+						assert.Equal(t, []string{fixture.unit}, report.Evaluations)
+						assert.Empty(t, report.Reasons)
+					}
+				})
+			}
+		}
+	}
 }
 
 func TestInventoryReportEntry_AggregateByteLimitRemainsGlobal(t *testing.T) {

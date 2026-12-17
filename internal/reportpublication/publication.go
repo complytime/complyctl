@@ -41,6 +41,8 @@ const (
 	FormatYAML = "evaluation-log-yaml"
 	// FormatMarkdown identifies Markdown containing an embedded EvaluationLog.
 	FormatMarkdown = "markdown"
+	// MarkdownLogSeparator introduces the final embedded log section.
+	MarkdownLogSeparator = "---\n\n"
 	// FormatOSCAL identifies an OSCAL assessment-results report.
 	FormatOSCAL = "oscal"
 	// FormatSARIF identifies SARIF serialization, not cleanup eligibility.

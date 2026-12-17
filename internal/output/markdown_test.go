@@ -338,16 +338,14 @@ func TestMarkdown_EmbedEvaluationLog_BoundedRead(t *testing.T) {
 			md.SetEmbedEvaluationLog(input)
 
 			path, err := md.Write(outDir)
+			require.ErrorContains(t, err, "byte limit exceeded")
 			if extra > 0 {
-				require.ErrorContains(t, err, "byte limit exceeded")
-				assert.Empty(t, path)
-				assert.NoDirExists(t, outDir)
+				assert.ErrorContains(t, err, "failed to embed evaluation log")
 			} else {
-				require.NoError(t, err)
-				info, err := os.Stat(path)
-				require.NoError(t, err)
-				assert.Greater(t, info.Size(), size, "the entire input must be embedded")
+				assert.ErrorContains(t, err, "rendered Markdown report")
 			}
+			assert.Empty(t, path)
+			assert.NoDirExists(t, outDir)
 		})
 	}
 }
@@ -361,6 +359,31 @@ func TestMarkdown_EmbedEvaluationLog_ReadFailure(t *testing.T) {
 	require.ErrorContains(t, err, "read evaluation log")
 	assert.Empty(t, path)
 	assert.NoDirExists(t, outDir)
+}
+
+func TestMarkdown_RenderedReport_ExactLimit(t *testing.T) {
+	root := t.TempDir()
+	input := filepath.Join(root, "log.yaml")
+	file, err := os.Create(input)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, file.Close()) })
+	md := output.NewMarkdown("policy", mockGemaraEvalLog())
+	md.SetEmbedEvaluationLog(input)
+
+	// Measure fixed report framing with an empty log, then fill the input
+	// so the complete rendered report lands exactly on the inclusive bound.
+	smallPath, err := md.Write(t.TempDir())
+	require.NoError(t, err)
+	small, err := os.Stat(smallPath)
+	require.NoError(t, err)
+	require.Less(t, small.Size(), int64(reportpublication.MaxReportBytes))
+	require.NoError(t, file.Truncate(int64(reportpublication.MaxReportBytes)-small.Size()))
+
+	path, err := md.Write(t.TempDir())
+	require.NoError(t, err)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, int64(reportpublication.MaxReportBytes), info.Size())
 }
 
 func TestMarkdown_EvidenceEmptyDescriptionOmitted(t *testing.T) {

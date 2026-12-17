@@ -18,14 +18,18 @@ import (
 )
 
 func TestWriteFormatReports_EmbeddingFailureWarnsAndContinues(t *testing.T) {
-	for _, failure := range []string{"missing", "oversized"} {
+	for _, failure := range []string{"missing", "oversized input", "oversized output"} {
 		t.Run(failure, func(t *testing.T) {
 			root := t.TempDir()
 			logPath := filepath.Join(root, "log.yaml")
-			if failure == "oversized" {
+			if failure != "missing" {
+				size := int64(reportpublication.MaxReportBytes)
+				if failure == "oversized input" {
+					size++
+				}
 				file, err := os.Create(logPath)
 				require.NoError(t, err)
-				require.NoError(t, file.Truncate(reportpublication.MaxReportBytes+1))
+				require.NoError(t, file.Truncate(size))
 				require.NoError(t, file.Close())
 			}
 			eval := output.NewLegacyEvaluator("policy", "target", "", nil, nil, nil, nil)
@@ -49,7 +53,7 @@ func TestWriteFormatReports_EmbeddingFailureWarnsAndContinues(t *testing.T) {
 			warnings, err := io.ReadAll(reader)
 			require.NoError(t, err)
 			assert.Contains(t, string(warnings), "warning: pretty formatter failed:")
-			if failure == "oversized" {
+			if failure != "missing" {
 				assert.Contains(t, string(warnings), "byte limit exceeded")
 			}
 			assert.NotContains(t, string(warnings), "warning: oscal formatter failed:")
