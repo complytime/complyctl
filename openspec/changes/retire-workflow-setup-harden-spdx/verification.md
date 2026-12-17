@@ -124,7 +124,7 @@ clone of `main`. The single baseline invocation does not reproduce
 the high-fanout package timeouts. All Go inputs and hook settings
 remain byte-identical; no timeouts or other gates were changed.
 
-## Gaze quality baseline
+## Initial Gaze quality baseline
 
 Gaze v2.3.0 completed CRAP, quality, classification, and document
 analysis. The Go-only report covers 878 functions, with average
@@ -269,5 +269,39 @@ Per author triage, automatic CI execution of `make test-spdx`
 remains the separate maintainer-owned follow-up in `tasks.md`;
 no workflow edit or new tracking issue is included.
 
-The fresh full-branch council gate remains pending. Initial or
-unpublished earlier approvals do not certify this repair.
+Initial or unpublished earlier approvals do not certify this
+repair. Its fresh council completion is recorded below.
+
+### Fresh council preparation
+
+The current full Gaze run covers 880 unchanged Go functions with
+average CRAP 7.45 and line coverage 73.5%. Its July-baseline
+comparison fails; quality, classification, and document scans
+complete. These numbers describe the repair's Go tree, not the
+older initial snapshot above, and do not assess Python behavior.
+No baseline or quality gate was edited.
+
+Other sessions switched branches in the shared checkout during
+the first Gaze pass, so Gaze repeated analysis on a quiescent tree.
+Focused tests reran in detached source snapshot `bd5cd64f`,
+passing 80 SPDX and 85 real-hook cases. Source and tests are
+byte-identical to the second-round reviewed head `cf5f8dc7`.
+The first council round identified an outdated proposal reference
+to the now-archived hook-scope change. The reference now points
+to `openspec/specs/project-hook-scope/spec.md`; no requirement or
+implementation behavior changed. The corrected documentation
+received the second full-branch council round recorded below.
+
+### Fresh council completion
+
+All nine discovered reviewers returned APPROVE on the full
+14-path branch diff at
+`cf5f8dc751f9e8a84d976e747b5c85be11ef1eea`: adversary, architect,
+guard, testing, sre, curator, envoy, herald, and scribe.
+The second round resolved the sole first-round change request;
+no REQUEST CHANGES remain. Optional observations were not folded
+into this focused repair.
+
+Only this completion record, its evidence-locator clarification,
+and task 4.3's checkbox changed after final approval. No source,
+test, Makefile, dependency, or gate change followed that approval.

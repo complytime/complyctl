@@ -60,7 +60,7 @@
 - [x] 4.2 Run focused lint/format, strict spec validation, the
   real-hook scope suite, and applicable aggregate checks; retain
   current-head results separately from historical evidence.
-- [ ] 4.3 Commit the focused repair, run a new full-branch council,
+- [x] 4.3 Commit the focused repair, run a new full-branch council,
   and resolve all REQUEST CHANGES before publication. Keep source
   and tests unchanged after final approval.
 

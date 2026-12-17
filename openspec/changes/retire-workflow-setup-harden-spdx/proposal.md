@@ -28,9 +28,10 @@ hook needs confined file access and fail-closed error handling.
 
 ### Modified Capabilities
 
-None. The completed, unarchived `fix-pre-commit-vendor-scope`
-change defines related hook behavior; this change MUST preserve its
-stages, policy, exclusions, and real-hook regression coverage.
+None. The archived `fix-pre-commit-vendor-scope` change is merged
+into `openspec/specs/project-hook-scope/spec.md`. This change MUST
+preserve its stages, policy, exclusions, and real-hook regression
+coverage.
 
 ## Impact
 
