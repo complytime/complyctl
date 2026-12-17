@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -550,7 +549,7 @@ func TestComplypackSync_DigestChanged(t *testing.T) {
 }
 
 func TestComplypackSync_BusyStateStorePreservesActiveCache(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+	if !workspacecoord.SupportsDirectoryLocking() {
 		t.Skip("state directory locks require Linux or macOS")
 	}
 

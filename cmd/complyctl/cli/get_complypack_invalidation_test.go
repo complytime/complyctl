@@ -8,6 +8,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -410,6 +411,106 @@ func TestComplypackInvalidation_SyncBusyThenRetry(t *testing.T) {
 	require.NoError(t, genErr)
 	assert.Nil(t, gen)
 	assertLocalModeInitializersUnused(t, guard)
+}
+
+func TestCompletedComplypackInvalidation_DirectoryIdentity(t *testing.T) {
+	workspace := us3Workspace(t)
+	alias := filepath.Join(t.TempDir(), "alias")
+	require.NoError(t, os.Symlink(workspace, alias))
+	const generation = "current"
+	for _, tt := range []struct {
+		name      string
+		completed string
+		token     string
+		workspace string
+		want      bool
+		wantError bool
+	}{
+		{name: "exact path", completed: workspace, token: generation, workspace: workspace, want: true},
+		{name: "same directory", completed: alias, token: generation, workspace: workspace, want: true},
+		{name: "different directory", completed: t.TempDir(), token: generation, workspace: workspace},
+		{name: "old generation", completed: alias, token: "old", workspace: workspace},
+		{name: "deleted completion", completed: filepath.Join(workspace, "gone"),
+			token: generation, workspace: workspace},
+		{name: "missing selection", completed: alias, token: generation,
+			workspace: filepath.Join(workspace, "gone"), wantError: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ps := cache.PolicyState{
+				InvalidationGeneration: generation,
+				InvalidationCompleted:  map[string]string{tt.completed: tt.token},
+			}
+			completed, err := completedComplypackInvalidation(ps, tt.workspace)
+			if tt.wantError {
+				require.ErrorContains(t, err, "inspect invalidation workspace")
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.want, completed)
+		})
+	}
+	completed, err := completedComplypackInvalidation(cache.PolicyState{}, workspace)
+	require.NoError(t, err)
+	assert.False(t, completed, "no recorded mutation means no completion to reuse")
+}
+
+func TestComplypackInvalidation_CaseAliasKeepsGeneratedArtifacts(t *testing.T) {
+	parent := us3Workspace(t)
+	workspace := filepath.Join(parent, "Workspace")
+	require.NoError(t, os.Mkdir(workspace, 0750))
+	alias := filepath.Join(parent, strings.ToLower(filepath.Base(workspace)))
+	original, err := os.Stat(workspace)
+	require.NoError(t, err)
+	alternate, err := os.Stat(alias)
+	if os.IsNotExist(err) {
+		t.Skip("native case-insensitive filesystem required for a real case alias")
+	}
+	require.NoError(t, err)
+	require.True(t, os.SameFile(original, alternate))
+
+	_, dataDir := seedUS3Invalidation(t, us3Evaluator, true)
+	state, err := cache.LoadState(dataDir)
+	require.NoError(t, err)
+	require.NoError(t,
+		completeComplypackInvalidation(state, us3Repository, workspace, dataDir, false))
+	// Simulate a subsequent generate. A get through a case alias must not
+	// remove these fresh artifacts or write another completion for this mutation.
+	evalDir := filepath.Join(workspace, complytime.WorkspaceDir, us3Evaluator)
+	require.NoError(t, os.MkdirAll(evalDir, 0750))
+	artifact := filepath.Join(evalDir, "fresh.json")
+	require.NoError(t, os.WriteFile(artifact, []byte("fresh"), 0600))
+	before := us3StateJSON(t, dataDir)
+	require.NoError(t,
+		completeComplypackInvalidation(state, us3Repository, alias, dataDir, false))
+	content, err := os.ReadFile(artifact)
+	require.NoError(t, err)
+	assert.Equal(t, "fresh", string(content))
+	assert.Equal(t, before, us3StateJSON(t, dataDir))
+	ps, _ := state.GetComplypackState(us3Repository)
+	assert.Len(t, ps.InvalidationCompleted, 1)
+}
+
+func TestComplypackInvalidation_DistinctCaseSensitiveWorkspaces(t *testing.T) {
+	parent := us3Workspace(t)
+	first, second := filepath.Join(parent, "Workspace"), filepath.Join(parent, "workspace")
+	require.NoError(t, os.Mkdir(first, 0750))
+	if err := os.Mkdir(second, 0750); os.IsExist(err) {
+		t.Skip("native case-sensitive filesystem required for distinct case spellings")
+	} else {
+		require.NoError(t, err)
+	}
+	_, dataDir := seedUS3Invalidation(t, us3Evaluator, true)
+	state, err := cache.LoadState(dataDir)
+	require.NoError(t, err)
+	for _, workspace := range []string{first, second} {
+		evalDir := filepath.Join(workspace, complytime.WorkspaceDir, us3Evaluator)
+		require.NoError(t, os.MkdirAll(evalDir, 0750))
+		require.NoError(t,
+			completeComplypackInvalidation(state, us3Repository, workspace, dataDir, false))
+		assert.NoDirExists(t, evalDir)
+	}
+	ps, _ := state.GetComplypackState(us3Repository)
+	assert.Len(t, ps.InvalidationCompleted, 2)
 }
 
 func TestComplypackInvalidation_WorkspacesKeepIndependentRetries(t *testing.T) {

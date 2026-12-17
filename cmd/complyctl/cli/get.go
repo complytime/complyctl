@@ -811,11 +811,18 @@ func completeComplypackInvalidation(
 		return err
 	}
 	*state = *latest
+	ps, exists := state.GetComplypackState(repository)
 	pending := state.HasPendingComplypackInvalidation(repository, workspace)
+	if !fetched && pending {
+		completed, err := completedComplypackInvalidation(ps, workspace)
+		if err != nil {
+			return err
+		}
+		pending = !completed
+	}
 	if !fetched && !pending {
 		return nil
 	}
-	ps, exists := state.GetComplypackState(repository)
 	if exists && ps.EvaluatorID == "" {
 		// Without an evaluator-id there is nothing to invalidate; clearing
 		// the marker avoids retrying forever.
@@ -840,6 +847,42 @@ func completeComplypackInvalidation(
 	}
 	return cache.CompleteComplypackInvalidation(
 		state, dataDir, repository, workspace, ps.InvalidationToken())
+}
+
+// completedComplypackInvalidation recognizes existing completion paths by
+// directory identity, including case aliases on case-insensitive filesystems.
+// Keep path-keyed state compatible without conflating distinct case-sensitive
+// directories or persisting reusable inode numbers as permanent identities.
+func completedComplypackInvalidation(ps cache.PolicyState, workspace string) (bool, error) {
+	generation := ps.InvalidationToken()
+	if generation == "" {
+		return false, nil
+	}
+	if ps.InvalidationCompleted[workspace] == generation {
+		return true, nil
+	}
+	identity, err := os.Stat(workspace)
+	if err != nil {
+		return false, fmt.Errorf("inspect invalidation workspace %q: %w", workspace, err)
+	}
+	for completed, token := range ps.InvalidationCompleted {
+		if token != generation {
+			continue
+		}
+		previous, err := os.Stat(completed)
+		if err != nil {
+			// Deleted or inaccessible workspaces cannot prove completion for
+			// this selection. Keep the pending obligation rather than trusting
+			// an unverifiable path or wedging unrelated workspaces forever.
+			logger.Debug("Cannot reuse invalidation completion", "workspace", completed,
+				"error", err)
+			continue
+		}
+		if os.SameFile(identity, previous) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // invalidationOrigin describes what left the generated artifacts stale: a

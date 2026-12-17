@@ -946,6 +946,14 @@ the canonical (absolute, symlink-resolved) workspace and repository;
 another workspace cannot consume this workspace's retry. Do not delete
 invalidation metadata to silence the error. Legacy `invalidation_pending`
 markers remain readable and each workspace completes them independently.
+Completion checks also compare the selected directory with recorded completion
+paths by filesystem identity. Case aliases on case-insensitive filesystems
+therefore reuse a completed generation without removing newly generated
+artifacts again; distinct case-sensitive directories remain independent.
+Completion records remain keyed by workspace path; no inode-based identity
+format is stored. A deleted or inaccessible
+completion path cannot prove completion for another spelling, so it does not
+suppress that selection's pending invalidation.
 Unresolved activity still requires the recovery checks below before retrying.
 
 On Linux and macOS, state updates take a nonblocking exclusive lock on the
@@ -953,9 +961,14 @@ data directory, shared by all current state writers, and apply only their
 intended changes to the latest `state.json`. Concurrent `get` operations
 using the same state store can therefore fail with a state-store busy
 error even in different workspaces; rerun after the writer finishes.
-Network fetching does not hold this lock. A retry that encounters a newer
-complypack generation cannot acknowledge that newer update and asks you
-to rerun. A lock-close error after a successful save does not roll back
+Complypack fetching and unpacking do not hold this lock; cache publication
+and eviction run after it is acquired, before the generation is saved.
+A refused state lock therefore leaves complypack cache content and recorded state
+unchanged, including during a same-version refresh. This does not make cache
+publication and state persistence crash-atomic.
+A retry acknowledges only the generation it invalidated. If a concurrent
+mutation changes that generation during invalidation, completion is refused
+and asks you to rerun. A lock-close error after a successful save does not roll back
 the saved state; retry remains safe.
 
 If locking is unavailable rather than busy, check the named data directory's

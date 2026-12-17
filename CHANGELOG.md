@@ -172,7 +172,11 @@
   a newer complypack mutation. Legacy pending markers remain readable.
   On Linux/macOS, competing state writers now fail promptly with retry
   guidance rather than silently overwriting updates, including across
-  workspaces. Other platforms retain their existing uncoordinated behavior.
+  workspaces. Complypack publication takes this lock before replacing active
+  cache content or evicting versions, so a refused state lock preserves both
+  content and state. Other platforms retain their existing uncoordinated behavior.
+  Completion checks recognize directory identity across case aliases without
+  conflating distinct directories on case-sensitive filesystems.
   The retry removes stale `.complytime/<evaluator>/` artifacts and
   generation state, and the scan-time digest comparison remains the
   defense-in-depth backstop. Filesystem-removal failures remain warnings;

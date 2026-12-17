@@ -11,6 +11,12 @@ import (
 	"runtime"
 )
 
+// SupportsDirectoryLocking reports whether this build has directory coordination.
+// It describes backend availability, not a particular filesystem's lock support.
+func SupportsDirectoryLocking() bool {
+	return false
+}
+
 func openDirectory(string) (*os.File, error) {
 	return nil, platformError()
 }

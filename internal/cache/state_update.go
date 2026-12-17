@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"runtime"
 
 	"github.com/complytime/complyctl/internal/workspacecoord"
 )
@@ -24,7 +23,7 @@ func UpdateState(state *State, dataDir string, update func(*State) error) (err e
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return fmt.Errorf("create state directory: %w", err)
 	}
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+	if !workspacecoord.SupportsDirectoryLocking() {
 		return applyStateUpdate(state, dataDir, update, nil)
 	}
 	access, err := workspacecoord.Acquire(workspacecoord.Options{

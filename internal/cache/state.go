@@ -268,8 +268,11 @@ func (s *State) GetComplypackState(repository string) (PolicyState, bool) {
 }
 
 // HasPendingComplypackInvalidation reports whether workspace has not completed
-// invalidation for repository's current mutation. workspace must be its absolute,
-// symlink-resolved path so aliases share a completion.
+// invalidation for repository's current mutation using an exact path-key lookup.
+// workspace must be absolute and symlink-resolved. Filesystem-identity alias
+// resolution remains the caller's obligation: cmd/complyctl/cli uses
+// completedComplypackInvalidation. Without that same-file check, a case alias
+// reports pending and can repeat invalidation and add a second completion key.
 func (s *State) HasPendingComplypackInvalidation(repository, workspace string) bool {
 	ps, exists := s.GetComplypackState(repository)
 	generation := ps.InvalidationToken()
