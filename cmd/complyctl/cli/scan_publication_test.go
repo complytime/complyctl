@@ -112,6 +112,26 @@ func TestScanPublication_RealProviderAndSingleActivityCapture(t *testing.T) {
 	}
 }
 
+func TestScanPublication_LargeReportsBindAndExitZero(t *testing.T) {
+	root, workspace := setupCoordHost(t)
+	listener := coordListener(t)
+	cmd, logs := startCoordHost(t, root, workspacecoord.OperationScan,
+		coordLargeReportMode, listener.Addr().String())
+	for _, stage := range []string{"startup", "generate", "scan", "shutdown"} {
+		releaseCoordStage(t, awaitCoordStage(t, listener, stage))
+	}
+	require.NoError(t, cmd.Wait(), "large scan must exit 0: %s", logs.String())
+	assertCoordResolved(t, workspace, false)
+	manifest := readScanPublication(t, workspace)
+	require.Len(t, manifest.Reports, 2)
+	for _, report := range manifest.Reports {
+		info, err := os.Stat(filepath.Join(workspace, report.Path))
+		require.NoError(t, err)
+		assert.Greater(t, info.Size(), int64(reportpublication.MaxBytes))
+		assert.LessOrEqual(t, info.Size(), int64(reportpublication.MaxReportBytes))
+	}
+}
+
 func TestScanPublication_SharedScansOverlapWithoutStartupRestriction(t *testing.T) {
 	workspace := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), coordTestTimeout)

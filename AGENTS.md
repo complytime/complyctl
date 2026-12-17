@@ -395,6 +395,15 @@ packages organized by domain responsibility.
   Filesystem-removal failures remain warnings backed by scan-time digest
   checks. Durability follow-up: #1030. See
   `specs/006-cleanup-coordination-hardening/`.
+- report-publication-robustness (006 US2): report bodies have a bounded
+  64 MiB read limit (`reportpublication.MaxReportBytes`); publication
+  manifests retain the 8 MiB `MaxBytes` bound. Cleanup refuses inventory
+  globally when a failed read hides a report's evaluation references.
+  Bounded failures with complete trustworthy membership retain only the
+  connected group. Markdown embedding uses a collision-free backtick fence
+  and cleanup requires its matching closing suffix. Aggregate 256 MiB and
+  10,000-entry caps remain global refusals. See
+  `specs/006-cleanup-coordination-hardening/`.
 - provider-discovery-recovery (006 US1): a completed discovery-only
   `Describe` RPC error may recover only with the exact single versioned
   SDK completion trailer and normal shutdown with exit 0. Interrupted or

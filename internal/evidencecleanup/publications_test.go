@@ -7,6 +7,7 @@ package evidencecleanup
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -163,6 +164,39 @@ func TestPublication_ZeroYAMLHasTheSameNarrowAgeAuthority(t *testing.T) {
 	preview, err := Preview(previewOptions(t, workspace))
 	require.NoError(t, err)
 	assert.Equal(t, 2, *PreviewOutcome(preview, nil).Totals.Reports.WouldDelete)
+}
+
+func TestPublication_ManifestReadRetainsEightMiBLimit(t *testing.T) {
+	workspace, _, metadata := zeroPublicationFixture(t,
+		time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
+	orphan := addGroupEvaluation(t, workspace, "ampel", "independent", groupOldStart)
+	padManagedReport(t, filepath.Join(workspace, metadata), reportpublication.MaxBytes+1)
+	before := groupSnapshot(t, workspace)
+	dir, err := os.Open(filepath.Join(workspace, reportpublication.Directory))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, dir.Close()) })
+	data, identity, err := readBoundedInventoryFile(dir, filepath.Base(metadata),
+		reportpublication.MaxBytes)
+	require.ErrorContains(t, err, "inventory file byte limit exceeded")
+	assert.Nil(t, data)
+	assert.Nil(t, identity)
+
+	inventory, err := InventoryReports(DiscoveryOptions{Workspace: workspace})
+	require.ErrorContains(t, err,
+		fmt.Sprintf("inventory file byte limit exceeded (%d bytes)", reportpublication.MaxBytes))
+	assert.Nil(t, inventory, "reject during the bounded read, not only during manifest parsing")
+	preview, err := Preview(previewOptions(t, workspace))
+	require.Error(t, err)
+	assert.Nil(t, preview)
+	assert.Equal(t, CodeDiscovery, PreviewOutcome(preview, err).Error.Code)
+	result, err := Run(executionOptions(t, workspace))
+	require.Error(t, err)
+	assert.Nil(t, result)
+	outcome := ExecutionOutcome(result, err)
+	assert.Equal(t, CodeDiscovery, outcome.Error.Code)
+	assert.Empty(t, outcome.RemovedPaths)
+	assert.DirExists(t, filepath.Join(workspace, orphan))
+	assert.Equal(t, before, groupSnapshot(t, workspace))
 }
 
 func TestPublication_MissingBoundReportRefusesInventory(t *testing.T) {

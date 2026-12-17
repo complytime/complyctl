@@ -183,6 +183,26 @@
   crash-window durability is tracked separately in #1030. See
   `docs/EVIDENCE.md`. Spec:
   `specs/006-cleanup-coordination-hardening/`.
+- Report publication and cleanup inventory now tolerate large reports: report
+  bodies are read with a bounded 64 MiB per-report limit, while the 8 MiB limit
+  continues to bound publication manifests. Reports above the former limit
+  can now establish their evidence links; bounded failures with complete,
+  trustworthy membership retain only their connected group.
+  Unreadable or over-limit reports whose full membership
+  cannot be established still refuse inventory globally before any deletion.
+  Markdown embedding now negotiates a backtick fence
+  length that does not collide with the embedded EvaluationLog, so provider
+  findings may quote YAML examples without impersonating host log sections:
+  continuation lines in display values are indented, while embedded log
+  bytes remain unchanged. Earlier
+  fenced sections that may carry evidence links refuse inventory before
+  deletion. The embedding read and assembled Markdown both use the report
+  bound; failures warn without writing Markdown or stopping other formats.
+  Publication, inventory, and embedding share bounded byte consumption with
+  explicit report/manifest limits. Large reports within the supported bound
+  follow normal cleanup eligibility unless a separate blocker applies. The
+  256 MiB aggregate and 10,000-entry caps remain global refusals. Spec:
+  `specs/006-cleanup-coordination-hardening/`.
 - Devcontainer bundle registration now inserts mounted bundles inside the
   `policies:` list via `.devcontainer/scripts/register-bundle-policy.sh`
   instead of before `^targets:`, fixing silent misplacement under

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package reportpublication defines first-party report publication bindings.
-// It performs no filesystem I/O and makes no provider allocation claims.
+// It opens no filesystem paths and makes no provider allocation claims.
 package reportpublication
 
 import (
@@ -25,8 +25,12 @@ const (
 	Directory = ".complytime/coordination/report-publications"
 	// ReportDirectory confines manifest report paths to managed host outputs.
 	ReportDirectory = ".complytime/scan"
-	// MaxBytes bounds each report or manifest read.
+	// MaxBytes bounds each manifest read.
 	MaxBytes = 8 << 20
+	// MaxReportBytes bounds a single report body read. Reports embed full
+	// EvaluationLogs and may legitimately exceed MaxBytes, which bounds the
+	// manifest metadata alone.
+	MaxReportBytes = 64 << 20
 	// MaxInventoryBytes bounds the combined report/metadata inventory.
 	MaxInventoryBytes = 256 << 20
 	// MaxEntries bounds report/publication enumeration and manifest membership.
@@ -37,6 +41,8 @@ const (
 	FormatYAML = "evaluation-log-yaml"
 	// FormatMarkdown identifies Markdown containing an embedded EvaluationLog.
 	FormatMarkdown = "markdown"
+	// MarkdownLogSeparator introduces the final embedded log section.
+	MarkdownLogSeparator = "---\n\n"
 	// FormatOSCAL identifies an OSCAL assessment-results report.
 	FormatOSCAL = "oscal"
 	// FormatSARIF identifies SARIF serialization, not cleanup eligibility.

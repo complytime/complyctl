@@ -172,54 +172,112 @@ workspace; Markdown framing is unambiguous.
 
 ### Implementation
 
-- [ ] T012 [P] [US2] Add bounded-but-larger and/or streaming SHA-256 reads for
-  publication in `internal/workspacecoord/publication_unix.go:56-61`; keep
+- [x] T012 [P] [US2] Add bounded-but-larger and/or streaming SHA-256 reads for
+  publication in `internal/workspacecoord/publication_unix.go`
+  (`ReadPublicationReport`); keep
   `reportpublication.MaxBytes` semantics explicit.
-- [ ] T013 [P] [US2] Apply the same bounded/streaming read in
-  `internal/evidencecleanup/reports.go` (`readManagedReport:226-244`,
-  `maxReportBytes`).
-- [ ] T014 [US2] Demote per-report failures from global `CodeDiscovery`
-  refusal to a localized report/group `Reason` in
-  `internal/evidencecleanup/reports.go` (`:149-154`) and group assembly, so
-  `InventoryReports` no longer returns nil for a single bad report; preserve
-  the `:60-64` intent. Demote only when the report's complete membership is
+- [x] T013 [P] [US2] Apply the same bounded/streaming read in
+  `internal/evidencecleanup/reports.go` (`readBoundedInventoryFile`,
+  `maxReportBytes`); manifests select `reportpublication.MaxBytes` separately.
+- [x] T014 [US2] Localize per-report failures only when complete own membership is
   trustworthy (read, parsed, references resolved); a read, size, parse, or
   evidence-resolution failure that hides references keeps the global refusal
   per FR-016/FR-017, and shared references from another report do not prove
   the failing report has no other links.
-- [ ] T015 [P] [US2] Writer: select the smallest backtick fence length (>=3) not
-  present in the embedded log in `internal/output/markdown.go:292-307`.
-- [ ] T016 [P] [US2] Parser: anchor on the last `markdownLogStart` and require the
+  Preserve global read/size refusal in `inventoryReportEntry`; larger fully
+  parsed reports use the existing bounded group blockers. Verified by
+  `TestReportLimits_UnknownMembershipRefusesBeforeMutation` and
+  `TestReportLimits_LargeKnownMembershipRetainsOnlyItsGroup`.
+- [x] T015 [P] [US2] Writer: select the smallest backtick fence length (>=3) not
+  present in the embedded log in `internal/output/markdown.go`
+  (`markdownLogFence`).
+- [x] T016 [P] [US2] Parser: anchor on the last writer-shaped log opener and require the
   exact matching closing suffix in
-  `internal/evidencecleanup/report_adapters.go:158-171`; do not escape YAML.
-- [ ] T017 [US2] Preserve aggregate `MaxInventoryBytes` (256 MiB) and
+  `internal/evidencecleanup/report_adapters.go`
+  (`extractInventoryMarkdownLog`); do not escape YAML.
+- [x] T017 [US2] Preserve aggregate `MaxInventoryBytes` (256 MiB) and
   `MaxEntries` (10,000) as global refusals in
   `internal/reportpublication/publication.go`.
 
 ### Tests
 
-- [ ] T018 [P] [US2] Test a > bound report binds and the scan exits 0
+- [x] T018 [P] [US2] Test a > bound report binds and the scan exits 0
   (`internal/workspacecoord`, `cmd/complyctl/cli/scan_publication`).
-- [ ] T019 [P] [US2] Test a legacy report above the former 8 MiB limit whose
+  `TestScanPublication_LargeReportsBindAndExitZero` runs the real provider
+  host, confirms exit 0 and released activity, and verifies both large report
+  bindings against their bytes. Reader coverage:
+  `TestReadPublicationReport_AllowsLargeReport`.
+- [x] T019 [P] [US2] Test a legacy report above the former 8 MiB limit whose
   references are established reliably localizes to its group while
   independent groups remain plannable/removable
   (`internal/evidencecleanup`).
-- [ ] T020 [P] [US2] Test a writer-shaped Markdown report whose findings contain
+  `TestReportLimits_LargeKnownMembershipRetainsOnlyItsGroup` verifies a
+  fully parsed large report with a bounded missing-evidence blocker retains
+  its group while preview plans and execution removes an independent unit.
+- [x] T020 [P] [US2] Test a writer-shaped Markdown report whose findings contain
   the full delimiter literal validates and the extracted log byte-matches
   (`internal/evidencecleanup`).
-- [ ] T021 [P] [US2] Test fence-length collision handling and the retained
+- [x] T021 [P] [US2] Test fence-length collision handling and the retained
   defense-in-depth rejection of genuinely ambiguous documents
   (`internal/output`, `internal/evidencecleanup`).
-- [ ] T022 [P] [US2] Test aggregate-cap global refusal is unchanged
-  (`internal/reportpublication`).
-- [ ] T048 [P] [US2] Test an unreadable or over-bound report that is an
+- [x] T022 [P] [US2] Test aggregate-cap global refusal is unchanged
+  (`internal/evidencecleanup`; manifest parsing/membership caps also in
+  `internal/reportpublication`).
+  `TestPublication_ManifestReadRetainsEightMiBLimit` additionally proves
+  over-limit manifests are rejected during the read, not only by parsing.
+- [x] T048 [P] [US2] Test an unreadable or over-bound report that is an
   evaluation's only reference refuses inventory globally (`CodeDiscovery`)
   for both preview and run, retains the evaluation, and deletes nothing
   (`internal/evidencecleanup`; spec US2 scenario 6). Include a variant where
   another readable report shares the evaluation, proving shared references
   do not enable localization.
+  `TestReportLimits_UnknownMembershipRefusesBeforeMutation` covers both
+  failures, sole/shared references, nil inventory/preview/run, CodeDiscovery,
+  no removals, byte-identical retained content, and recovery after restoring
+  the readable complete report. Permission-denial variants require non-root.
+  Manifest caps remain covered in `internal/reportpublication`; the fixed
+  aggregate budget is covered by
+  `TestInventoryReportEntry_AggregateByteLimitRemainsGlobal`.
 
-**Checkpoint**: HIGH-severity wedge closed; PR-2 ready.
+### PR #1027 review follow-up
+
+- [x] T054 [US2] Reject multiple complete embedded Markdown logs before
+  resolving membership. Preserve delimiter-lookalike support. Add
+  distinct-reference inventory, preview, and run regressions proving
+  global refusal and zero deletions; retain positive framing coverage.
+  Targeted race regressions fail on the original parser and pass with
+  the ambiguity check. Full CI-parity and council remain in T056.
+- [x] T055 [US2] Bound Markdown embedding reads with `MaxReportBytes`;
+  propagate read/size errors through `Markdown.Write` and the existing
+  secondary formatter warning path. Cover exact/over-bound reads,
+  unreadable input, and absence of partial Markdown output.
+  Focused race tests cover the boundary, missing/read-failing inputs,
+  no partial output, and continuation to a successful OSCAL formatter.
+- [ ] T056 [US2] Verify normal eligibility of otherwise valid reports
+  above the former limit and localized retention with a separate blocker.
+  Run relevant CI-parity checks and final local council review; record
+  actual results without claiming epic-wide or native-matrix completion.
+  Normal large-report eligibility and localized-blocker regressions pass.
+  Full race/coverage, E2E, integration, lint, vet, Buf, and registration
+  checks pass locally. All four new helpers score below CRAP 30.
+  The committed CRAP baseline still fails with the same 16 regressions
+  reproduced on frozen `main`; its three remaining new-function
+  violations also exist there. The cached pre-push unit-test hook fails
+  its fixed 30-second timeout, reproduced on frozen `main`; no timeout,
+  baseline, or gate was changed. Final local council results are tracked
+  in the PR feedback journal; inherited validation failures remain open.
+
+- [x] T057 [US2] Centralize bounded byte consumption in
+  `internal/reportpublication.ReadBounded`. Keep explicit caller-selected
+  report/manifest limits, inventory pre-read size rejection, contextual
+  errors, and nil partial results. Test exact/over bounds, invalid limits,
+  read failures, and consumption limited to the bound plus one byte.
+  All affected packages pass full race/coverage, lint, vet, E2E, and
+  integration checks. `ReadBounded` has 100% line and contract coverage
+  and CRAP 5. The full council rerun is tracked separately in T056.
+
+**Checkpoint**: T054/T055/T057 complete; T056 retains the inherited
+validation limitations.
 
 ---
 
@@ -351,11 +409,14 @@ bookkeeping.
 ## Phase 6: Polish & Cross-Cutting
 
 - [ ] T039 [P] Update `CHANGELOG.md` for each merged story (US1 entry added in
-  PR-1; US3 entry added in PR-3; US2/US4 land with their PRs).
+  PR-1; US2 entry added in PR-2; US3 entry added in PR-3; US4 lands
+  with its PR).
 - [ ] T040 [P] Documentation gate: assess/update `AGENTS.md` Recent Changes,
   `docs/EVIDENCE.md`, `README.md`, and `docs/man` only where contracts/output
   change (US1: EVIDENCE, man pages, CHANGELOG, and AGENTS Recent Changes updated
-  in PR-1; US3: pending-marker state/retry behavior documented in EVIDENCE
+  in PR-1; US2: read bounds and fail-closed membership boundary documented
+  in EVIDENCE, CHANGELOG, and AGENTS Recent Changes in PR-2;
+  US3: pending-marker state/retry behavior documented in EVIDENCE
   and AGENTS Recent Changes in PR-3; README and man pages assessed, with no
   command/flag or project-description changes requiring updates).
 - [ ] T041 Run `make test-unit`, `make lint`, `make vet`; run
