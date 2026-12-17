@@ -156,6 +156,10 @@
 
 ### Fixed
 
+- On Linux and macOS, `complyctl get` now leaves the active policy
+  cache and `state.json` unchanged when the shared state lock is busy.
+  A retry can no longer mistake a partially published refresh for the
+  previously cached policy. (#1036)
 - SHA-384 policy sync regression tests now use real content-addressed OCI
   manifests, avoiding invalid digest aliases rejected by ORAS 2.7.1.
   The fixture correction addresses the unit-test and RPM-check failures

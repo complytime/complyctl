@@ -1003,11 +1003,13 @@ data directory, shared by all current state writers, and apply only their
 intended changes to the latest `state.json`. Concurrent `get` operations
 using the same state store can therefore fail with a state-store busy
 error even in different workspaces; rerun after the writer finishes.
-Complypack fetching and unpacking do not hold this lock; cache publication
-and eviction run after it is acquired, before the generation is saved.
-A refused state lock therefore leaves complypack cache content and recorded state
-unchanged, including during a same-version refresh. This does not make cache
-publication and state persistence crash-atomic.
+Policy verification, downloading, and staging run before the lock.
+Complypack fetching and unpacking also run before the lock. Policy
+installation and complypack publication and eviction run under the lock,
+before state is saved. If the lock cannot be acquired, the active policy
+and complypack stores and `state.json` stay unchanged, including on a
+first install or a refresh. This does not roll back a published store if
+saving state fails or the process is interrupted after publication.
 A retry acknowledges only the generation it invalidated. If a concurrent
 mutation changes that generation during invalidation, completion is refused
 and asks you to rerun. A lock-close error after a successful save does not roll back
