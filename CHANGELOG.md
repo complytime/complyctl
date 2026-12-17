@@ -176,7 +176,9 @@
   traversal, repository metadata, symlinks, hard links, and special files.
   Read or decode failures never trigger writes, and write failures no longer
   report successful repairs. Existing source bodies, shebangs, and file modes
-  are preserved. Run the offline regressions with `make test-spdx`.
+  are preserved. Header checks count physical lines, and repairs preserve
+  control characters inside shebang arguments so executable sources stay
+  executable. Run the offline regressions with `make test-spdx`.
   Spec: `openspec/changes/retire-workflow-setup-harden-spdx/specs/source-license-hook/spec.md`.
 - SHA-384 policy sync regression tests now use real content-addressed OCI
   manifests, avoiding invalid digest aliases rejected by ORAS 2.7.1.

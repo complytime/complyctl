@@ -40,9 +40,10 @@
   as blockers without changing gates or silently skipping checks.
 - [x] 2.8 Create the second signed-off, AI-attributed commit with the
   agreed subject; verify commit lint, file list, and exactly two
-  focused commits relative to the starting main revision.
+  focused commits for the initial submission relative to the
+  starting main revision.
 
-## 3. Integration review
+## 3. Initial integration review
 
 - [x] 3.1 Run strict OpenSpec validation and `git diff --check`;
   verify the final diff leaves hook/CI configurations and historical
@@ -50,6 +51,18 @@
 - [x] 3.2 Run `/uf.review-council`, resolve all REQUEST CHANGES,
   rerun affected validation, and retain final approval before PR
   submission with no subsequent code changes.
+
+## 4. PR #1032 shebang-preservation feedback
+
+- [x] 4.1 Recover the physical-line fix from `bc184779`, add
+  exact-byte, mode, repeat-run, physical-line-count, and executable
+  regressions, and demonstrate failure before and success after.
+- [x] 4.2 Run focused lint/format, strict spec validation, the
+  real-hook scope suite, and applicable aggregate checks; retain
+  current-head results separately from historical evidence.
+- [ ] 4.3 Commit the focused repair, run a new full-branch council,
+  and resolve all REQUEST CHANGES before publication. Keep source
+  and tests unchanged after final approval.
 
 ## Workflow follow-up
 

@@ -1,5 +1,9 @@
 # Verification
 
+The initial sections retain historical implementation evidence.
+They do not certify the PR-feedback repair described in the final
+section, which requires a fresh council review before publication.
+
 ## Retirement
 
 - Starting revision: `72b66acb14adcb40a34415bead7315eb891b98d4`.
@@ -16,7 +20,7 @@
   unaffected. AGENTS' script-directory description and the new SPDX
   test command are updated with the documentation changes.
 
-## SPDX regression evidence
+## Initial SPDX regression evidence
 
 - Before implementation, four selected test methods produced five
   failures against the original script: outside paths were accepted,
@@ -43,7 +47,7 @@
 - README requires no change; developer-hook scope is documented in
   `docs/STYLE_GUIDE.md`. Hook configuration remains byte-identical.
 
-## Local validation
+## Initial local validation
 
 Versions: Python 3.14.10, Ruff 0.15.22, pytest 9.0.2,
 pre-commit 4.7.0, Go 1.26.11 (distro `-X:nodwarf5` build suffix),
@@ -130,7 +134,7 @@ Quality/classification/document commands succeed. No Go source,
 module, or vendored input changes on this branch; these metrics
 are pre-existing and cannot assess the Python fix.
 
-## Council review
+## Initial council review
 
 The first review identified required corrections to canonicalize
 temporary fixture paths, add changelog spec references, strengthen
@@ -173,9 +177,9 @@ documented and tested. No additional code changes were made for
 these accepted observations. CI wiring remains the explicit
 maintainer-owned follow-up in `tasks.md`.
 
-## Commit and publication checkpoint
+## Initial commit and publication checkpoint
 
-The branch retains exactly two focused commits relative to
+The initial submission retained two focused commits relative to
 `72b66acb14adcb40a34415bead7315eb891b98d4`:
 
 1. `chore: retire legacy workflow setup script` (`5f82383b`).
@@ -188,3 +192,82 @@ approval precedes publication; no source or test edits are allowed
 between that approval and PR submission.
 SonarCloud alert closure requires remote reanalysis and is not
 established by local test results.
+
+## PR #1032 shebang-preservation repair
+
+The reviewed PR head `398837a7ab57dcab576bd78601a8a96f0dc2f250`
+did not contain the fix previously referenced in the PR discussion.
+This repair recovers the production change and 40 regression cases
+from local commit `bc184779a0fa8cce090134e5d2b1153327a68a45`
+without importing its historical validation or approval claims.
+Eight additional cases execute source fixtures through their actual
+shebangs before and after repair. They use the current interpreter
+directly, so the automated suite does not require `env -S`.
+
+The fix uses `io.StringIO` with `newline=""` to recognize LF, CRLF,
+and CR without translating their bytes or treating form feeds,
+vertical tabs, and Unicode separators as line boundaries.
+It addresses existing FR-003 preservation requirements without
+changing confinement, dependencies, hook settings, or CI gates.
+
+All 48 added cases failed against the reviewed production script.
+With the fix, all 80 SPDX cases pass without skips. The 40 recovered
+cases cover eight separators, four newline variants, exact bytes,
+modes, repeat runs, and the physical three-line compliance window.
+The eight executable cases verify successful execution and output
+before and after repair in addition to bytes and executable mode.
+
+An independent executable reproduction uses the review's exact
+`#!/usr/bin/env -S python3 -X "foo\x0cbar"` payload and its
+vertical-tab variant. Both execute successfully before repair.
+The reviewed implementation breaks both with exit 125 and
+`env: no terminating quote in -S string`, then incorrectly reports
+compliance on repeat. The fixed implementation preserves bytes,
+exit 0, and `ok` output; repeat checks correctly exit 0.
+
+Current validation evidence is retained externally under
+`/tmp/opencode/pr-1032-validation.D97DPs`.
+
+| Check | Current result |
+| --- | --- |
+| Added regression cases before fix | 48 failed as expected |
+| `make test-spdx` | PASS, 80 tests |
+| `make test-pre-commit-scope` | PASS, 85 tests |
+| Ruff, pinned shared-CI configuration | PASS |
+| Ruff B/E/F/I/UP and format, 99 columns | PASS |
+| `make lint` | PASS, 0 issues |
+| Strict OpenSpec validation | PASS |
+| Change metadata YAML | PASS |
+| Markdown, style guide and change artifacts | PASS |
+| Markdown, AGENTS and changelog | Six pre-existing findings |
+| Gitleaks, each changed Python file | PASS |
+| Gitleaks, entire checkout | Five pre-existing findings |
+| All-files pre-commit-stage hooks | PASS in disposable checkout |
+| All-files pre-push-stage hooks | Pre-existing Go-hook failures |
+
+Commands derive from the same checked-in and pinned shared
+workflows identified above. The shared Ruff configuration was
+fetched again at the pinned revision and run without alteration.
+Versions remain Python 3.14.10, Ruff 0.15.22, pytest 9.0.2,
+Go 1.26.11 with the distro build suffix, and markdownlint-cli2
+0.24.2 / markdownlint 0.42.2.
+
+The pre-push run uses one permitted CPU to limit pre-commit batch
+fan-out, without changing any hook flags, timeouts, or configuration.
+Whitespace, EOF, YAML, file-size, and gofmt checks pass. The Go hook
+fails on `TestSyncPolicy_ContextCancellationPreservesExistingCacheAndState`
+and a 30-second CLI-package timeout. Running that same hook with
+the same environment and affinity on `origin/main` at `adb852de`
+reproduces both failures. These are pre-existing, not bypassed or
+reported as passing. The baseline also reproduces the same six
+Markdown and five full-checkout Gitleaks findings.
+
+The changelog records the repaired preservation behavior.
+README and AGENTS need no further changes: this follow-up changes
+no runtime behavior, structure, prerequisites, or build commands.
+Per author triage, automatic CI execution of `make test-spdx`
+remains the separate maintainer-owned follow-up in `tasks.md`;
+no workflow edit or new tracking issue is included.
+
+The fresh full-branch council gate remains pending. Initial or
+unpublished earlier approvals do not certify this repair.

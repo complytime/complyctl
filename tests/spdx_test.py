@@ -21,6 +21,16 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/check-and-fix-spdx.py"
 HEADER = b"# SPDX-License-Identifier: Apache-2.0\n"
 TIMEOUT_SECONDS = 10
+NON_PHYSICAL_SEPARATORS = (
+    pytest.param(b"\x0b", id="vertical-tab"),
+    pytest.param(b"\x0c", id="form-feed"),
+    pytest.param(b"\x1c", id="file-separator"),
+    pytest.param(b"\x1d", id="group-separator"),
+    pytest.param(b"\x1e", id="record-separator"),
+    pytest.param(b"\xc2\x85", id="next-line"),
+    pytest.param(b"\xe2\x80\xa8", id="line-separator"),
+    pytest.param(b"\xe2\x80\xa9", id="paragraph-separator"),
+)
 
 
 class TestSPDX:
@@ -94,6 +104,70 @@ class TestSPDX:
         result = self.run_hook(path)
         assert result.returncode == 1, result.stderr
         assert path.read_bytes() == b"#!/bin/sh\n" + HEADER
+
+    @pytest.mark.parametrize("separator", NON_PHYSICAL_SEPARATORS)
+    @pytest.mark.parametrize(
+        "newline",
+        (b"\n", b"\r\n", b"\r", b""),
+        ids=("lf", "crlf", "cr", "no-final-newline"),
+    )
+    def test_preserves_control_characters_in_shebang(
+        self, separator: bytes, newline: bytes
+    ) -> None:
+        shebang = b'#!/usr/bin/env -S python3 -X "foo' + separator + b'bar"'
+        body = b'print("ok")' + newline if newline else b""
+        path = self.write("script.py", shebang + newline + body)
+        path.chmod(0o750)
+        expected = shebang + (newline or b"\n") + HEADER + body
+
+        result = self.run_hook(path)
+        assert result.returncode == 1, result.stderr
+        assert result.stderr == ""
+        assert f"Fixed SPDX line in {path}" in result.stdout
+        assert path.read_bytes() == expected
+        assert stat.S_IMODE(path.stat().st_mode) == 0o750
+
+        result = self.run_hook(path)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == result.stderr == ""
+        assert path.read_bytes() == expected
+
+    @pytest.mark.parametrize("separator", NON_PHYSICAL_SEPARATORS)
+    def test_compliant_header_uses_physical_line_count(self, separator: bytes) -> None:
+        original = b"#!/usr/bin/env python3\n# " + separator * 3 + b"\n" + HEADER
+        path = self.write("compliant.py", original)
+        result = self.run_hook(path)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == result.stderr == ""
+        assert path.read_bytes() == original
+
+    @pytest.mark.parametrize("separator", NON_PHYSICAL_SEPARATORS)
+    def test_repaired_shebang_remains_executable(self, separator: bytes) -> None:
+        # Use this interpreter directly: env -S is not available on every POSIX host.
+        shebang = b"#!" + os.fsencode(sys.executable) + b' -X "foo' + separator + b'bar"\n'
+        body = b'print("ok")\n'
+        path = self.write("executable.py", shebang + body)
+        path.chmod(0o750)
+
+        before = subprocess.run(
+            [str(path)], capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=False
+        )
+        assert before.returncode == 0, before.stderr
+        assert before.stdout == "ok\n"
+        assert before.stderr == ""
+
+        repaired = self.run_hook(path)
+        assert repaired.returncode == 1, repaired.stderr
+        assert repaired.stderr == ""
+        assert path.read_bytes() == shebang + HEADER + body
+        assert stat.S_IMODE(path.stat().st_mode) == 0o750
+
+        after = subprocess.run(
+            [str(path)], capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=False
+        )
+        assert after.returncode == 0, after.stderr
+        assert after.stdout == before.stdout
+        assert after.stderr == ""
 
     def test_empty_source_is_repaired(self) -> None:
         path = self.write("empty.py", b"")

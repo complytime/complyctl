@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import os
 import stat
 import sys
@@ -97,7 +98,9 @@ def _process_file(file_path: Path, comment_prefix: str) -> bool:
         with _source_file(directory, parts[-1]) as source:
             original = source.read()
             original_stat = os.fstat(source.fileno())
-        lines = original.decode("utf-8").splitlines(keepends=True)
+        # Unlike str.splitlines(), universal-newline reads keep shebang controls intact.
+        with io.StringIO(original.decode("utf-8"), newline="") as text:
+            lines = text.readlines()
         if _check_spdx(lines):
             return False
         updated = _with_header(lines, comment_prefix)
