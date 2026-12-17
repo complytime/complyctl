@@ -40,29 +40,60 @@
 
 ## 4. Duplicate-name target identity commit
 
-- [ ] 4.1 Scan two distinct IDs sharing a name; assert separate
+- [x] 4.1 Scan two distinct IDs sharing a name; assert separate
   report files, correct target IDs/names, and no overwritten result.
-- [ ] 4.2 Scan one target by ID in a separate workspace; assert
+- [x] 4.2 Scan one target by ID in a separate workspace; assert
   only that ID has results. Cover JSON and YAML serialization.
-- [ ] 4.3 Document these cases and assess CHANGELOG, README, and
+- [x] 4.3 Document these cases and assess CHANGELOG, README, and
   AGENTS impact; record why unchanged files need no update. Run
   focused E2E tests and commit the verified fourth group.
 
 ## 5. Final integration verification
 
-- [ ] 5.1 Run `make test-unit`, `make test-e2e`,
+- [x] 5.1 Run `make test-unit`, `make test-e2e`,
   `make test-integration`, `make api-compatibility`, `buf lint`,
   `make lint`, and `make vet` against the final candidate; retain
   failures without changing gates or claiming unavailable checks.
-- [ ] 5.2 Run the final `/uf.review-council`; resolve REQUEST
+  Commands executed; combined API harness has the inherited local
+  commit-hook failure detailed below, not a passing result.
+- [x] 5.2 Run the final `/uf.review-council`; resolve REQUEST
   CHANGES and obtain approval before PR submission. Rerun affected
   tests and review if fixes change the approved candidate.
-- [ ] 5.3 Verify clean diffs, signed-off Conventional Commits,
+- [x] 5.3 Verify clean diffs, signed-off Conventional Commits,
   Assisted-by trailers, and no unintended runtime/CI changes.
   Report the final commit IDs and validation results; do not push
   until validation is complete and the user authorizes the push.
 
 ## Workflow follow-up
+
+- Final council: all nine discovered Divisor reviewers APPROVE.
+  Documentation requests were resolved and re-reviewed; no Go
+  code changed after approval. Four signed-off implementation
+  commits carry Assisted-by trailers. The user authorized push
+  and one PR after validation on 2026-12-17.
+- Final validation: full unit race/coverage passes with `TZ=UTC`,
+  matching CI. Full E2E, full E2E with race, integration, standard
+  lint, vet, Buf lint, pre-commit, publication-registration tests,
+  YAML lint for new metadata, and strict OpenSpec validation pass.
+  Full E2E race execution took 9.942s against its 120s timeout.
+- Direct protobuf and Go API comparisons against v1.2.0 pass.
+  Combined `make api-compatibility` is blocked by the inherited
+  local commit-msg hook rejecting synthetic fixture commits;
+  unchanged `main` at `adb852de` fails identically.
+  No hook, quality gate, or regression test was bypassed.
+- Additional E2E-tagged lint reports only the same three existing
+  G306 findings in unchanged `tests/e2e/e2e_test.go` on both branch
+  and baseline. New E2E files have no remaining lint findings.
+- An initial non-UTC unit run hit a pre-existing time-location
+  comparison failure, reproduced on `main`; the complete UTC run
+  passes without changing tests.
+
+- Documentation impact: `tests/e2e/README.md` documents all new
+  tests and the opt-in standalone test-provider fixture.
+  `CHANGELOG.md` records the tests-only release-assurance addition.
+  Root `README.md` needs no update because user-visible behavior
+  is unchanged. `AGENTS.md` needs no update:
+  project structure, commands, and conventions remain unchanged.
 
 - Local cleanup tests exercised tmpfs success, not an unsupported
   filesystem. The filesystem contract test asserts refusal when

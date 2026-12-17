@@ -97,7 +97,8 @@ func runCleanup(t *testing.T, workspace string, preview bool) (cleanupWire, erro
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), binaryTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, locateBinary(t), args...)
+	binary := locateBinary(t)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir, cmd.Env = workspace, buildEnv(t.TempDir())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -199,6 +200,9 @@ func cleanupManifest(t *testing.T, workspace string, reports ...string) string {
 
 func cleanupSnapshot(t *testing.T, workspace string) map[string]string {
 	t.Helper()
+	confined, err := os.OpenRoot(workspace)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, confined.Close()) }()
 	snapshot := make(map[string]string)
 	// Ignore coordination bookkeeping, but retain publication bindings.
 	for _, root := range []string{".complytime/opa", ".complytime/scan",
@@ -219,7 +223,7 @@ func cleanupSnapshot(t *testing.T, workspace string) map[string]string {
 					snapshot[relative] = "directory"
 					return nil
 				}
-				data, err := os.ReadFile(path)
+				data, err := confined.ReadFile(relative)
 				if err != nil {
 					return err
 				}

@@ -26,12 +26,13 @@ explicit cleanup fixture safety and no new infrastructure.
 - Snapshot artifact paths and bytes, excluding coordination files
   legitimately maintained by the command. Preview and refusals
   MUST leave those artifacts unchanged.
-- Exercise success fixtures on cleanup-supported storage. When
-  the default temporary root is unsupported, use an isolated
-  writable tmpfs temporary root where available. An unsupported
-  fixture MUST assert binary refusal; it MUST NOT silently pass
-  as successful deletion coverage. If no supported fixture is
-  available, report a validation blocker rather than claim success.
+- Exercise success fixtures on cleanup-supported storage.
+  Operators MUST select supported `TMPDIR` storage before starting
+  the suite; there is no automatic tmpfs fallback. Unsupported
+  success fixtures fail rather than skip. The filesystem-contract
+  case MUST assert binary refusal on unsupported storage, or real
+  preview and deletion on supported storage. A missing supported
+  success fixture is a validation blocker, not successful coverage.
 - Assert all 11 JSON keys independently of service output structs.
   Compare explicit expected `removed_paths` order and filesystem
   outcomes. This verifies the binary's reported order; existing

@@ -66,7 +66,8 @@ func runReleaseBinary(t *testing.T, workspace string, env []string, args ...stri
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), binaryTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, locateBinary(t), args...)
+	binary := locateBinary(t)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir, cmd.Env = workspace, env
 	output, err := cmd.CombinedOutput()
 	require.NoError(t, ctx.Err(), "binary timed out: %s", output)
@@ -241,5 +242,45 @@ func TestE2E_ScanReleaseValidTargetSurvivesRefusal(t *testing.T) {
 			require.Contains(t, logs, "healthy")
 			assertReleaseBindings(t, logs["healthy"])
 		})
+	}
+}
+
+func TestE2E_ScanReleaseDuplicateTargetNames(t *testing.T) {
+	const sharedName = "Shared system"
+	for _, format := range []string{"json", "yaml"} {
+		for _, selection := range []struct {
+			name string
+			id   string
+			want []string
+		}{
+			{"all", "", []string{"target-a", "target-b"}},
+			{"by-id", "target-b", []string{"target-b"}},
+			{"not-by-display-name", sharedName, nil},
+		} {
+			t.Run(format+"/"+selection.name, func(t *testing.T) {
+				workspace, env := releaseScanWorkspace(t, releaseCatalog,
+					releaseTarget("target-a", sharedName, false)+
+						releaseTarget("target-b", sharedName, false))
+				args := []string{"scan", "--policy-id", releaseSelector, "--log-format", format}
+				if selection.id != "" {
+					args = append(args, selection.id)
+				}
+				out, err := runReleaseBinary(t, workspace, env, args...)
+				if selection.want == nil {
+					require.Error(t, err, out)
+					assert.Contains(t, out, `target "Shared system" not found`)
+				} else {
+					require.NoError(t, err, out)
+				}
+				logs := readReleaseLogs(t, workspace, format)
+				assert.ElementsMatch(t, selection.want, mapKeys(logs))
+				for _, id := range selection.want {
+					log := logs[id]
+					assert.Equal(t, id, log.Target.ID)
+					assert.Equal(t, sharedName, log.Target.Name)
+					assertReleaseBindings(t, log)
+				}
+			})
+		}
 	}
 }

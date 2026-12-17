@@ -6,9 +6,12 @@
 make test-e2e
 ```
 
-Builds `complyctl` + `complyctl-provider-test`, then runs all e2e tests with an in-process mock OCI registry. No external services required.
+Builds `complyctl` + `complyctl-provider-test`, then runs the E2E suite.
+Tests use in-process mock OCI registries or local OCI layouts; no external
+services are required.
 
-Build tag: `e2e`.
+Build tag: `e2e`. The cleanup and scan release-coverage files additionally
+require Linux or macOS.
 
 | Test | Validates |
 | :--- | :--- |
@@ -29,7 +32,7 @@ Build tag: `e2e`.
 | `ListVerifiedColumn` | VERIFIED column present in list output |
 | `DuplicateComplypackEvaluatorID` | Two complypacks with same evaluator-id → non-zero exit with actionable error |
 | `CleanReleaseEligibleGroup` | Read-only preview, exact JSON envelope/counts, evidence → report → manifest removal order |
-| `CleanReleaseZeroEvaluationLifecycle` | Published empty logs/Markdown expire; historical unbound reports remain protected |
+| `CleanReleaseZeroEvaluationLifecycle` | Published empty logs/Markdown expire; unbound reports without establishable age remain protected |
 | `CleanReleaseMissingReportRecovery` | Missing bound report globally refuses cleanup; exact stale-manifest recovery |
 | `CleanReleaseActivityRecovery` | Unresolved activity refuses cleanup; exact activity-record recovery |
 | `CleanReleaseSARIFRefusal` | SARIF provenance uncertainty refuses preview/execution without deletion |
@@ -37,6 +40,7 @@ Build tag: `e2e`.
 | `ScanReleaseDefinitionBindings` | Binary JSON/YAML definition references identify actual catalog and declaring Policy |
 | `ScanReleaseDefinitionRefusal` | Missing/ambiguous owners fail without publishing affected reports or manifests |
 | `ScanReleaseValidTargetSurvivesRefusal` | Valid target publishes despite another target's binding refusal, in either target order |
+| `ScanReleaseDuplicateTargetNames` | JSON/YAML reports preserve distinct IDs/filenames for shared names; selection uses ID, not name |
 
 ### Cleanup release fixtures
 
@@ -48,13 +52,18 @@ lower-level tests independently verify removal sequencing.
 Successful deletion tests require cleanup-supported temporary storage and
 fail rather than skip when it is unavailable. On Linux, set `TMPDIR` to a
 writable tmpfs or local ext4/XFS/Btrfs directory before running the suite.
-Do not point fixtures at a real workspace. This suite does not certify
-the separate native filesystem matrix.
+On macOS, use local APFS storage. There is no automatic tmpfs fallback:
+select supported `TMPDIR` storage before starting the suite.
+Do not point fixtures at a real workspace. Unlike older presentation tests,
+the new deletion tests fail rather than skip unsupported success fixtures.
+This suite does not certify the separate native filesystem matrix.
 
 The standalone test provider accepts the opt-in target variable
-`e2e_unknown_plan: "true"` to return one unknown plan ID. Definition-refusal
-tests use this fixture to exercise mixed-target outcomes. Default provider
-responses are unchanged; no production provider implements this variable.
+`e2e_unknown_plan: "true"` to replace the first generated plan ID when the
+request contains exactly one target and at least one generated plan.
+Definition-refusal tests use this fixture to exercise mixed-target outcomes.
+Default provider responses are unchanged; no production provider implements
+this variable.
 
 ## Mock Registry
 
@@ -234,9 +243,14 @@ rm ~/.local/share/complytime/providers/complyctl-provider-test
 
 ## Adding New Tests
 
-1. Add a `TestE2E_*` function in `e2e_test.go` using helpers from `helpers_test.go`.
-2. Use `startMockRegistry(t)` for an isolated in-process registry per test.
+1. Add a `TestE2E_*` function in a feature-specific `*_test.go` file,
+   reusing `helpers_test.go` and the relevant feature helpers.
+2. Use `startMockRegistry(t)` for an isolated in-process registry, or a
+   temporary local OCI layout for offline imports.
 3. Use `installTestPlugin(t, homeDir)` to deploy the test provider.
-4. Use `runComplytime(t, binary, workDir, env, args...)` to execute commands (fatals on non-zero exit). For tests expecting failure, use `exec.Command` directly and assert `err != nil`.
+4. Use `runComplytime` for existing success-only scenarios. Release tests
+   use bounded `runReleaseBinary` for scan output or `runCleanup` for
+   stdout-only JSON contracts. The latter also checks destructive-test
+   path confinement; neither helper replaces the other's assertions.
 5. To seed complypack artifacts, use the `addComplypackArtifact` closure inside `startMockRegistry`. See `DuplicateComplypackEvaluatorID` for an example.
 6. Run: `make test-e2e`
