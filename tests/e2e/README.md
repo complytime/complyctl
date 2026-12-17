@@ -30,6 +30,10 @@ Build tag: `e2e`.
 | `DuplicateComplypackEvaluatorID` | Two complypacks with same evaluator-id → non-zero exit with actionable error |
 | `CleanReleaseEligibleGroup` | Read-only preview, exact JSON envelope/counts, evidence → report → manifest removal order |
 | `CleanReleaseZeroEvaluationLifecycle` | Published empty logs/Markdown expire; historical unbound reports remain protected |
+| `CleanReleaseMissingReportRecovery` | Missing bound report globally refuses cleanup; exact stale-manifest recovery |
+| `CleanReleaseActivityRecovery` | Unresolved activity refuses cleanup; exact activity-record recovery |
+| `CleanReleaseSARIFRefusal` | SARIF provenance uncertainty refuses preview/execution without deletion |
+| `CleanReleaseFilesystemContract` | Unsupported storage asserts refusal; supported storage asserts actual cleanup, never skips |
 
 ### Cleanup release fixtures
 

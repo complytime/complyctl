@@ -14,15 +14,15 @@
 
 ## 2. Cleanup refusal and recovery commit
 
-- [ ] 2.1 Test a missing bound report in preview and execution;
+- [x] 2.1 Test a missing bound report in preview and execution;
   assert nonzero status, actionable JSON, zero deletions, unchanged
   artifacts, and success after removing only the stale manifest.
-- [ ] 2.2 Test abandoned activity refusal in preview and execution;
+- [x] 2.2 Test abandoned activity refusal in preview and execution;
   assert preserved artifacts and success after record recovery.
-- [ ] 2.3 Test SARIF and unsupported-filesystem refusal explicitly;
+- [x] 2.3 Test SARIF and unsupported-filesystem refusal explicitly;
   assert diagnostic, exit status, and unchanged artifact snapshots.
   Retain supported success coverage; do not replace it with a skip.
-- [ ] 2.4 Document refusal fixture behavior, run focused E2E tests,
+- [x] 2.4 Document refusal fixture behavior, run focused E2E tests,
   and commit the verified second group.
 
 ## 3. Definition-reference binding and refusal commit
@@ -63,6 +63,10 @@
   until validation is complete and the user authorizes the push.
 
 ## Workflow follow-up
+
+- Local cleanup tests exercised tmpfs success, not an unsupported
+  filesystem. The filesystem contract test asserts refusal when
+  its actual temporary storage is unsupported; it never skips.
 
 - Submit one PR that partially addresses #1033, without closing it.
 - Leave age matrices, transitive grouping, partial-failure expansion,

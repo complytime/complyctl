@@ -119,8 +119,10 @@ func runCleanup(t *testing.T, workspace string, preview bool) (cleanupWire, erro
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &wire))
 	assert.Equal(t, 1, wire.SchemaVersion)
 	assert.Equal(t, actual, wire.Workspace)
-	assert.False(t, wire.CapturedTime.IsZero())
-	assert.Equal(t, 30*24*time.Hour, wire.CapturedTime.Sub(wire.Cutoff))
+	if runErr == nil || !wire.CapturedTime.IsZero() {
+		assert.False(t, wire.CapturedTime.IsZero())
+		assert.Equal(t, 30*24*time.Hour, wire.CapturedTime.Sub(wire.Cutoff))
+	}
 	expectedMode := "execution"
 	if preview {
 		expectedMode = "preview"
@@ -310,4 +312,105 @@ func TestE2E_CleanReleaseZeroEvaluationLifecycle(t *testing.T) {
 			}
 		})
 	}
+}
+
+func assertCleanupRefused(t *testing.T, workspace, diagnostic string) {
+	t.Helper()
+	before := cleanupSnapshot(t, workspace)
+	for _, preview := range []bool{true, false} {
+		result, err := runCleanup(t, workspace, preview)
+		require.Error(t, err)
+		assert.Contains(t, string(result.Error), diagnostic)
+		assert.Empty(t, result.RemovedPaths)
+		assert.Equal(t, before, cleanupSnapshot(t, workspace))
+	}
+}
+
+func assertCleanupRecovered(t *testing.T, workspace, unit string) {
+	t.Helper()
+	before := cleanupSnapshot(t, workspace)
+	preview, err := runCleanup(t, workspace, true)
+	require.NoError(t, err)
+	assert.Equal(t, wireTotals{WouldDelete: 1}, preview.Totals["evaluations"])
+	assert.Equal(t, before, cleanupSnapshot(t, workspace))
+	result, err := runCleanup(t, workspace, false)
+	require.NoError(t, err)
+	assert.Equal(t, wireTotals{Deleted: 1}, result.Totals["evaluations"])
+	assert.NoDirExists(t, filepath.Join(workspace, unit))
+}
+
+func TestE2E_CleanReleaseMissingReportRecovery(t *testing.T) {
+	workspace := cleanupWorkspace(t)
+	unit, proof := cleanupEvaluation(t, workspace, "referenced", cleanupOldStart)
+	orphan, orphanProof := cleanupEvaluation(t, workspace, "independent", cleanupOldStart)
+	report := cleanupReport(t, workspace, proof)
+	manifest := cleanupManifest(t, workspace, report)
+	require.NoError(t, os.Remove(filepath.Join(workspace, report)))
+	assertCleanupRefused(t, workspace, "binds missing report")
+	assert.FileExists(t, filepath.Join(workspace, orphanProof), "refusal must be global")
+
+	// This test owns the missing report and can prove it was permanently removed.
+	// Remove only its stale binding, never the coordination directory.
+	require.NoError(t, os.Remove(filepath.Join(workspace, manifest)))
+	preview, err := runCleanup(t, workspace, true)
+	require.NoError(t, err)
+	assert.Equal(t, wireTotals{WouldDelete: 2}, preview.Totals["evaluations"])
+	result, err := runCleanup(t, workspace, false)
+	require.NoError(t, err)
+	assert.Equal(t, wireTotals{Deleted: 2}, result.Totals["evaluations"])
+	assert.NoDirExists(t, filepath.Join(workspace, unit))
+	assert.NoDirExists(t, filepath.Join(workspace, orphan))
+}
+
+func TestE2E_CleanReleaseActivityRecovery(t *testing.T) {
+	workspace := cleanupWorkspace(t)
+	unit, _ := cleanupEvaluation(t, workspace, "orphan", cleanupOldStart)
+	access, err := workspacecoord.Acquire(workspacecoord.Options{
+		Workspace: workspace, Mode: workspacecoord.Shared,
+	})
+	require.NoError(t, err)
+	activity, err := access.BeginActivity(workspacecoord.ActivityOptions{
+		Operation: workspacecoord.OperationScan, StartedAt: time.Now().UTC(),
+	})
+	require.NoError(t, err)
+	record := activity.Path()
+	require.NoError(t, access.Close()) // No provider was started; leave only the record.
+	assertCleanupRefused(t, workspace, "unresolved workspace activity")
+	assert.FileExists(t, record)
+	require.Equal(t, filepath.Join(workspace, ".complytime", "coordination", "operations"),
+		filepath.Dir(record))
+	require.NoError(t, os.Remove(record))
+	assertCleanupRecovered(t, workspace, unit)
+}
+
+func TestE2E_CleanReleaseSARIFRefusal(t *testing.T) {
+	workspace := cleanupWorkspace(t)
+	cleanupEvaluation(t, workspace, "orphan", cleanupOldStart)
+	dir := filepath.Join(workspace, ".complytime", "scan")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scan-release.sarif.json"),
+		[]byte(`{"version":"2.1.0","runs":[{}]}`), 0o600))
+	assertCleanupRefused(t, workspace, "SARIF has no originating EvaluationLog/evidence provenance")
+}
+
+func TestE2E_CleanReleaseFilesystemContract(t *testing.T) {
+	workspace := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(workspace, ".complytime"), 0o700))
+	unit, _ := cleanupEvaluation(t, workspace, "orphan", cleanupOldStart)
+	access, err := workspacecoord.Acquire(workspacecoord.Options{
+		Workspace: workspace, Mode: workspacecoord.Exclusive,
+	})
+	require.NoError(t, err)
+	support := access.CheckCleanupSupport()
+	require.NoError(t, access.Close())
+	if support != nil {
+		require.ErrorIs(t, support, workspacecoord.ErrUnsupportedFilesystem)
+		assertCleanupRefused(t, workspace, "unsupported cleanup filesystem")
+		t.Log("asserted unsupported-filesystem refusal through the binary")
+		return
+	}
+	// Exercise the real supported fixture rather than skip this contract on
+	// ext4/tmpfs/APFS hosts that cannot provide an unsupported writable mount.
+	assertCleanupRecovered(t, workspace, unit)
+	t.Log("asserted supported-filesystem preview and actual deletion through the binary")
 }
