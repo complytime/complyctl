@@ -35,7 +35,7 @@
   evidence tokens or overlap provider mappings with unproven document identity
   now refuse the affected target with a non-zero scan exit; valid targets still
   publish. The first scan may automatically regenerate provider artifacts.
-  Spec: `openspec/changes/correct-evallog-definition-references/`.
+  Spec: `openspec/changes/archive/2026-12-15-correct-evallog-definition-references/`.
 
 ### Added
 
@@ -46,7 +46,7 @@
   configuration and writes it to `target.name` in the EvaluationLog
   (YAML and JSON). The name defaults to the target `id` when omitted;
   duplicate names are allowed because `id` remains the routing and
-  filename key. Spec: `openspec/changes/target-name-evallog/`.
+  filename key. Spec: `openspec/changes/archive/2026-12-15-target-name-evallog/`.
 - Cleanup now supports `--format human|text|json`, matching doctor's default
   and `NO_COLOR` precedence. Human output adds one green/red status heading;
   no-op and age-only retention are successful completions. Explicit text
@@ -92,7 +92,7 @@
   current managed SARIF reports block cleanup because provenance is
   missing. See [cleanup guidance](docs/EVIDENCE.md#cleanup-grouping-and-preview)
   for scope, exclusions, and manual recovery.
-  Spec: `openspec/changes/evidence-cleanup/specs/evidence-cleanup/spec.md`.
+  Spec: `openspec/specs/evidence-cleanup/spec.md`.
 - Cross-repository validation follows the scan's mapped Ampel/Snappy
   evidence instead of filename globs, supports explicit prebuilt hosts via
   `COMPLYCTL_BIN_DIR`, and exports/schema-validates JSON and YAML logs.
@@ -108,7 +108,7 @@
   explicit `API_COMPATIBILITY_REMOTE` selection. `apidiff` detects
   exported API comparability changes; downstream validation remains required
   for unkeyed composite literals and provider interoperability. Spec:
-  `openspec/changes/public-api-compatibility-guardrails/`.
+  `openspec/specs/public-api-compatibility/spec.md`.
 - `complyctl get --from-oci-layout <path>` imports digest-pinned configured
   policies and complypacks from a local OCI image layout for air-gapped
   provisioning. (#892)
@@ -159,6 +159,53 @@
 
 ### Fixed
 
+- SHA-384 policy sync regression tests now use real content-addressed OCI
+  manifests, avoiding invalid digest aliases rejected by ORAS 2.7.1.
+  The fixture correction addresses the unit-test and RPM-check failures
+  observed in PR #1019 without weakening digest validation.
+  Spec: _(none — test-only fixture correction, `skip_specs: true`)_.
+- Busy-workspace failures no longer silently strand a complypack refresh:
+  `complyctl get` records an invalidation generation in `state.json` when a
+  complypack cache/state mutation is persisted, retries the generated-artifacts
+  invalidation on a later `get` even when the cached digest already matches,
+  and fails closed with an actionable busy error stating the invalidation is
+  pending. Completion is scoped to the canonical workspace and repository,
+  so another workspace cannot consume its retry. Targeted, locked state
+  updates preserve concurrent changes, and an older retry cannot acknowledge
+  a newer complypack mutation. Legacy pending markers remain readable.
+  On Linux/macOS, competing state writers now fail promptly with retry
+  guidance rather than silently overwriting updates, including across
+  workspaces. Complypack publication takes this lock before replacing active
+  cache content or evicting versions, so a refused state lock preserves both
+  content and state. Other platforms retain their existing uncoordinated behavior.
+  Completion checks recognize directory identity across case aliases without
+  conflating distinct directories on case-sensitive filesystems.
+  The retry removes stale `.complytime/<evaluator>/` artifacts and
+  generation state, and the scan-time digest comparison remains the
+  defense-in-depth backstop. Filesystem-removal failures remain warnings;
+  crash-window durability is tracked separately in #1030. See
+  `docs/EVIDENCE.md`. Spec:
+  `specs/006-cleanup-coordination-hardening/`.
+- Report publication and cleanup inventory now tolerate large reports: report
+  bodies are read with a bounded 64 MiB per-report limit, while the 8 MiB limit
+  continues to bound publication manifests. Reports above the former limit
+  can now establish their evidence links; bounded failures with complete,
+  trustworthy membership retain only their connected group.
+  Unreadable or over-limit reports whose full membership
+  cannot be established still refuse inventory globally before any deletion.
+  Markdown embedding now negotiates a backtick fence
+  length that does not collide with the embedded EvaluationLog, so provider
+  findings may quote YAML examples without impersonating host log sections:
+  continuation lines in display values are indented, while embedded log
+  bytes remain unchanged. Earlier
+  fenced sections that may carry evidence links refuse inventory before
+  deletion. The embedding read and assembled Markdown both use the report
+  bound; failures warn without writing Markdown or stopping other formats.
+  Publication, inventory, and embedding share bounded byte consumption with
+  explicit report/manifest limits. Large reports within the supported bound
+  follow normal cleanup eligibility unless a separate blocker applies. The
+  256 MiB aggregate and 10,000-entry caps remain global refusals. Spec:
+  `specs/006-cleanup-coordination-hardening/`.
 - Devcontainer bundle registration now inserts mounted bundles inside the
   `policies:` list via `.devcontainer/scripts/register-bundle-policy.sh`
   instead of before `^targets:`, fixing silent misplacement under
@@ -179,7 +226,7 @@
   `make test-post-create-registration` (no Docker/registry/network) and is
   wired into `ci_local.yml`. (#749)
   Spec:
-  `openspec/changes/fix-post-create-policy-anchor/specs/devcontainer-bundle-registration/spec.md`
+  `openspec/specs/devcontainer-bundle-registration/spec.md`
 - EvaluationLog steps now use the resolved plan ID to select their
   complypack source, preserving digest qualifiers when plan and
   requirement IDs differ. Requirement-scoped assessments retain exact
@@ -188,11 +235,26 @@
   JSON and YAML share this behavior; provider step names and historical
   reports remain unchanged. See
   [docs/EVIDENCE.md#step-source-qualification](docs/EVIDENCE.md#step-source-qualification).
-  Spec: `openspec/changes/fix-step-complypack-lookup/`.
+  Spec: `openspec/changes/archive/2026-12-15-fix-step-complypack-lookup/`.
 - **ci**: Stop requesting Packit builds, tests, and downstream updates for
   end-of-life Fedora 43; retain Fedora 44/45, Rawhide, and existing
   CentOS Stream 9/10 build and RPM smoke coverage.
 
+- Provider recovery no longer leaves a workspace activity record that blocks
+  `clean`, `get`, or `init` after an ordinary discovery-only `Describe` RPC
+  error (e.g., `Unavailable`) when the SDK completion trailer confirms the
+  provider implementation returned and the provider then shuts down normally
+  with exit 0. Interrupted responses and errors without completion evidence
+  retain activity, including from older providers until rebuilt with the
+  updated SDK; successful responses are unchanged.
+  A discovery-only `Describe` blocked past the production 30s deadline
+  (local context cancellation/deadline or gRPC `Canceled`/`DeadlineExceeded`)
+  is retained as `discovery-only` uncertain even if the provider later exits 0.
+  `CleanupNormal` errors now name `discovery-only` versus `operation` risk,
+  while force-kill, non-zero self-exit, startup or handshake failure, and
+  uncertain `Generate`/`Scan` outcomes remain fail-closed. A status-0 self-exit
+  that races the pre-shutdown sample remains a documented bounded limitation
+  (T044). Spec: `specs/006-cleanup-coordination-hardening/`.
 - Cleanup now refuses inventory globally, for both preview and execution, when
   a publication manifest binds a report that is already missing. The affected
   evaluation links cannot be bounded, so no evidence is deleted instead of
@@ -211,7 +273,7 @@
   `.opencode/commands/uf.address-feedback.md`. These exceptions are not
   repairs; other commands and archived specs remain checked. Added
   `make test-pre-commit-scope` for isolated real-hook regression coverage.
-  Spec: `openspec/changes/fix-pre-commit-vendor-scope/specs/project-hook-scope/spec.md`
+  Spec: `openspec/specs/project-hook-scope/spec.md`
   (#972)
 
 - Acceptance-test lint findings resolved with request-local trust

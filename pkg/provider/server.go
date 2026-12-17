@@ -4,6 +4,11 @@ package provider
 
 import (
 	"context"
+	"errors"
+	"fmt"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 
 	proto "github.com/complytime/complyctl/api/plugin"
 )
@@ -20,7 +25,7 @@ type grpcServer struct {
 func (s *grpcServer) Describe(ctx context.Context, _ *proto.DescribeRequest) (*proto.DescribeResponse, error) {
 	resp, err := s.impl.Describe(ctx, &DescribeRequest{})
 	if err != nil {
-		return nil, err
+		return nil, attestDescribeCompletion(ctx, err)
 	}
 	return &proto.DescribeResponse{
 		Healthy:                      resp.Healthy,
@@ -30,6 +35,17 @@ func (s *grpcServer) Describe(ctx context.Context, _ *proto.DescribeRequest) (*p
 		RequiredTargetVariables:      resp.RequiredTargetVariables,
 		OptionalTargetVariableGroups: resp.OptionalTargetVariableGroups,
 	}, nil
+}
+
+func attestDescribeCompletion(ctx context.Context, err error) error {
+	// Called only after provider code returns. A transport failure before
+	// this point must not be mistaken for a completed discovery error.
+	if trailerErr := grpc.SetTrailer(ctx, metadata.Pairs(
+		describeCompletionTrailer, describeCompletionVersion,
+	)); trailerErr != nil {
+		return fmt.Errorf("publish Describe completion: %w", errors.Join(err, trailerErr))
+	}
+	return err
 }
 
 func (s *grpcServer) Generate(ctx context.Context, req *proto.GenerateRequest) (*proto.GenerateResponse, error) {

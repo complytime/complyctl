@@ -6,6 +6,7 @@ package acceptance
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -172,6 +173,83 @@ func readPolicyState(t *testing.T) *cache.State {
 	require.NoError(t, json.Unmarshal(data, &state), "unmarshal state.json")
 
 	return &state
+}
+
+// checkPolicyNotPersisted accepts absent state after a rejected fetch, but
+// rejects unreadable/malformed state or a persisted entry for that policy.
+// Successful fetch tests continue to use the strict readPolicyState helper.
+func checkPolicyNotPersisted(statePath, policyID string) error {
+	data, err := os.ReadFile(statePath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read state.json from %s: %w", statePath, err)
+	}
+	var state cache.State
+	if err := json.Unmarshal(data, &state); err != nil {
+		return fmt.Errorf("unmarshal state.json: %w", err)
+	}
+	if _, exists := state.Policies[policyID]; exists {
+		return fmt.Errorf("state must not contain an entry for unsigned policy %s", policyID)
+	}
+	return nil
+}
+
+func TestCheckPolicyNotPersisted_StateOutcomes(t *testing.T) {
+	const policyID = "policies/verify-unsigned"
+	tests := []struct {
+		name       string
+		content    string
+		createFile bool
+		directory  bool
+		wantError  string
+	}{
+		{name: "missing state is valid after rejection"},
+		{name: "empty policies", content: `{"policies":{}}`, createFile: true},
+		{
+			name: "unrelated policy is preserved", createFile: true,
+			content: `{"policies":{"policies/other":{"version":"1"}}}`,
+		},
+		{
+			name: "rejected policy must not be persisted", createFile: true,
+			content:   `{"policies":{"policies/verify-unsigned":{"version":"1"}}}`,
+			wantError: "state must not contain an entry for unsigned policy " + policyID,
+		},
+		{
+			name: "malformed state still fails", content: "{", createFile: true,
+			wantError: "unmarshal state.json",
+		},
+		{
+			name: "empty state file still fails", createFile: true,
+			wantError: "unmarshal state.json",
+		},
+		{
+			name: "unreadable state path still fails", directory: true,
+			wantError: "read state.json",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			statePath := filepath.Join(t.TempDir(), complytime.StateFileName)
+			if tt.directory {
+				require.NoError(t, os.Mkdir(statePath, 0700))
+			} else if tt.createFile {
+				require.NoError(t, os.WriteFile(statePath, []byte(tt.content), 0600))
+			}
+			err := checkPolicyNotPersisted(statePath, policyID)
+			if tt.wantError != "" {
+				require.ErrorContains(t, err, tt.wantError)
+			} else {
+				require.NoError(t, err)
+			}
+			if tt.createFile {
+				after, err := os.ReadFile(statePath)
+				require.NoError(t, err)
+				assert.Equal(t, tt.content, string(after), "checking must not alter state")
+			}
+		})
+	}
 }
 
 // runComplyctlExpectError executes the complyctl binary and returns the

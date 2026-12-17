@@ -20,6 +20,48 @@ import (
 	"github.com/complytime/complyctl/internal/reportpublication"
 )
 
+func TestReadPublicationReport_AllowsLargeReport(t *testing.T) {
+	workspace := t.TempDir()
+	directory := filepath.Join(workspace, ".complytime", "scan")
+	require.NoError(t, os.MkdirAll(directory, 0o700))
+	data := []byte(strings.Repeat("a", 9<<20))
+	name := "evaluation-log-large.json"
+	require.NoError(t, os.WriteFile(filepath.Join(directory, name), data, 0o600))
+
+	access, err := Acquire(Options{Workspace: workspace, Mode: Shared})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, access.Close()) })
+
+	got, info, err := access.ReadPublicationReport(filepath.Join(".complytime", "scan", name))
+	require.NoError(t, err)
+	assert.Equal(t, data, got)
+	require.NotNil(t, info)
+	expected, err := os.Stat(filepath.Join(directory, name))
+	require.NoError(t, err)
+	assert.True(t, os.SameFile(expected, info), "return the exact report's identity")
+	assert.Equal(t, int64(len(data)), info.Size())
+	assert.Equal(t, name, info.Name())
+	assert.True(t, info.Mode().IsRegular())
+}
+
+func TestReadPublicationReport_RejectsOverLimitWithoutPartialResult(t *testing.T) {
+	workspace := t.TempDir()
+	directory := filepath.Join(workspace, reportpublication.ReportDirectory)
+	require.NoError(t, os.MkdirAll(directory, 0o700))
+	name := "evaluation-log-over-limit.json"
+	file, err := os.Create(filepath.Join(directory, name))
+	require.NoError(t, err)
+	require.NoError(t, file.Truncate(reportpublication.MaxReportBytes+1))
+	require.NoError(t, file.Close())
+	access, err := Acquire(Options{Workspace: workspace, Mode: Shared})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, access.Close()) })
+	data, info, err := access.ReadPublicationReport(filepath.Join(reportpublication.ReportDirectory, name))
+	require.ErrorContains(t, err, "publication report byte limit exceeded")
+	assert.Nil(t, data, "failed bounded reads must not return a usable partial report")
+	assert.Nil(t, info)
+}
+
 func TestPublication_ActivityIdentitySharedAccessAndNoClobber(t *testing.T) {
 	workspace := t.TempDir()
 	first, err := Acquire(Options{Workspace: workspace, Mode: Shared})

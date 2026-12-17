@@ -497,11 +497,13 @@ func TestVerification_UnsignedWithVerification(t *testing.T) {
 	assert.Contains(t, strings.ToLower(out), "no cosign signature found",
 		"error output must indicate no cosign signature was found")
 
-	// Assert state.json does NOT contain an entry for the unsigned policy
-	state := readPolicyState(t)
+	// Rejection may leave state.json absent; an existing file must still
+	// be readable, valid JSON, and free of the unsigned policy entry.
+	dataDir, stateErr := complytime.ResolveDataDir()
+	require.NoError(t, stateErr)
 	unsignedKey := "policies/" + unsignedPolicyID
-	assert.NotContains(t, state.Policies, unsignedKey,
-		"state must NOT contain an entry for unsigned policy %s", unsignedKey)
+	assert.NoError(t, checkPolicyNotPersisted(
+		filepath.Join(dataDir, complytime.StateFileName), unsignedKey))
 
 	// Assert no OCI layout directory was cached for the unsigned policy
 	cacheDir, cacheErr := complytime.ResolveCacheDir()

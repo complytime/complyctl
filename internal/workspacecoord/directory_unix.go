@@ -14,6 +14,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// SupportsDirectoryLocking reports whether this build has directory coordination.
+// It describes backend availability, not a particular filesystem's lock support.
+func SupportsDirectoryLocking() bool {
+	return true
+}
+
 func openDirectory(path string) (*os.File, error) {
 	// Read-only directory access permits preview without write permission. CLOEXEC
 	// keeps provider subprocesses from accidentally extending the host lock lifetime.

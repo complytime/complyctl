@@ -98,3 +98,52 @@ Unleash execution checklist
 <!-- spec-review: passed -->
 
 <!-- code-review: passed -->
+
+## Archive-readiness reconciliation (2026-12-15)
+
+- Implementation merged through
+  <https://github.com/complytime/complyctl/pull/944> on 2026-11-03.
+  Its `api-compatibility` check succeeded. This confirms the expected
+  GitHub check exists; it does not establish merge enforcement.
+- `.github/workflows/ci_local.yml` still runs the compatibility job.
+  `.github/workflows/release.yml` explicitly lists `api-compatibility`
+  in release preflight's `ci_checks`. Existing local workflow
+  regressions remain the recorded configuration evidence, not a
+  fresh controlled remote failure proving preflight refusal.
+- Read-only inspection of effective `main` rules returned deletion,
+  creation, force-push, and pull-request rules, but no
+  `required_status_checks` rule. The classic required-status-check
+  endpoint returned HTTP 404, "Branch not protected".
+  This does not mean that `main` has no ruleset protections.
+- Task 4.3 remains unchecked. A repository administrator must
+  configure the required `api-compatibility` status check through
+  the normal governance process, then retain effective-rule and
+  approved failure-case evidence for merge and release refusal.
+  Agent gatekeeping rules prohibit making that protected change
+  in this reconciliation; no settings or CI gates were edited.
+- The commented execution checklist also retains unchecked
+  retrospective and demo steps. No completion artifacts were found
+  under `.uf`; the published PR's demo instructions are not proof
+  of an executed demo. Preserve those workflow markers and recover
+  their evidence or complete the corresponding workflow steps.
+- Current strict OpenSpec validation passes. Keep this change active
+  until task 4.3 and the remaining workflow evidence are resolved.
+
+## Archival disposition (2026-12-15)
+
+The user explicitly authorized archival of the delivered implementation
+with the enforcement gap documented. Task 4.3 and the retrospective/demo
+markers remain unchecked historical items; archival does not claim that
+required-check enforcement or those workflow steps were completed.
+
+Repository enforcement belongs to the separately reviewed organization
+configuration in `complytime/.github`. Its safe-settings repository
+override, `safe-settings/repos/complyctl.yml`, already owns the stricter
+complyctl ruleset. The shared baseline's `{{EXTERNALLY_DEFINED}}` status
+checks preserve existing configuration but do not create the missing
+`api-compatibility` requirement. A repo-specific configuration follow-up
+must not impose this check on every repository in the shared baseline.
+
+No repository settings, quality gates, or sibling-repository files were
+changed during archival. The archived-task audit retains these incomplete
+historical items rather than reporting them as verified completion.

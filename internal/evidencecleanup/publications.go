@@ -79,7 +79,7 @@ func inventoryPublication(dir *os.File, name string, inventory *ReportInventory,
 	if !strings.HasSuffix(name, ".json") || !reportpublication.ValidID(id) {
 		return fmt.Errorf("unknown publication entry %q; relationships are unbounded", name)
 	}
-	data, identity, err := readManagedReport(dir, name)
+	data, identity, err := readBoundedInventoryFile(dir, name, reportpublication.MaxBytes)
 	if err != nil {
 		return err
 	}

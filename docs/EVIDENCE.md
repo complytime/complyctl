@@ -618,8 +618,50 @@ Formats are `evaluation-log-json`, `evaluation-log-yaml`, `markdown`,
 a prefix. Hashes detect changed bytes, not a malicious workspace owner
 who can replace both metadata and reports. Strict parsing rejects
 unknown/duplicate fields, unsafe paths, and conflicting claims. Reads
-are bounded to 8 MiB per file, 256 MiB combined inventory, and 10,000
-report/publication entries.
+are bounded to 64 MiB per report body, 8 MiB per publication manifest,
+256 MiB combined inventory, and 10,000 report/publication entries.
+Reports above the former 8 MiB limit can establish their evidence links
+under the raised bound. Bounded failures with complete, trustworthy
+membership retain only the connected group. An unreadable, over-limit,
+or otherwise unparseable report whose references are unknown refuses
+inventory globally for both preview and execution; another readable
+report sharing an evaluation cannot prove the failing report has no
+other links. Restore the complete readable report before retrying;
+do not delete evidence to bypass this refusal.
+
+Exceeding the former 8 MiB report limit alone does not require retention.
+A fully parsed report within the supported bound follows normal cleanup
+eligibility; a separate blocker, such as missing evidence, retains its
+connected group. Markdown with an earlier fenced section that may be an
+EvaluationLog refuses inventory because its membership is ambiguous.
+Fenced YAML examples without EvaluationLog membership fields and
+incomplete delimiter lookalikes remain supported. Provider/catalog display
+values have continuation lines indented, so findings, tables, and metadata
+cannot impersonate host log sections; embedded log bytes remain unchanged.
+For legacy reports, unclosed inline finding text is not a separate
+standalone log section. Markdown bounds both
+the input read and the assembled report to 64 MiB. Read or size failures
+use the secondary formatter warning path without writing a Markdown report.
+
+If a report cannot be restored within the supported bounds, or the
+aggregate byte/entry limits are exceeded, there is no force override.
+Quiesce writers or use a consistent filesystem snapshot to preserve the
+entire workspace outside the active workspace, including reports,
+evidence, configuration, and publication metadata. Keep that archive as
+audit/retention material, not as an input to `clean`; the same refusal
+still applies there. Resume scans in a fresh workspace, copying only
+`.complytime/complytime.yaml` and reviewing its workspace-specific paths.
+Do not copy old reports, evidence, or coordination records into it.
+The new workspace starts with no managed evidence to clean; this is not
+a migration or cleanup of the preserved archive.
+
+Deleting an offending report is not a recovery shortcut: a binding
+manifest can then refuse its missing report, and removing reports or
+bindings can leave evaluations apparently reportless and age-eligible
+for deletion. The metadata-only recovery below applies only when bound
+reports are confirmed permanently gone, not to read, size, parse, or
+aggregate-limit failures. Unresolved activity is a separate condition
+requiring the stronger interrupted-scan recovery checks below.
 
 The manifest commits atomically last after listed bytes close and
 normal provider shutdown, while the existing shared scan access is
@@ -941,6 +983,57 @@ for one another, even when unfiltered; waiting counts against the
 command timeout. Complypack synchronization also waits for this lock.
 The lock file is `.complytime/generation.lock`.
 
+If `complyctl get` updates a complypack but workspace coordination
+blocks generation invalidation, it fails with a pending-invalidation
+message. For a busy workspace, let the active operation finish, then
+rerun `complyctl get` for the same workspace. While the complypack remains
+configured, its persisted `invalidation_generation` in `state.json` requests invalidation
+even when the cached digest already matches. Completion is recorded for
+the canonical (absolute, symlink-resolved) workspace and repository;
+`invalidation_completed` records each workspace's acknowledged generation;
+another workspace cannot consume this workspace's retry. Do not delete
+invalidation metadata to silence the error. Legacy `invalidation_pending`
+markers remain readable and each workspace completes them independently.
+Completion checks also compare the selected directory with recorded completion
+paths by filesystem identity. Case aliases on case-insensitive filesystems
+therefore reuse a completed generation without removing newly generated
+artifacts again; distinct case-sensitive directories remain independent.
+Completion records remain keyed by workspace path; no inode-based identity
+format is stored. A deleted or inaccessible
+completion path cannot prove completion for another spelling, so it does not
+suppress that selection's pending invalidation.
+Unresolved activity still requires the recovery checks below before retrying.
+
+On Linux and macOS, state updates take a nonblocking exclusive lock on the
+data directory, shared by all current state writers, and apply only their
+intended changes to the latest `state.json`. Concurrent `get` operations
+using the same state store can therefore fail with a state-store busy
+error even in different workspaces; rerun after the writer finishes.
+Complypack fetching and unpacking do not hold this lock; cache publication
+and eviction run after it is acquired, before the generation is saved.
+A refused state lock therefore leaves complypack cache content and recorded state
+unchanged, including during a same-version refresh. This does not make cache
+publication and state persistence crash-atomic.
+A retry acknowledges only the generation it invalidated. If a concurrent
+mutation changes that generation during invalidation, completion is refused
+and asks you to rerun. A lock-close error after a successful save does not roll back
+the saved state; retry remains safe.
+
+If locking is unavailable rather than busy, check the named data directory's
+permissions and filesystem directory-locking support. For a filesystem
+without that support, move the state and providers to a supported local
+filesystem and set `XDG_DATA_HOME` to its parent data directory
+(`complytime` is appended). Do not delete the state to work around locking.
+Older binaries and external writers do not participate in this state lock;
+do not run them concurrently with current writers. Outside Linux/macOS,
+existing non-cleanup commands retain their uncoordinated platform behavior.
+
+This retry covers coordination failures. Filesystem removal failures
+remain warnings, and scan-time digest checks remain the regeneration
+backstop. Filesystem-failure retry policy and crash consistency between
+cache writes and state persistence are tracked separately in
+https://github.com/complytime/complyctl/issues/1030.
+
 Before starting providers, the host persists a uniquely owned activity
 record under `.complytime/coordination/operations/`. If locking or
 record persistence fails, provider startup stops. Generation nested
@@ -961,9 +1054,33 @@ not mean that the scan succeeded or every report was published.
 Treat a remaining activity record as unresolved activity, not as an
 expired lock. A killed host can lose its kernel lock while a provider
 or provider-launched tool still runs. Host interruption, abnormal or
-forced provider termination, transport failure, or cancellation with
-uncertain completion leaves the record in place. Closing workspace
-access alone does not remove it.
+forced provider termination, operation-bearing RPC failure, or
+cancellation with uncertain completion leaves the record in place.
+A discovery-only error occurs before the provider serves any `Generate`
+or `Scan` request. A `Describe` RPC error may recover only when the SDK
+adapter's completion trailer confirms that the provider implementation
+returned, the call was not cancelled or deadline-expired, and the
+provider then shuts down normally with exit 0. A status code or
+ordinary response trailers alone do not establish handler completion.
+Interrupted responses and errors with missing, malformed, duplicate,
+or unsupported completion evidence retain activity even after exit 0.
+Older provider binaries remain compatible, but must adopt the
+`pkg/provider` SDK adapter from the complyctl release containing this
+change and be rebuilt to recover from discovery RPC errors. Custom
+provider protocol implementations need compatible completion evidence
+as well. Successful responses, including an unhealthy-provider response,
+keep their existing behavior. This trailer is a convention between
+trusted provider peers, not cryptographic verification of a hostile
+binary or proof that descendant tools exited.
+
+Local context cancellation/deadline or gRPC
+`Canceled`/`DeadlineExceeded` always retains uncertainty, even with the
+completion trailer. This includes a handler blocked past the production
+30s deadline. When completion is otherwise established, a status-0
+self-exit that races the pre-shutdown process-exit check is also
+treated as normal shutdown and the record is released
+(bounded limitation; a race-free check remains follow-up work). Closing
+workspace access alone does not remove a retained record.
 
 The coordination checks reject unresolved activity even after the
 kernel lock becomes available. Cleanup uses these checks before
@@ -1062,8 +1179,11 @@ filesystem check alone does not validate descendant mounts or
 authorize deletion. Cleanup also refuses unavailable
 confinement facilities and unsafe or ambiguous mount layouts.
 
-Coordination works with unchanged provider binaries launched by an
-updated host; it requires no new provider RPC or provider-side marker.
+Host-side locking and activity-record protection work with unchanged
+provider binaries launched by an updated host, without a new provider
+RPC. Recovery from discovery-only `Describe` RPC errors additionally
+requires the SDK completion trailer described above; unchanged older
+providers remain protected but do not gain that recovery behavior.
 Older hosts, direct provider calls, and independent external writers
 do not participate in these host locks. Running them against the same
 workspace during cleanup is unsupported. Keep the workspace namespace

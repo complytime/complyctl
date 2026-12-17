@@ -438,8 +438,8 @@ func TestDecodeReport_RejectsAmbiguousSyntax(t *testing.T) {
 	}
 }
 
-func TestInventoryReports_UnsafeAndOversizedReportRefuseWorkspace(t *testing.T) {
-	for _, variant := range []string{"symlink", "directory", "oversized"} {
+func TestInventoryReports_UnsafeReportRefusesWorkspace(t *testing.T) {
+	for _, variant := range []string{"symlink", "directory"} {
 		t.Run(variant, func(t *testing.T) {
 			fixture := newReportFixture(t, "opa")
 			path := filepath.Join(fixture.dir, "evaluation-log-unsafe.json")
@@ -448,14 +448,138 @@ func TestInventoryReports_UnsafeAndOversizedReportRefuseWorkspace(t *testing.T) 
 				require.NoError(t, os.Symlink(filepath.Join(fixture.workspace, fixture.coordinate), path))
 			case "directory":
 				require.NoError(t, os.Mkdir(path, 0o700))
-			case "oversized":
-				require.NoError(t, os.WriteFile(path, []byte(strings.Repeat(" ", maxReportBytes+1)), 0o600))
 			}
 			result, err := InventoryReports(DiscoveryOptions{Workspace: fixture.workspace})
 			assert.Error(t, err)
 			assert.Nil(t, result)
 		})
 	}
+}
+
+func TestParseInventoryMarkdown_ExtractsLogDespiteDelimiterInFindings(t *testing.T) {
+	for _, format := range []string{"json", "yaml"} {
+		t.Run(format, func(t *testing.T) {
+			fixture := newReportFixture(t, "opa")
+			gemaraLog := fixture.evaluator.GemaraLog()
+			gemaraLog.Evaluations[0].AssessmentLogs[0].Evidence[0].Description = markdownLogStart
+			path, err := fixture.evaluator.Write(fixture.dir, format)
+			require.NoError(t, err)
+			log, err := os.ReadFile(path)
+			require.NoError(t, err)
+			writer := output.NewMarkdown("policy", gemaraLog)
+			writer.SetEmbedEvaluationLog(path)
+			markdown, err := writer.Write(fixture.dir)
+			require.NoError(t, err)
+			content, err := os.ReadFile(markdown)
+			require.NoError(t, err)
+			assert.Contains(t, string(content), "\n  <summary>Evaluation Log</summary>\n")
+			assert.Contains(t, string(content), "  ```yaml")
+			_, err = parseInventoryMarkdown(content)
+			require.NoError(t, err)
+			extracted, err := extractInventoryMarkdownLog(content)
+			require.NoError(t, err)
+			assert.Equal(t, log, extracted)
+		})
+	}
+}
+
+func TestExtractInventoryMarkdownLog_HonorsLongerWriterFence(t *testing.T) {
+	log := []byte("evaluations:\n  - assessment: |\n      ```bash\n      echo hi\n")
+	fence := "````"
+	content := []byte(markdownLogPrefix + fence + "yaml\n" + string(log) + "\n" + fence + markdownLogSuffix)
+
+	extracted, err := extractInventoryMarkdownLog(content)
+	require.NoError(t, err)
+	assert.Equal(t, log, extracted)
+}
+
+func TestParseInventoryMarkdown_MultilineProviderTextRemainsQuoted(t *testing.T) {
+	fields := []struct {
+		name string
+		set  func(*gemara.EvaluationLog, string)
+	}{
+		{"message", func(log *gemara.EvaluationLog, value string) {
+			log.Evaluations[0].AssessmentLogs[0].Message = value
+		}},
+		{"control summary", func(log *gemara.EvaluationLog, value string) {
+			log.Evaluations[0].Message = value
+		}},
+		{"recommendation", func(log *gemara.EvaluationLog, value string) {
+			log.Evaluations[0].AssessmentLogs[0].Recommendation = value
+		}},
+		{"evidence description", func(log *gemara.EvaluationLog, value string) {
+			log.Evaluations[0].AssessmentLogs[0].Evidence[0].Description = value
+		}},
+		{"evidence payload", func(log *gemara.EvaluationLog, value string) {
+			log.Evaluations[0].AssessmentLogs[0].Evidence[0].Payload = value
+		}},
+	}
+	quotes := []struct {
+		name  string
+		value string
+	}{
+		{"unclosed", "quoted:\n" + markdownLogStart + "tail ["},
+		{"complete example log", "quoted:\n" + markdownLogStart + "evaluations: []" + markdownLogEnd},
+	}
+	for _, format := range []string{"json", "yaml"} {
+		for _, field := range fields {
+			for _, quote := range quotes {
+				t.Run(format+"/"+field.name+"/"+quote.name, func(t *testing.T) {
+					fixture := newReportFixture(t, "opa")
+					log := fixture.evaluator.GemaraLog()
+					field.set(log, quote.value)
+					logPath, err := fixture.evaluator.Write(fixture.dir, format)
+					require.NoError(t, err)
+					original, err := os.ReadFile(logPath)
+					require.NoError(t, err)
+					writer := output.NewMarkdown("policy", log)
+					writer.SetEmbedEvaluationLog(logPath)
+					path, err := writer.Write(fixture.dir)
+					require.NoError(t, err)
+					content, err := os.ReadFile(path)
+					require.NoError(t, err)
+
+					_, err = parseInventoryMarkdown(content)
+					require.NoError(t, err)
+					extracted, err := extractInventoryMarkdownLog(content)
+					require.NoError(t, err)
+					assert.Equal(t, original, extracted)
+					idx, _, ok := lastMarkdownLogStart(content)
+					require.True(t, ok)
+					assert.NotContains(t, string(content[:idx]), markdownLogPrefix,
+						"finding text must not impersonate a host section")
+					inventory, err := InventoryReports(DiscoveryOptions{Workspace: fixture.workspace})
+					require.NoError(t, err)
+					require.Len(t, inventory.Reports, 2)
+					for _, report := range inventory.Reports {
+						assert.Equal(t, []string{fixture.unit}, report.Evaluations)
+						assert.Empty(t, report.Reasons)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestInventoryReportEntry_AggregateByteLimitRemainsGlobal(t *testing.T) {
+	fixture := newReportFixture(t, "opa")
+	path, err := fixture.evaluator.Write(fixture.dir, "json")
+	require.NoError(t, err)
+	workspace, err := os.Open(fixture.workspace)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, workspace.Close()) })
+	dir, err := os.Open(fixture.dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, dir.Close()) })
+	// Model a previous report consuming all but one byte of the fixed budget.
+	remaining := int64(1)
+	result := &ReportInventory{bytes: maxInventoryBytes - remaining}
+	err = inventoryReportEntry(workspace, dir, fixture.workspace, filepath.Base(path),
+		&remaining, nil, result)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "aggregate report byte limit exceeded")
+	assert.Equal(t, CodeDiscovery, PreviewOutcome(nil, err).Error.Code)
+	assert.Less(t, remaining, int64(0))
 }
 
 func TestInventoryReports_InlinePayloadAndUnrelatedFilesAreNotTargets(t *testing.T) {

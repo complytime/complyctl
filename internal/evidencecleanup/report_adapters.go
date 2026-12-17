@@ -22,10 +22,12 @@ import (
 )
 
 const (
-	maxReportNesting = 64
-	markdownLogStart = "<details>\n<summary>Evaluation Log</summary>\n\n```yaml\n"
-	markdownLogEnd   = "\n```\n\n</details>\n"
-	gemaraNamespace  = "https://github.com/gemaraproj/go-gemara/ns/oscal"
+	maxReportNesting  = 64
+	markdownLogPrefix = "<details>\n<summary>Evaluation Log</summary>\n\n"
+	markdownLogSuffix = "\n\n</details>\n"
+	markdownLogStart  = markdownLogPrefix + "```yaml\n"
+	markdownLogEnd    = "\n```" + markdownLogSuffix
+	gemaraNamespace   = "https://github.com/gemaraproj/go-gemara/ns/oscal"
 )
 
 type parsedReport struct {
@@ -155,19 +157,160 @@ func collectControlEvidence(control *inventoryControl, report *parsedReport) err
 	return nil
 }
 
+// lastMarkdownLogStart finds the final writer-shaped embedded-log opener,
+// returning its byte offset and backtick fence length. The writer appends the
+// log section last, so anchoring on the last opener ignores provider text that
+// quotes the delimiter earlier in the findings.
+func lastMarkdownLogStart(data []byte) (int, int, bool) {
+	end := len(data)
+	for end > 0 {
+		idx := bytes.LastIndex(data[:end], []byte(markdownLogPrefix))
+		if idx < 0 {
+			return 0, 0, false
+		}
+		rest := data[idx+len(markdownLogPrefix):]
+		fence := 0
+		for fence < len(rest) && rest[fence] == '`' {
+			fence++
+		}
+		if fence >= 3 && bytes.HasPrefix(rest[fence:], []byte("yaml\n")) {
+			return idx, fence, true
+		}
+		end = idx
+	}
+	return 0, 0, false
+}
+
 func parseInventoryMarkdown(data []byte) (*parsedReport, error) {
-	if bytes.Count(data, []byte(markdownLogStart)) != 1 {
-		return nil, fmt.Errorf("markdown lacks one unambiguous embedded EvaluationLog")
-	}
-	_, remainder, _ := bytes.Cut(data, []byte(markdownLogStart))
-	if !bytes.HasSuffix(remainder, []byte(markdownLogEnd)) {
-		return nil, fmt.Errorf("markdown embedded EvaluationLog is incomplete")
-	}
-	log := bytes.TrimSuffix(remainder, []byte(markdownLogEnd))
-	if bytes.Contains(log, []byte("\n```")) {
-		return nil, fmt.Errorf("markdown embedded EvaluationLog has an ambiguous fence")
+	log, err := extractInventoryMarkdownLog(data)
+	if err != nil {
+		return nil, err
 	}
 	return parseInventoryLog(log)
+}
+
+// hasEarlierMarkdownLog scans backwards so each opener uses the nearest
+// matching closer. Limit total decoding work even when candidate bodies overlap.
+func hasEarlierMarkdownLog(data []byte) bool {
+	closings := make(map[int][]int)
+	// Exclude only the host writer's separator, not any embedded log bytes.
+	// Even the last unmatched opener must prove its trailing body harmless.
+	nextOpener := len(bytes.TrimSuffix(data, []byte(reportpublication.MarkdownLogSeparator)))
+	remaining := len(data)
+	for end := len(data); end > 0; {
+		start := bytes.LastIndexByte(data[:end-1], '\n') + 1
+		line := data[start:end]
+		fence := 0
+		for fence < len(line) && line[fence] == '`' {
+			fence++
+		}
+		if fence >= 3 {
+			candidates := closings[fence]
+			closing := 0
+			if len(candidates) > 0 {
+				closing = candidates[len(candidates)-1]
+			}
+			switch {
+			case bytes.HasPrefix(data[start+fence:], []byte(markdownLogSuffix)):
+				closings[fence] = append(candidates, start)
+			case bytes.Equal(line[fence:], []byte("yaml\n")) &&
+				bytes.HasSuffix(data[:start], []byte(markdownLogPrefix)):
+				prefixStart := start - len(markdownLogPrefix)
+				bodyEnd := closing
+				if bodyEnd <= end {
+					bodyEnd = nextOpener
+				}
+				nextOpener = prefixStart
+				if bodyEnd <= end {
+					break
+				}
+				remaining -= bodyEnd - end
+				if remaining < 0 {
+					return true
+				}
+				// An unclosed inline finding may be followed by host Markdown
+				// metadata rather than YAML. It is not a standalone log section.
+				inlineProse := closing <= end && prefixStart > 0 &&
+					data[prefixStart-1] != '\n'
+				if ambiguousMarkdownFragment(data[end:bodyEnd], inlineProse) {
+					return true
+				}
+				// A completed quote owns its closer. An incomplete opener
+				// farther back must not borrow it. Keep enclosing closers,
+				// so a nested quote cannot hide an uncertain outer log.
+				if closing > end {
+					closings[fence] = candidates[:len(candidates)-1]
+				}
+			}
+		}
+		end = start
+	}
+	return false
+}
+
+// ambiguousMarkdownFragment preserves incomplete inline finding text without
+// allowing decoded membership or uncertain standalone sections to disappear.
+func ambiguousMarkdownFragment(data []byte, inlineProse bool) bool {
+	if len(bytes.TrimSpace(data)) == 0 {
+		return false
+	}
+	membership, err := couldContainEvaluationLog(data)
+	return membership || (err != nil && !inlineProse)
+}
+
+// couldContainEvaluationLog identifies membership-bearing decoded shapes.
+// Decode errors let the caller distinguish uncertain sections from inline prose.
+func couldContainEvaluationLog(data []byte) (bool, error) {
+	var value any
+	if err := decodeReport(data, &value); err != nil {
+		return false, err
+	}
+	fields, _ := value.(map[string]any)
+	for name, field := range fields {
+		switch {
+		case strings.EqualFold(name, "evaluations"):
+			return true, nil
+		case strings.EqualFold(name, "metadata"):
+			metadata, _ := field.(map[string]any)
+			for key, value := range metadata {
+				artifact, _ := value.(string)
+				if strings.EqualFold(key, "type") &&
+					strings.EqualFold(artifact, gemara.EvaluationLogArtifact.String()) {
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
+}
+
+// extractInventoryMarkdownLog returns the raw EvaluationLog bytes embedded by
+// the Markdown writer. It anchors on the last writer-shaped log start and
+// requires the matching-length closing fence. Earlier potential logs refuse
+// membership, while non-log examples and incomplete lookalikes remain allowed.
+func extractInventoryMarkdownLog(data []byte) ([]byte, error) {
+	idx, fence, ok := lastMarkdownLogStart(data)
+	if !ok {
+		return nil, fmt.Errorf("markdown lacks one unambiguous embedded EvaluationLog")
+	}
+	if idx > 0 && bytes.HasSuffix(data[:idx], []byte(markdownLogPrefix)) {
+		return nil, fmt.Errorf("markdown lacks one unambiguous embedded EvaluationLog")
+	}
+	if hasEarlierMarkdownLog(data[:idx]) {
+		return nil, fmt.Errorf("markdown has ambiguous complete embedded EvaluationLogs")
+	}
+	body := data[idx+len(markdownLogPrefix)+fence+len("yaml\n"):]
+	closing := "\n" + strings.Repeat("`", fence) + markdownLogSuffix
+	if !bytes.HasSuffix(body, []byte(closing)) {
+		return nil, fmt.Errorf("markdown embedded EvaluationLog is incomplete")
+	}
+	log := body[:len(body)-len(closing)]
+	fenceRun := []byte("\n" + strings.Repeat("`", fence))
+	if bytes.Contains(log, []byte(markdownLogPrefix)) ||
+		bytes.Contains(log, fenceRun) || bytes.HasPrefix(log, fenceRun[1:]) {
+		return nil, fmt.Errorf("markdown embedded EvaluationLog has an ambiguous fence")
+	}
+	return log, nil
 }
 
 // decodeReport rejects unknown fields, duplicate keys, aliases, extra documents,
