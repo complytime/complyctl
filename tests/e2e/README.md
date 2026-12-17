@@ -28,6 +28,21 @@ Build tag: `e2e`.
 | `GetSkipVerify` | `--skip-verify` flag accepted, no verification warnings |
 | `ListVerifiedColumn` | VERIFIED column present in list output |
 | `DuplicateComplypackEvaluatorID` | Two complypacks with same evaluator-id → non-zero exit with actionable error |
+| `CleanReleaseEligibleGroup` | Read-only preview, exact JSON envelope/counts, evidence → report → manifest removal order |
+| `CleanReleaseZeroEvaluationLifecycle` | Published empty logs/Markdown expire; historical unbound reports remain protected |
+
+### Cleanup release fixtures
+
+Cleanup release tests invoke the built binary against isolated temporary
+workspaces. They check artifact paths and bytes before and after preview.
+Execution checks the reported removal order and resulting filesystem;
+lower-level tests independently verify removal sequencing.
+
+Successful deletion tests require cleanup-supported temporary storage and
+fail rather than skip when it is unavailable. On Linux, set `TMPDIR` to a
+writable tmpfs or local ext4/XFS/Btrfs directory before running the suite.
+Do not point fixtures at a real workspace. This suite does not certify
+the separate native filesystem matrix.
 
 ## Mock Registry
 
