@@ -250,6 +250,10 @@ clean:
 
 ##@ Testing
 
+test-spdx: ## run offline SPDX hook safety tests (pytest, POSIX)
+	@python3 -m pytest tests/spdx_test.py
+.PHONY: test-spdx
+
 test-pre-commit-scope: ## test hook scope (requires pytest, pre-commit, Go)
 	@python3 -m pytest tests/pre_commit_scope_test.py
 .PHONY: test-pre-commit-scope
