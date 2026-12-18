@@ -12,22 +12,22 @@ import (
 
 func TestValidateFilesystem_LinuxMatrix(t *testing.T) {
 	for _, test := range []struct {
-		name      string
-		typeID    int64
-		supported bool
+		name       string
+		filesystem unix.Statfs_t
+		supported  bool
 	}{
-		{"ext4", unix.EXT4_SUPER_MAGIC, true},
-		{"xfs", unix.XFS_SUPER_MAGIC, true},
-		{"btrfs", unix.BTRFS_SUPER_MAGIC, true},
-		{"tmpfs", unix.TMPFS_MAGIC, true},
-		{"overlay", unix.OVERLAYFS_SUPER_MAGIC, false},
-		{"fuse", unix.FUSE_SUPER_MAGIC, false},
-		{"nfs", unix.NFS_SUPER_MAGIC, false},
-		{"cifs", unix.CIFS_SUPER_MAGIC, false},
-		{"unknown", 0, false},
+		{"ext4", unix.Statfs_t{Type: unix.EXT4_SUPER_MAGIC}, true},
+		{"xfs", unix.Statfs_t{Type: unix.XFS_SUPER_MAGIC}, true},
+		{"btrfs", unix.Statfs_t{Type: unix.BTRFS_SUPER_MAGIC}, true},
+		{"tmpfs", unix.Statfs_t{Type: unix.TMPFS_MAGIC}, true},
+		{"overlay", unix.Statfs_t{Type: unix.OVERLAYFS_SUPER_MAGIC}, false},
+		{"fuse", unix.Statfs_t{Type: unix.FUSE_SUPER_MAGIC}, false},
+		{"nfs", unix.Statfs_t{Type: unix.NFS_SUPER_MAGIC}, false},
+		{"cifs", unix.Statfs_t{Type: unix.CIFS_SUPER_MAGIC}, false},
+		{"unknown", unix.Statfs_t{Type: 0}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := validateFilesystem(unix.Statfs_t{Type: test.typeID})
+			err := validateFilesystem(test.filesystem)
 			if test.supported {
 				assert.NoError(t, err)
 			} else {
