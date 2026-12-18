@@ -39,6 +39,12 @@
 
 ### Added
 
+- Release-critical binary tests cover cleanup preview/deletion,
+  publication lifecycle, refusal/recovery, definition-reference
+  binding, and duplicate target names in JSON/YAML. Test fixtures
+  preserve production behavior and existing release gates.
+  Partially addresses #1033; broader coverage remains deferred.
+  Plan: `openspec/changes/1033-release-functional-coverage/`.
 - `complyctl scan` accepts an optional `targets[].name` in the workspace
   configuration and writes it to `target.name` in the EvaluationLog
   (YAML and JSON). The name defaults to the target `id` when omitted;
