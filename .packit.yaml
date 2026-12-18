@@ -26,8 +26,17 @@ jobs:
       trigger: pull_request
       targets:
           fedora-rawhide-x86_64: {}
+          fedora-rawhide-aarch64: {}
+          fedora-rawhide-ppc64le: {}
+          fedora-rawhide-s390x: {}
           fedora-45-x86_64: {}
+          fedora-45-aarch64: {}
+          fedora-45-ppc64le: {}
+          fedora-45-s390x: {}
           fedora-44-x86_64: {}
+          fedora-44-aarch64: {}
+          fedora-44-ppc64le: {}
+          fedora-44-s390x: {}
           centos-stream-10-x86_64:
               additional_repos:
                   - https://dl.fedoraproject.org/pub/epel/10/Everything/x86_64/
