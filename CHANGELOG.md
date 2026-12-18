@@ -162,6 +162,10 @@
 
 ### Fixed
 
+- **ci**: Fix s390x RPM unit-test compilation and extend Packit Copr PR
+  builds for Fedora Rawhide, 45, and 44 to aarch64, ppc64le, and s390x.
+  Existing x86_64, CentOS Stream, and Testing Farm coverage is unchanged.
+
 - On Linux and macOS, `complyctl get` now leaves the active policy
   cache and `state.json` unchanged when the shared state lock is busy.
   A retry can no longer mistake a partially published refresh for the
