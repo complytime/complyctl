@@ -162,6 +162,10 @@
 
 ### Fixed
 
+- `complyctl get` now checks the digest a registry or local layout reports
+  before comparing it with `state.json` or copying anything. A malformed or
+  empty digest fails the sync for that policy or complypack, instead of
+  being caught only after the copy, or stored as an empty digest. (#770)
 - On Linux and macOS, `complyctl get` now leaves the active policy
   cache and `state.json` unchanged when the shared state lock is busy.
   A retry can no longer mistake a partially published refresh for the

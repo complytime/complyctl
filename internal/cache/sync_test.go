@@ -727,3 +727,46 @@ func TestSync_EmptyRegistryHost_FailClosed(t *testing.T) {
 	assert.Contains(t, err.Error(), "registry host",
 		"fail-closed error must mention 'registry host'")
 }
+
+// invalidRemoteDigestCases covers digests a PolicySource or ComplypackSource
+// could report that are not well-formed OCI digests. An empty digest is
+// included because ValidateDigest accepts it for legacy state entries.
+var invalidRemoteDigestCases = []struct {
+	name    string
+	digest  string
+	wantErr error
+}{
+	{"placeholder hex", "sha256:abc123", digest.ErrDigestInvalidLength},
+	{"missing algorithm", "not-a-digest", digest.ErrDigestInvalidFormat},
+	{"empty", "", digest.ErrDigestInvalidFormat},
+}
+
+func TestSync_InvalidRemoteDigest_FailsBeforeCopy(t *testing.T) {
+	for _, tc := range invalidRemoteDigestCases {
+		t.Run(tc.name, func(t *testing.T) {
+			cacheDir := filepath.Join(t.TempDir(), "cache")
+			require.NoError(t, os.MkdirAll(cacheDir, 0755))
+
+			mock := cachetest.NewMockPolicySource()
+			mock.SeedPolicy("bad-digest-policy", "v1.0.0", tc.digest)
+
+			cacheMgr := cache.NewCache(cacheDir)
+			state, err := cache.LoadState(cacheDir)
+			require.NoError(t, err)
+
+			sync := cache.NewSync(cacheMgr, state, mock, cacheDir, "")
+			fetched, err := sync.SyncPolicy(context.Background(), "bad-digest-policy", "latest")
+			require.Error(t, err)
+			assert.False(t, fetched)
+			assert.ErrorIs(t, err, tc.wantErr)
+			assert.Contains(t, err.Error(), "policy bad-digest-policy: invalid digest")
+			assert.False(t, cacheMgr.PolicyStoreExists("bad-digest-policy"),
+				"nothing should be copied when the remote digest is invalid")
+
+			reloaded, err := cache.LoadState(cacheDir)
+			require.NoError(t, err)
+			_, exists := reloaded.GetPolicyState("bad-digest-policy")
+			assert.False(t, exists, "state must not record an invalid digest")
+		})
+	}
+}
