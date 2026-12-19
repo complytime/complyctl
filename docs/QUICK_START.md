@@ -416,11 +416,12 @@ to their origin.
 
 ## Authentication
 
-**OCI registry:** complyctl uses Docker credential helpers via `oras-credentials-go`. No custom configuration needed — if `docker login` works, `complyctl get` works.
+**OCI registry:** complyctl uses Docker credential helpers via `oras-credentials-go`. No custom configuration needed — if `docker login` or `podman login` works, `complyctl get` works.
 
-Supported sources:
-- `~/.docker/config.json` (credHelpers, credsStore, inline auths)
+Supported sources, checked in this order:
+- `~/.docker/config.json` (credHelpers, credsStore, inline auths), or `$DOCKER_CONFIG/config.json`
 - Credential helpers: `docker-credential-desktop`, `docker-credential-gcloud`, `docker-credential-ecr-login`, etc.
+- Podman, Buildah and Skopeo auth files: `$REGISTRY_AUTH_FILE`, `$XDG_RUNTIME_DIR/containers/auth.json`, then `~/.config/containers/auth.json` (or `$XDG_CONFIG_HOME/containers/auth.json`)
 
 **GitHub / GitLab API (ampel provider):** Set the appropriate token before scanning:
 
