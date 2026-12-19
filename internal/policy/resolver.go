@@ -3,10 +3,10 @@
 package policy
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/log"
 	"github.com/gemaraproj/go-gemara"
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/parser"
@@ -216,15 +216,13 @@ func (r *Resolver) extractSplitMetadata(
 
 	catalogData, catalogLoadErr := r.loader.LoadLayerByMediaType(
 		policyID, version, complytime.MediaTypeCatalog)
-	if catalogLoadErr != nil {
-		// Catalog layer unavailable — could be genuinely absent or
-		// corrupted after sync. Log a warning so the user knows the
-		// control count may be inaccurate rather than silently
-		// defaulting to zero.
-		log.Warn("catalog layer unavailable, control count will be 0",
-			"policy", policyID, "version", version,
-			"error", catalogLoadErr)
-	} else {
+	// An absent catalog legitimately means zero controls. A catalog that
+	// exists but cannot be read is an error, so a false zero is never
+	// recorded as the policy's control count.
+	if err := optionalLayerError(catalogLoadErr, "catalog", policyID, version); err != nil {
+		return PolicyMetadata{}, err
+	}
+	if catalogLoadErr == nil {
 		catalog, catErr := parseControlCatalog(catalogData)
 		if catErr != nil {
 			return PolicyMetadata{}, fmt.Errorf(
@@ -396,6 +394,17 @@ func registerAssessmentPlans(
 	return nil
 }
 
+// optionalLayerError decides what a failed load of an optional split layer
+// means. A layer the manifest does not have is fine and yields nil. Any other
+// failure, such as a blob that cannot be fetched or read, is returned so a
+// damaged cache is not mistaken for a policy without that layer.
+func optionalLayerError(loadErr error, layer, policyID, version string) error {
+	if loadErr == nil || errors.Is(loadErr, ErrLayerNotFound) {
+		return nil
+	}
+	return fmt.Errorf("failed to load %s layer for %s@%s: %w", layer, policyID, version, loadErr)
+}
+
 // resolveSplitGraph loads artifacts by matching distinct OCI layer media types.
 func (r *Resolver) resolveSplitGraph(policyID, version string) (*DependencyGraph, error) {
 	identities := newCatalogIdentities()
@@ -407,6 +416,9 @@ func (r *Resolver) resolveSplitGraph(policyID, version string) (*DependencyGraph
 	}
 
 	controlsData, catalogLoadErr := r.loader.LoadLayerByMediaType(policyID, version, complytime.MediaTypeCatalog)
+	if err := optionalLayerError(catalogLoadErr, "catalog", policyID, version); err != nil {
+		return nil, err
+	}
 	if catalogLoadErr == nil {
 		ctrl := Control{
 			ID:      policyID + "-catalog",
@@ -428,6 +440,9 @@ func (r *Resolver) resolveSplitGraph(policyID, version string) (*DependencyGraph
 	}
 
 	guidelinesData, guidanceLoadErr := r.loader.LoadLayerByMediaType(policyID, version, complytime.MediaTypeGuidance)
+	if err := optionalLayerError(guidanceLoadErr, "guidance", policyID, version); err != nil {
+		return nil, err
+	}
 	if guidanceLoadErr == nil {
 		gl := Guideline{
 			ID:      policyID + "-guidance",

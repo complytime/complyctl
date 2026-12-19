@@ -4,6 +4,7 @@ package policy
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ import (
 // mockPolicyLoader satisfies PolicyLoader for resolver unit tests.
 type mockPolicyLoader struct {
 	layers          map[string][]byte            // key: "policyID/version/mediaType"
+	layerErrs       map[string]error             // key: "policyID/version/mediaType" → load error
 	exists          map[string]bool              // key: "policyID/version"
 	versions        map[string]string            // key: "policyID/configVersion" → resolved version
 	bundleFiles     map[string]map[string][]byte // key: "policyID/version" → type → data
@@ -28,6 +30,7 @@ type mockPolicyLoader struct {
 func newMockLoader() *mockPolicyLoader {
 	return &mockPolicyLoader{
 		layers:          make(map[string][]byte),
+		layerErrs:       make(map[string]error),
 		exists:          make(map[string]bool),
 		versions:        make(map[string]string),
 		bundleFiles:     make(map[string]map[string][]byte),
@@ -42,7 +45,10 @@ func (m *mockPolicyLoader) LoadLayerByMediaType(policyID, version, mediaType str
 	if data, ok := m.layers[key]; ok {
 		return data, nil
 	}
-	return nil, fmt.Errorf("layer %s not found", key)
+	if err, ok := m.layerErrs[key]; ok {
+		return nil, err
+	}
+	return nil, fmt.Errorf("layer %s: %w", key, ErrLayerNotFound)
 }
 
 func (m *mockPolicyLoader) LoadBundleFiles(policyID, version string) (map[string][]byte, error) {
@@ -572,6 +578,36 @@ guidelines: []
 	assert.Len(t, graph.Assessments, 1)
 }
 
+func TestResolvePolicyGraph_CatalogReadError_ReturnsError(t *testing.T) {
+	ml := newMockLoader()
+	ml.exists["badcat/v1"] = true
+	ml.layers["badcat/v1/application/vnd.gemara.policy.v1+yaml"] = validPolicyYAML()
+	ml.layerErrs["badcat/v1/application/vnd.gemara.catalog.v1+yaml"] = fmt.Errorf(
+		"failed to fetch layer: %w", io.ErrUnexpectedEOF)
+
+	r := NewResolver(ml)
+	graph, err := r.ResolvePolicyGraph("badcat", "v1")
+	require.Error(t, err, "an unreadable catalog must not be treated as an absent one")
+	assert.Nil(t, graph)
+	assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	assert.Contains(t, err.Error(), "failed to load catalog layer for badcat@v1")
+}
+
+func TestResolvePolicyGraph_GuidanceReadError_ReturnsError(t *testing.T) {
+	ml := newMockLoader()
+	ml.exists["badguide/v1"] = true
+	ml.layers["badguide/v1/application/vnd.gemara.policy.v1+yaml"] = validPolicyYAML()
+	ml.layerErrs["badguide/v1/application/vnd.gemara.guidance.v1+yaml"] = fmt.Errorf(
+		"failed to read layer: %w", io.ErrUnexpectedEOF)
+
+	r := NewResolver(ml)
+	graph, err := r.ResolvePolicyGraph("badguide", "v1")
+	require.Error(t, err)
+	assert.Nil(t, graph)
+	assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	assert.Contains(t, err.Error(), "failed to load guidance layer for badguide@v1")
+}
+
 func TestResolvePolicyGraph_PolicyLayerLoadError(t *testing.T) {
 	ml := newMockLoader()
 	ml.exists["no-policy/v1"] = true
@@ -1021,8 +1057,8 @@ func TestResolver_ExtractPolicyMetadata_SplitMissingCatalog(
 	// bundleShape defaults to false (split-layer).
 	policyMediaType := "application/vnd.gemara.policy.v1+yaml"
 	ml.layers["split-nocat/v1/"+policyMediaType] = validPolicyYAML()
-	// No catalog layer registered -> catalog load fails with a
-	// warning log; ControlCount defaults to 0.
+	// No catalog layer registered -> the layer is absent, which is
+	// not an error; ControlCount is 0.
 
 	r := NewResolver(ml)
 	meta, err := r.ExtractPolicyMetadata("split-nocat", "v1")
@@ -1032,6 +1068,24 @@ func TestResolver_ExtractPolicyMetadata_SplitMissingCatalog(
 	assert.Equal(t, 0, meta.ControlCount,
 		"missing catalog should yield zero controls")
 	assert.Equal(t, 1, meta.AssessmentCount)
+}
+
+func TestResolver_ExtractPolicyMetadata_SplitCatalogReadError(
+	t *testing.T,
+) {
+	ml := newMockLoader()
+	ml.exists["split-badcat/v1"] = true
+	policyMediaType := "application/vnd.gemara.policy.v1+yaml"
+	catalogMediaType := "application/vnd.gemara.catalog.v1+yaml"
+	ml.layers["split-badcat/v1/"+policyMediaType] = validPolicyYAML()
+	ml.layerErrs["split-badcat/v1/"+catalogMediaType] = fmt.Errorf(
+		"failed to read layer %s: %w", catalogMediaType, io.ErrUnexpectedEOF)
+
+	r := NewResolver(ml)
+	_, err := r.ExtractPolicyMetadata("split-badcat", "v1")
+	require.Error(t, err, "an unreadable catalog must not be reported as zero controls")
+	assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	assert.Contains(t, err.Error(), "failed to load catalog layer for split-badcat@v1")
 }
 
 func TestResolver_ExtractPolicyMetadata_BundleFormat(t *testing.T) {
