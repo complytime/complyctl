@@ -1069,3 +1069,34 @@ func TestComplypackSync_EmptyRegistryHost_FailClosed(t *testing.T) {
 	assert.Contains(t, err.Error(), "registry host",
 		"fail-closed error must mention 'registry host'")
 }
+
+func TestComplypackSync_InvalidRemoteDigest_FailsBeforeCopy(t *testing.T) {
+	for _, tc := range invalidRemoteDigestCases {
+		t.Run(tc.name, func(t *testing.T) {
+			cacheDir := filepath.Join(t.TempDir(), "cache")
+			require.NoError(t, os.MkdirAll(cacheDir, 0755))
+
+			repository := "example.com/complypacks/bad-digest"
+			mock := newMockComplypackSource()
+			mock.seedComplypack(repository, "io.complytime.opa", "1.0.0", tc.digest, "content")
+
+			state, err := cache.LoadState(cacheDir)
+			require.NoError(t, err)
+			cpCache := cache.NewComplypackCache(cacheDir, state)
+			syncMgr := cache.NewComplypackSync(cpCache, state, mock, cacheDir, "")
+
+			fetched, err := syncMgr.SyncComplypack(context.Background(), repository, "1.0.0")
+			require.Error(t, err)
+			assert.False(t, fetched)
+			assert.ErrorIs(t, err, tc.wantErr)
+			assert.Contains(t, err.Error(), "complypack "+repository+": invalid digest")
+			assert.Equal(t, 0, mock.getCopyCount(),
+				"nothing should be copied when the remote digest is invalid")
+
+			reloaded, err := cache.LoadState(cacheDir)
+			require.NoError(t, err)
+			_, exists := reloaded.GetComplypackState(repository)
+			assert.False(t, exists, "state must not record an invalid digest")
+		})
+	}
+}
