@@ -172,6 +172,11 @@
 
 ### Fixed
 
+- `complyctl get` now finds registry logins made with `podman login`.
+  When `~/.docker/config.json` has no credential for a registry, it checks
+  `$REGISTRY_AUTH_FILE`, `$XDG_RUNTIME_DIR/containers/auth.json` and
+  `~/.config/containers/auth.json`. Docker credentials still win when both
+  exist. (#758)
 - On Linux and macOS, `complyctl get` now leaves the active policy
   cache and `state.json` unchanged when the shared state lock is busy.
   A retry can no longer mistake a partially published refresh for the
