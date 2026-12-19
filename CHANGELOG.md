@@ -172,6 +172,11 @@
 
 ### Fixed
 
+- Split-layer policies no longer treat an unreadable control catalog or
+  guidance layer as a missing one. `scan` and `doctor` now fail with the
+  load error instead of assessing zero controls, and `get` keeps the
+  previous control count rather than recording 0. A policy that really
+  has no catalog layer still loads with zero controls. (#715)
 - On Linux and macOS, `complyctl get` now leaves the active policy
   cache and `state.json` unchanged when the shared state lock is busy.
   A retry can no longer mistake a partially published refresh for the

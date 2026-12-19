@@ -5,6 +5,7 @@ package policy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 
@@ -86,8 +87,14 @@ func (l *Loader) ResolveVersion(policyID, configVersion string) (string, error) 
 	)
 }
 
+// ErrLayerNotFound reports that a policy manifest has no layer with the
+// requested media type. Callers use errors.Is to tell an optional layer that
+// is absent apart from one that exists but cannot be fetched or read.
+var ErrLayerNotFound = errors.New("layer not found")
+
 // LoadLayerByMediaType loads a specific Gemara layer from the policy's OCI manifest
-// by matching the layer descriptor's media type.
+// by matching the layer descriptor's media type. It returns an error wrapping
+// ErrLayerNotFound when the manifest has no such layer.
 func (l *Loader) LoadLayerByMediaType(policyID, version, mediaType string) ([]byte, error) {
 	if policyID == "" {
 		return nil, fmt.Errorf("policy ID cannot be empty")
@@ -127,8 +134,8 @@ func (l *Loader) LoadLayerByMediaType(policyID, version, mediaType string) ([]by
 	}
 
 	return nil, fmt.Errorf(
-		"layer with media type %s not found for policy %s@%s",
-		mediaType, policyID, version,
+		"layer with media type %s not found for policy %s@%s: %w",
+		mediaType, policyID, version, ErrLayerNotFound,
 	)
 }
 

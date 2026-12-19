@@ -146,6 +146,7 @@ func TestLoadLayerByMediaType_NonexistentPolicy(t *testing.T) {
 	_, err := loader.LoadLayerByMediaType("missing", "v1", "application/vnd.gemara.policy.v1+yaml")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not in cache")
+	assert.NotErrorIs(t, err, ErrLayerNotFound, "a missing policy is not a missing layer")
 }
 
 // seedTestPolicy syncs a mock policy into the cache and returns the loader.
@@ -183,6 +184,7 @@ func TestLoadLayerByMediaType_WrongMediaType(t *testing.T) {
 	_, err := loader.LoadLayerByMediaType("test-policy", "v1.0.0", "application/vnd.gemara.catalog.v1+yaml")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
+	assert.ErrorIs(t, err, ErrLayerNotFound)
 }
 
 func TestLoadLayerByMediaType_WrongVersion(t *testing.T) {
