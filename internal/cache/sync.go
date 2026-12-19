@@ -46,6 +46,18 @@ func classifyVersion(version string) (tag string, dgst string) {
 	return version, ""
 }
 
+// validateRemoteDigest checks that a digest reported by DefinitionVersion is a
+// well-formed OCI digest before sync compares it with state or copies any
+// content. Unlike ValidateDigest, an empty digest is rejected here: a source
+// must always report one, and an empty value would otherwise pass the state
+// write check and be persisted.
+func validateRemoteDigest(dgst string) error {
+	if _, err := digest.Parse(dgst); err != nil {
+		return fmt.Errorf("invalid digest %q from source: %w", dgst, err)
+	}
+	return nil
+}
+
 // SyncOption configures optional behavior for sync operations.
 type SyncOption func(*syncConfig)
 
@@ -130,6 +142,9 @@ func (s *Sync) SyncPolicy(ctx context.Context, policyID, version string) (bool, 
 			return false, fmt.Errorf("policy %s: %w", policyID, err)
 		}
 		return false, fmt.Errorf("policy %s: registry unreachable: %w", policyID, err)
+	}
+	if err := validateRemoteDigest(remoteDigest); err != nil {
+		return false, fmt.Errorf("policy %s: %w", policyID, err)
 	}
 
 	if version == "" || version == "latest" {

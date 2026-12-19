@@ -122,6 +122,9 @@ func (s *ComplypackSync) SyncComplypack(ctx context.Context, repository, version
 			repository, err,
 		)
 	}
+	if err := validateRemoteDigest(remoteDigest); err != nil {
+		return false, fmt.Errorf("complypack %s: %w", repository, err)
+	}
 
 	if version == "" || version == "latest" {
 		version = remoteVersion
