@@ -22,6 +22,7 @@ import (
 )
 
 func TestE2E_ScanControlFilter(t *testing.T) {
+	t.Setenv("COMPLYTIME_WORKSPACE", t.TempDir())
 	binary := locateBinary(t)
 	registry := startMockRegistry(t)
 	defer registry.Close()
@@ -31,7 +32,7 @@ func TestE2E_ScanControlFilter(t *testing.T) {
 	writeWorkspaceConfig(t, workDir, registry.URL, testPolicyID)
 	tracePath := filepath.Join(workDir, "provider-scope.jsonl")
 	env := append(buildEnv(homeDir), "XDG_DATA_HOME="+filepath.Join(homeDir, ".local", "share"),
-		"COMPLYCTL_TEST_SCOPE_TRACE="+workDir)
+		"COMPLYCTL_TEST_SCOPE_TRACE="+workDir, "COMPLYTIME_WORKSPACE="+workDir)
 	runComplytime(t, binary, workDir, env, "get")
 
 	scanDir := filepath.Join(workDir, complytime.WorkspaceDir, "scan")

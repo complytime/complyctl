@@ -42,8 +42,8 @@ func us3Workspace(t *testing.T) string {
 // tests below stand in for that retry: they call completeComplypackInvalidation
 // directly with fetched=false instead of running SyncComplypack's incremental
 // skip. The end-to-end wiring through syncComplypacks is covered by
-// TestComplypackInvalidation_SyncBusyThenRetry, including the generation
-// metadata current writers leave after a busy failure.
+// TestComplypackInvalidation_SyncBusyThenRetry, including pending generation
+// metadata left by an earlier update.
 func seedUS3Invalidation(
 	t *testing.T, evaluatorID string, pending bool,
 ) (baseDir, dataDir string) {
@@ -346,10 +346,8 @@ func TestComplypackInvalidation_SyncSkipKeepsPendingMarker(t *testing.T) {
 // TestComplypackInvalidation_SyncBusyThenRetry drives the real get wiring
 // (syncComplypacks -> syncSingleComplypack -> SyncComplypack ->
 // completeComplypackInvalidation) against a local OCI layout, so deleting the
-// completeComplypackInvalidation call in syncSingleComplypack fails this test:
-// the busy attempt would silently leave the marker and stale artifacts, and
-// the retry would skip invalidation because nothing requests it. Covers spec
-// 006 US3 scenarios 1 and 2 end-to-end (FR-012..FR-014, SC-006, task T026).
+// completion call in syncSingleComplypack fails this test: the retry would
+// leave the existing pending marker and stale artifacts.
 func TestComplypackInvalidation_SyncBusyThenRetry(t *testing.T) {
 	layoutPath, digestValue := createLocalComplypackLayoutForCLI(t)
 	guard := installLocalModeInitializerGuards(t)
@@ -374,21 +372,25 @@ func TestComplypackInvalidation_SyncBusyThenRetry(t *testing.T) {
 		PolicyDigest: cachetest.DigestA,
 		EvaluatorIDs: []string{"io.complytime.test"},
 	}))
+	// Simulate a pending update from an earlier host before this get starts.
+	state, err := cache.LoadState(options.dataDir)
+	require.NoError(t, err)
+	syncer := cache.NewComplypackSync(cache.NewComplypackCache(options.cacheDir, state),
+		state, cache.NewLocalComplypackSource(layoutPath), options.dataDir, "")
+	fetched, err := syncer.SyncComplypack(context.Background(), "packs/pack", digestValue)
+	require.NoError(t, err)
+	require.True(t, fetched)
+	stateBefore := us3StateJSON(t, options.dataDir)
 
 	access, err := workspacecoord.Acquire(workspacecoord.Options{
 		Workspace: baseDir, Mode: workspacecoord.Shared,
 	})
 	require.NoError(t, err)
 
-	// Busy get: the fetch itself succeeds — SyncComplypack persists the
-	// cache/state mutation with the pending marker — then invalidation fails
-	// ErrBusy and get fails closed with the fresh-mutation wording.
+	// Busy get refuses before changing the already-pending state.
 	err = options.syncComplypacks(context.Background(), config, baseDir, nil, nil)
 	require.ErrorIs(t, err, workspacecoord.ErrBusy)
-	assert.Contains(t, err.Error(), "complypack packs/pack updated",
-		"a fresh fetch must be reported as an update in this invocation")
-	assert.Contains(t, us3StateJSON(t, options.dataDir), "invalidation_generation",
-		"the busy failure must leave the persisted marker behind")
+	assert.Equal(t, stateBefore, us3StateJSON(t, options.dataDir))
 	assert.DirExists(t, evalDir)
 	gen, genErr := policy.LoadGenerationState(baseDir, us3PolicyID)
 	require.NoError(t, genErr)

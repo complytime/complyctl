@@ -346,6 +346,125 @@ func TestScopeScanOutput_KeepsOnlySelectedResultsAndTargetAlignment(t *testing.T
 	assert.Equal(t, []string{"provider operational error"}, scan.errors)
 }
 
+func TestScopedScanOutput_RejectsInvalidUnselectedResultsPerTarget(t *testing.T) {
+	for _, invalid := range []provider.AssessmentLog{
+		{RequirementID: "unknown"},
+		{RequirementID: "other", PlanID: "unknown-plan"},
+	} {
+		t.Run(invalid.RequirementID, func(t *testing.T) {
+			workspace := t.TempDir()
+			out := &scanOutput{
+				assessments: []provider.AssessmentLog{
+					{RequirementID: "selected", Steps: []provider.Step{{Result: provider.ResultPassed}}},
+					invalid,
+					{RequirementID: "selected", Steps: []provider.Step{{Result: provider.ResultPassed}}},
+				},
+				assessmentTargets: []string{"bad", "bad", "good"},
+			}
+			scopeScanOutput(out, &policy.ControlSelection{
+				Configs: []provider.AssessmentConfiguration{{RequirementID: "selected"}},
+			})
+			mappings := &resolvedMappings{
+				definitions:  testRequirementDefinitions(map[string]string{"selected": "AC-1", "other": "AC-2"}),
+				reqToControl: map[string]string{"selected": "AC-1", "other": "AC-2"},
+			}
+			err := processScanOutput(nil, "json", out, "repo", mappings, nil,
+				[]complytime.TargetConfig{{ID: "bad"}, {ID: "good"}}, "policy",
+				[]string{"bad", "good"}, workspace, true)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), `target "bad"`)
+			logs, globErr := filepath.Glob(filepath.Join(workspace, ".complytime", "scan", "*.json"))
+			require.NoError(t, globErr)
+			require.Len(t, logs, 1)
+			assert.Contains(t, filepath.Base(logs[0]), "-good-")
+		})
+	}
+}
+
+func TestScopedScanOutput_RejectsInvalidTargetWithoutSelectedResults(t *testing.T) {
+	workspace := t.TempDir()
+	out := &scanOutput{
+		assessments: []provider.AssessmentLog{
+			{RequirementID: "unknown"},
+			{RequirementID: "selected", Steps: []provider.Step{{Result: provider.ResultPassed}}},
+		},
+		assessmentTargets: []string{"bad", "good"},
+	}
+	scopeScanOutput(out, &policy.ControlSelection{
+		Configs: []provider.AssessmentConfiguration{{RequirementID: "selected"}},
+	})
+	mappings := &resolvedMappings{
+		definitions:  testRequirementDefinitions(map[string]string{"selected": "AC-1"}),
+		reqToControl: map[string]string{"selected": "AC-1"},
+	}
+	err := processScanOutput(nil, "json", out, "repo", mappings, nil,
+		[]complytime.TargetConfig{{ID: "bad"}, {ID: "good"}}, "policy",
+		[]string{"bad", "good"}, workspace, true)
+	require.ErrorContains(t, err, `target "bad"`)
+	assert.ErrorContains(t, err, `unknown requirement "unknown"`)
+	logs, err := filepath.Glob(filepath.Join(workspace, ".complytime", "scan", "*.json"))
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+	assert.Contains(t, filepath.Base(logs[0]), "-good-")
+}
+
+func TestScopedScanOutput_RejectsUnknownWireMatchID(t *testing.T) {
+	workspace := t.TempDir()
+	out := &scanOutput{
+		assessments: []provider.AssessmentLog{
+			{PlanID: "unknown-plan"},
+			{PlanID: "selected-plan", Steps: []provider.Step{{Result: provider.ResultPassed}}},
+		},
+		assessmentTargets: []string{"bad", "good"},
+	}
+	resolveAssessmentIDs(out.assessments, map[string]string{"selected-plan": "selected"})
+	scopeScanOutput(out, &policy.ControlSelection{
+		Configs: []provider.AssessmentConfiguration{{RequirementID: "selected"}},
+	})
+	definitions := testRequirementDefinitions(map[string]string{"selected": "AC-1"})
+	definitions.Plans["selected-plan"] = policy.PlanDefinition{
+		RequirementID: "selected", Document: policy.DefinitionDocument{ID: "policy", Title: "Policy"},
+	}
+	mappings := &resolvedMappings{definitions: definitions,
+		reqToControl: map[string]string{"selected": "AC-1"}, reqToPlan: map[string]string{"selected": "selected-plan"}}
+	err := processScanOutput(nil, "json", out, "repo", mappings, nil,
+		[]complytime.TargetConfig{{ID: "bad"}, {ID: "good"}}, "policy",
+		[]string{"bad", "good"}, workspace, true)
+	require.ErrorContains(t, err, `unknown requirement "unknown-plan"`)
+	logs, err := filepath.Glob(filepath.Join(workspace, ".complytime", "scan", "*.json"))
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+	assert.Contains(t, filepath.Base(logs[0]), "-good-")
+}
+
+func TestScopedScanOutput_DoesNotPublishUnselectedDefinition(t *testing.T) {
+	workspace := t.TempDir()
+	definitions := testRequirementDefinitions(map[string]string{"selected": "AC-1", "other": "AC-2"})
+	definitions.Requirements["other"] = policy.RequirementDefinition{
+		ControlID: "AC-2", Document: policy.DefinitionDocument{ID: "other-catalog", Title: "Other"},
+	}
+	out := &scanOutput{
+		assessments: []provider.AssessmentLog{
+			{RequirementID: "selected", Steps: []provider.Step{{Result: provider.ResultPassed}}},
+			{RequirementID: "other", Steps: []provider.Step{{Result: provider.ResultPassed}}},
+		},
+		assessmentTargets: []string{"target", "target"},
+	}
+	scopeScanOutput(out, &policy.ControlSelection{
+		Configs: []provider.AssessmentConfiguration{{RequirementID: "selected"}},
+	})
+	mappings := &resolvedMappings{definitions: definitions,
+		reqToControl: map[string]string{"selected": "AC-1", "other": "AC-2"}}
+	require.NoError(t, processScanOutput(nil, "json", out, "repo", mappings, nil,
+		[]complytime.TargetConfig{{ID: "target"}}, "policy", []string{"target"}, workspace, true))
+	logs, err := filepath.Glob(filepath.Join(workspace, ".complytime", "scan", "*.json"))
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+	data, err := os.ReadFile(logs[0])
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "other-catalog")
+}
+
 type scopeTestProvider struct {
 	provider.Provider
 	version string

@@ -263,6 +263,25 @@ func TestInvalidateForEvaluator_PreservesUnrelatedState(t *testing.T) {
 	assert.NotNil(t, loaded, "policy-b should be preserved (only references ampel)")
 }
 
+func TestInvalidateForEvaluator_RemovesBroadcastState(t *testing.T) {
+	baseDir := t.TempDir()
+	require.NoError(t, SaveGenerationState(baseDir, "broadcast",
+		&GenerationState{PolicyID: "broadcast", EvaluatorIDs: []string{""}}))
+	require.NoError(t, SaveGenerationState(baseDir, "unrelated",
+		&GenerationState{PolicyID: "unrelated", EvaluatorIDs: []string{"ampel"}}))
+
+	warnings, err := InvalidateForEvaluator(baseDir, "opa")
+	require.NoError(t, err)
+	assert.Empty(t, warnings)
+	broadcast, err := LoadGenerationState(baseDir, "broadcast")
+	require.NoError(t, err)
+	assert.Nil(t, broadcast)
+	unrelated, err := LoadGenerationState(baseDir, "unrelated")
+	require.NoError(t, err)
+	require.NotNil(t, unrelated)
+	assert.Equal(t, []string{"ampel"}, unrelated.EvaluatorIDs)
+}
+
 func TestInvalidateForEvaluator_NoGenerationDir(t *testing.T) {
 	baseDir := t.TempDir()
 	warnings, err := InvalidateForEvaluator(baseDir, "opa")

@@ -608,6 +608,31 @@ func TestSyncComplypacks_BusyWorkspaceDoesNotCommitCache(t *testing.T) {
 	assert.False(t, exists, "busy workspace must fail before updating complypack state")
 }
 
+func TestSyncComplypacks_UnresolvedActivityDoesNotCommitCache(t *testing.T) {
+	workspace := t.TempDir()
+	layout, digest := createLocalComplypackLayoutForCLI(t)
+	opts := &getOptions{cacheDir: t.TempDir(), dataDir: t.TempDir(), fromOCILayout: layout}
+	config := &complytime.WorkspaceConfig{Complypacks: []complytime.PolicyEntry{{
+		ID: "pack", URL: "registry.invalid/packs/pack@" + digest,
+	}}}
+	access, err := workspacecoord.Acquire(workspacecoord.Options{
+		Workspace: workspace, Mode: workspacecoord.Shared,
+	})
+	require.NoError(t, err)
+	_, err = access.BeginActivity(workspacecoord.ActivityOptions{
+		Operation: workspacecoord.OperationScan, StartedAt: time.Now(),
+	})
+	require.NoError(t, err)
+	require.NoError(t, access.Close())
+
+	err = opts.syncComplypacks(context.Background(), config, workspace, nil, nil)
+	require.ErrorIs(t, err, workspacecoord.ErrUnresolvedActivity)
+	state, err := cache.LoadState(opts.dataDir)
+	require.NoError(t, err)
+	_, exists := state.GetComplypackState("packs/pack")
+	assert.False(t, exists, "unresolved activity must fail before updating complypack state")
+}
+
 func TestSyncComplypacks_WaitsForGenerationLock(t *testing.T) {
 	workspace := t.TempDir()
 	layout, digest := createLocalComplypackLayoutForCLI(t)

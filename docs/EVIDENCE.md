@@ -665,7 +665,8 @@ requiring the stronger interrupted-scan recovery checks below.
 
 The manifest commits atomically last after listed bytes close and
 normal provider shutdown, while the existing shared scan access is
-still held. Concurrent scans remain allowed. Reports and metadata
+still held. Scans in the same workspace serialize through provider
+shutdown; scans in different workspaces may run concurrently. Reports and metadata
 never overwrite an existing publication. Secondary formatter errors
 remain best-effort warnings; metadata may list the successful outputs
 without claiming every requested format succeeded. Partial failed
@@ -979,11 +980,13 @@ steps below are complete. `init` and cleanup require exclusive workspace
 access. Conflicting workspace access fails promptly. Workspace aliases
 contend on the same directory, while separate workspaces remain independent.
 
-If `complyctl get` updates a complypack but workspace coordination
-blocks generation invalidation, it fails with a pending-invalidation
-message. For a busy workspace, let the active operation finish, then
-rerun `complyctl get` for the same workspace. While the complypack remains
-configured, its persisted `invalidation_generation` in `state.json` requests invalidation
+Complypack synchronization requires exclusive workspace access and no
+unresolved provider activity before it updates the cache. If the workspace
+is busy, let the active operation finish and rerun `complyctl get`.
+An earlier update may still leave an invalidation pending, including
+updates made by older hosts or updates used by another workspace.
+While the complypack remains configured, its persisted
+`invalidation_generation` in `state.json` requests invalidation
 even when the cached digest already matches. Completion is recorded for
 the canonical (absolute, symlink-resolved) workspace and repository;
 `invalidation_completed` records each workspace's acknowledged generation;

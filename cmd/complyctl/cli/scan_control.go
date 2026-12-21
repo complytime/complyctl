@@ -117,6 +117,8 @@ func supportsScopedGeneration(evaluatorID, version string) bool {
 
 func scopeScanOutput(out *scanOutput, selection *policy.ControlSelection) {
 	out.filtered = true
+	out.unfilteredAssessments = slices.Clone(out.assessments)
+	out.unfilteredTargets = slices.Clone(out.assessmentTargets)
 	requirements := make(map[string]bool, len(selection.Configs))
 	for _, config := range selection.Configs {
 		requirements[config.RequirementID] = true

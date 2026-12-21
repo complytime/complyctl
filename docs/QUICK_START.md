@@ -401,7 +401,8 @@ publication rather than inventing it.
 Targets with no matching results do not get a new report. If no
 assessment plans remain, the command exits nonzero. Omit both flags
 to run the full policy again; changing the effective scope
-causes generation to refresh. Unverified provider builds are rejected
+causes generation to refresh. Invalid provider results refuse the affected
+target even when they fall outside the selected controls. Unverified provider builds are rejected
 before evaluation. The verified development builds are Ampel
 `0.3.0-dev.g7ff0a37` and OPA `0.3.0-89-g6d934f8`.
 
@@ -422,6 +423,11 @@ install -m 755 bin/complyctl-provider-{ampel,opa} "${XDG_DATA_HOME:-$HOME/.local
 Use `complyctl providers` to check the reported versions. The exact
 source revisions matter: the version string alone does not establish
 that a different build supports filtering.
+
+Future provider releases can replace the build-specific allowlist only
+after a provider capability contract and real-engine tests establish
+safe scoped generation. A version range alone does not prove that
+behavior; until then, other builds remain rejected.
 
 ### Understanding Scan Output
 

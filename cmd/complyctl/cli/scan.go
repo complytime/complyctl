@@ -576,24 +576,10 @@ func runScanAndReport(ctx context.Context, formats []string, logFormat string, m
 // are present (triggering non-zero exit).
 func processScanOutput(formats []string, logFormat string, scanOut *scanOutput, repository string, mappings *resolvedMappings, policyRefs []gemara.MappingReference, policyTargets []complytime.TargetConfig, eid string, targetIDs []string, baseDir string, showPassing bool, publications ...*scanPublication) error {
 	reportOperationalWarnings(scanOut.errors)
-	if scanOut.filtered {
-		targetsWithResults := make(map[string]bool, len(policyTargets))
-		for _, id := range scanOut.assessmentTargets {
-			targetsWithResults[id] = true
-		}
-		policyTargets = slices.DeleteFunc(slices.Clone(policyTargets), func(target complytime.TargetConfig) bool {
-			if targetsWithResults[target.ID] {
-				return false
-			}
-			fmt.Fprintf(os.Stderr, "WARNING: target %q returned no selected assessments; no report was written\n", target.ID)
-			return true
-		})
-	}
-
 	evaluators, collisions, discardedTitles, bindingErr := buildEvaluators(
 		repository, mappings, policyRefs,
 		scanOut.mappingReferences, policyTargets,
-		scanOut.assessments, scanOut.assessmentTargets,
+		scanOut.assessments, scanOut.assessmentTargets, scanOut,
 	)
 	reportMappingCollisions(collisions)
 	reportDiscardedMappingRefs(discardedTitles)
@@ -697,6 +683,7 @@ func buildEvaluators(
 	policyTargets []complytime.TargetConfig,
 	allAssessments []provider.AssessmentLog,
 	assessmentTargets []string,
+	scope ...*scanOutput,
 ) ([]*output.Evaluator, []output.MappingCollision, []string, error) {
 	evaluators := make([]*output.Evaluator, 0, len(policyTargets))
 	seenCollision := make(map[string]bool)
@@ -712,6 +699,22 @@ func buildEvaluators(
 		)
 
 		targetAssessments := assessmentsForTarget(target.ID, allAssessments, assessmentTargets)
+		filtered := len(scope) > 0 && scope[0] != nil && scope[0].filtered
+		if filtered && scope[0].unfilteredAssessments != nil {
+			allTargetAssessments := assessmentsForTarget(target.ID, scope[0].unfilteredAssessments,
+				scope[0].unfilteredTargets)
+			validator := output.NewEvaluator(repository, target.ID, target.Name,
+				mappings.reqToControl, mappings.reqToPlan, mappings.reqToComplypackRef, nil)
+			if _, _, err := validator.BindDefinitions(mappings.definitions, allTargetAssessments,
+				policyRefs, targetProviderRefs); err != nil {
+				bindingErrors = append(bindingErrors, err)
+				continue
+			}
+		}
+		if filtered && len(targetAssessments) == 0 {
+			fmt.Fprintf(os.Stderr, "WARNING: target %q returned no selected assessments; no report was written\n", target.ID)
+			continue
+		}
 		collisions, discarded, err := eval.BindDefinitions(mappings.definitions, targetAssessments,
 			policyRefs, targetProviderRefs, mappings.excludedReqIDs...)
 		if err != nil {
@@ -982,11 +985,13 @@ func scanAllTargets(ctx context.Context, mgr *provider.Manager, groups map[strin
 // Mapping references are stored per-target to prevent cross-target
 // contamination when building per-target EvaluationLogs.
 type scanOutput struct {
-	filtered          bool
-	assessments       []provider.AssessmentLog
-	assessmentTargets []string
-	errors            []string
-	mappingReferences map[string][]provider.MappingReference
+	filtered              bool
+	assessments           []provider.AssessmentLog
+	assessmentTargets     []string
+	unfilteredAssessments []provider.AssessmentLog
+	unfilteredTargets     []string
+	errors                []string
+	mappingReferences     map[string][]provider.MappingReference
 }
 
 func scanSingleTarget(
