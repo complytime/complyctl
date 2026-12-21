@@ -16,6 +16,23 @@ import (
 
 const oscalReportVersion = "2.0.0"
 
+// WriteOSCAL writes this evaluator's OSCAL report without treating excluded
+// requirement placeholders as observations of provider activity.
+func (e *Evaluator) WriteOSCAL(outDir string) (string, error) {
+	if err := e.Err(); err != nil {
+		return "", err
+	}
+	log := e.GemaraLog()
+	for index, evaluation := range log.Evaluations {
+		if e.excludedControls[evaluation.Control.EntryId] {
+			projected := *evaluation
+			projected.AssessmentLogs = nil
+			log.Evaluations[index] = &projected
+		}
+	}
+	return ToOSCAL(log, outDir)
+}
+
 // ToOSCAL converts a gemara.EvaluationLog to OSCAL assessment-results format.
 func ToOSCAL(log *gemara.EvaluationLog, outDir string) (string, error) {
 	if log == nil {

@@ -7,11 +7,13 @@ import (
 	"os"
 	"testing"
 
+	oscalTypes "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
 	"github.com/gemaraproj/go-gemara"
 	"github.com/goccy/go-yaml"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/complytime/complyctl/internal/evidencecleanup"
 	"github.com/complytime/complyctl/internal/policy"
 	"github.com/complytime/complyctl/pkg/provider"
 )
@@ -45,7 +47,8 @@ func excludedFixture() *policy.DependencyGraph {
 
 func TestEvaluator_ExcludedControlsAreNotRun(t *testing.T) {
 	graph := excludedFixture()
-	eval := NewEvaluator("policy", "target", "", nil, nil, nil, nil)
+	eval := NewEvaluator("policy", "target", "", nil, nil,
+		map[string]string{"req-1": "registry.example/pack@sha256:1234"}, nil)
 	_, _, err := eval.BindDefinitions(
 		policy.NewDefinitionContext(graph), nil, nil, nil, "req-1", "req-2",
 	)
@@ -186,15 +189,56 @@ func TestEvaluator_ExcludedControlDerivedReports(t *testing.T) {
 	assert.Contains(t, string(markdown), "Not Run")
 	assert.Contains(t, string(markdown), "excluded")
 
-	oscalPath, err := ToOSCAL(log, t.TempDir())
+	oscalPath, err := eval.WriteOSCAL(t.TempDir())
 	require.NoError(t, err)
 	oscal, err := os.ReadFile(oscalPath)
 	require.NoError(t, err)
 	assert.Contains(t, string(oscal), `"not-run"`)
+	require.NoError(t, evidencecleanup.ValidatePublicationReport("oscal", oscal))
+	var doc oscalTypes.OscalModels
+	require.NoError(t, json.Unmarshal(oscal, &doc))
+	require.NotNil(t, doc.AssessmentResults)
+	require.Len(t, doc.AssessmentResults.Results, 1)
+	result := doc.AssessmentResults.Results[0]
+	require.NotNil(t, result.Findings)
+	require.Len(t, *result.Findings, 2)
+	require.NotNil(t, result.Observations)
+	require.Len(t, *result.Observations, 1, "only the assessed control has an observation")
+	require.NotNil(t, result.AssessmentLog)
+	require.Len(t, result.AssessmentLog.Entries, 1, "only the assessed control has a log entry")
+	for _, finding := range *result.Findings {
+		if finding.Target.TargetId == "AC-1" {
+			assert.Equal(t, "not-satisfied", finding.Target.Status.State)
+			assert.Equal(t, "not-run", finding.Target.Status.Reason)
+			assert.Nil(t, finding.RelatedObservations)
+		}
+	}
+	require.Len(t, log.Evaluations[1].AssessmentLogs, 2, "OSCAL conversion must not mutate the EvaluationLog")
 
 	sarifPath, err := ToSARIF(log, "file://target", t.TempDir())
 	require.NoError(t, err)
 	sarif, err := os.ReadFile(sarifPath)
 	require.NoError(t, err)
 	assert.NotContains(t, string(sarif), "req-1")
+}
+
+func TestEvaluator_WriteOSCAL_PreservesProviderNotRunObservation(t *testing.T) {
+	eval := NewLegacyEvaluator("policy", "target", "", map[string]string{"req": "AC-1"}, nil, nil, nil)
+	eval.AddTarget([]provider.AssessmentLog{{RequirementID: "req"}})
+	require.NoError(t, eval.Err())
+	require.Equal(t, gemara.NotRun, eval.GemaraLog().Evaluations[0].Result)
+
+	path, err := eval.WriteOSCAL(t.TempDir())
+	require.NoError(t, err)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var doc oscalTypes.OscalModels
+	require.NoError(t, json.Unmarshal(data, &doc))
+	require.NotNil(t, doc.AssessmentResults)
+	require.Len(t, doc.AssessmentResults.Results, 1)
+	result := doc.AssessmentResults.Results[0]
+	require.NotNil(t, result.Observations)
+	assert.Len(t, *result.Observations, 1)
+	require.NotNil(t, result.AssessmentLog)
+	assert.Len(t, result.AssessmentLog.Entries, 1)
 }

@@ -854,6 +854,9 @@ func evaluatorArtifactsExist(baseDir string, evaluatorIDs []string) bool {
 }
 
 func runGeneration(ctx context.Context, cacheDir, dataDir, baseDir string, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, policyTargets []complytime.TargetConfig, globalVars map[string]string, repository, policyDigest, treeDigest string, evaluatorIDs []string, complypackDigests map[string]string, requirementScope string) error {
+	if len(groups) == 0 || len(policyTargets) == 0 {
+		return nil
+	}
 	genSpin := terminal.NewSpinner("Generating policy artifacts...")
 	genSpin.Start()
 	defer genSpin.Stop()
@@ -942,7 +945,9 @@ func invalidateGenerationBeforeWrite(workspace string, mgr generationRouter, gro
 			return fmt.Errorf("invalidate generation for %q: %w", evaluatorID, err)
 		}
 		if len(warnings) > 0 {
-			return fmt.Errorf("cannot safely invalidate generation for %q: %s",
+			return fmt.Errorf("cannot safely invalidate generation for %q: %s; "+
+				"pause workspace activity and inspect the reported state; see "+
+				"docs/EVIDENCE.md#coordinated-operations",
 				evaluatorID, strings.Join(warnings, "; "))
 		}
 	}
@@ -1101,7 +1106,7 @@ var writeSARIFReport = func(eval *output.Evaluator, outDir string) (string, erro
 }
 
 var writeOSCALReport = func(eval *output.Evaluator, outDir string) (string, error) {
-	oscalPath, err := output.ToOSCAL(eval.GemaraLog(), outDir)
+	oscalPath, err := eval.WriteOSCAL(outDir)
 	if err != nil {
 		return "", fmt.Errorf("failed to export OSCAL: %w", err)
 	}

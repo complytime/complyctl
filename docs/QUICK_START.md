@@ -395,15 +395,16 @@ For inclusion, the EvaluationLog contains only selected controls with
 assessment results. For exclusion, explicitly excluded controls with
 assessment requirements appear as `Not Run`, with a `Not executed` step
 and an exclusion message. Excluded controls without requirements are
-omitted. Missing required catalog applicability prevents report
-publication rather than inventing it.
+omitted. OSCAL reports keep the excluded control finding without inventing
+an observation or assessment-log entry for it. Missing required catalog
+applicability prevents report publication rather than inventing it.
 
 Targets with no matching results do not get a new report. If no
 assessment plans remain, the command exits nonzero. Omit both flags
 to run the full policy again; changing the effective scope
 causes generation to refresh. Invalid provider results refuse the affected
-target even when they fall outside the selected controls. Unverified provider builds are rejected
-before evaluation. The verified development builds are Ampel
+target even when they fall outside the selected controls. Unverified provider
+builds are rejected before evaluation. The verified development builds are Ampel
 `0.3.0-dev.g7ff0a37` and OPA `0.3.0-89-g6d934f8`.
 
 On Linux, build those versions from their corresponding provider source

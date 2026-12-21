@@ -23,6 +23,12 @@ import (
 
 func TestE2E_ScanControlFilter(t *testing.T) {
 	t.Setenv("COMPLYTIME_WORKSPACE", t.TempDir())
+	foreignProviders := t.TempDir()
+	foreignMarker := filepath.Join(t.TempDir(), "foreign-provider-started")
+	t.Setenv("COMPLYTIME_SYSTEM_PROVIDER_DIR", foreignProviders)
+	t.Setenv("COMPLYCTL_TEST_FOREIGN_MARKER", foreignMarker)
+	require.NoError(t, os.WriteFile(filepath.Join(foreignProviders, "complyctl-provider-foreign"),
+		[]byte("#!/bin/sh\nprintf started > \"$COMPLYCTL_TEST_FOREIGN_MARKER\"\nexit 1\n"), 0o755))
 	binary := locateBinary(t)
 	registry := startMockRegistry(t)
 	defer registry.Close()
@@ -32,7 +38,8 @@ func TestE2E_ScanControlFilter(t *testing.T) {
 	writeWorkspaceConfig(t, workDir, registry.URL, testPolicyID)
 	tracePath := filepath.Join(workDir, "provider-scope.jsonl")
 	env := append(buildEnv(homeDir), "XDG_DATA_HOME="+filepath.Join(homeDir, ".local", "share"),
-		"COMPLYCTL_TEST_SCOPE_TRACE="+workDir, "COMPLYTIME_WORKSPACE="+workDir)
+		"COMPLYCTL_TEST_SCOPE_TRACE="+workDir, "COMPLYTIME_WORKSPACE="+workDir,
+		"COMPLYTIME_SYSTEM_PROVIDER_DIR="+t.TempDir())
 	runComplytime(t, binary, workDir, env, "get")
 
 	scanDir := filepath.Join(workDir, complytime.WorkspaceDir, "scan")
@@ -52,6 +59,7 @@ func TestE2E_ScanControlFilter(t *testing.T) {
 	}
 
 	selected := scan("json", "--include-control", "AC-2")
+	assert.NoFileExists(t, foreignMarker, "unrelated system providers must not be launched")
 	require.Len(t, selected, 1)
 	assert.Equal(t, "AC-2", selected[0].Control.EntryId)
 	assert.Equal(t, gemara.Passed, selected[0].Result)
@@ -206,4 +214,37 @@ func TestE2E_ScopedProviderFailuresPreventGeneration(t *testing.T) {
 			assert.FileExists(t, marker)
 		})
 	}
+}
+
+func TestE2E_GenerateWithoutTargetsPreservesScopedState(t *testing.T) {
+	binary := locateBinary(t)
+	registry := startMockRegistry(t)
+	defer registry.Close()
+	homeDir, workDir := t.TempDir(), t.TempDir()
+	installTestPlugin(t, homeDir)
+	writeWorkspaceConfig(t, workDir, registry.URL, testPolicyID)
+	env := append(buildEnv(homeDir), "XDG_DATA_HOME="+filepath.Join(homeDir, ".local", "share"),
+		"COMPLYTIME_WORKSPACE="+workDir, "COMPLYTIME_SYSTEM_PROVIDER_DIR="+t.TempDir())
+	runComplytime(t, binary, workDir, env, "get")
+	runComplytime(t, binary, workDir, env, "scan", "e2e-target", "--include-control", "AC-2")
+
+	statePath := filepath.Join(workDir, ".complytime", "generation", testPolicyID+".json")
+	before, err := os.ReadFile(statePath)
+	require.NoError(t, err)
+	configPath := filepath.Join(workDir, ".complytime", "complytime.yaml")
+	config, err := os.ReadFile(configPath)
+	require.NoError(t, err)
+	config = []byte(strings.SplitN(string(config), "targets:\n", 2)[0])
+	require.NoError(t, os.WriteFile(configPath, config, 0o644))
+	require.NoError(t, os.Remove(filepath.Join(dataDir(homeDir), "providers", "complyctl-provider-test")))
+
+	cmd := exec.Command(binary, "generate", "--policy-id", testPolicyID)
+	cmd.Dir, cmd.Env = workDir, env
+	output, err := cmd.CombinedOutput()
+	require.Error(t, err)
+	assert.Contains(t, string(output), "no targets")
+	assert.Contains(t, string(output), testPolicyID)
+	after, err := os.ReadFile(statePath)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
 }

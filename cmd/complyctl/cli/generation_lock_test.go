@@ -198,6 +198,8 @@ func TestGenerateForAllTargets_RejectsUnknownEvaluatorOwnership(t *testing.T) {
 		map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}},
 		[]complytime.TargetConfig{{ID: "target"}}, complytime.WithWorkspaceVar(nil, workspace))
 	require.ErrorContains(t, err, "evaluator ownership")
+	assert.ErrorContains(t, err, "pause workspace activity")
+	assert.ErrorContains(t, err, "docs/EVIDENCE.md#coordinated-operations")
 	assert.Zero(t, calls)
 	assert.FileExists(t, filepath.Join(dir, "other-policy.json"))
 }

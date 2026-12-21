@@ -47,7 +47,8 @@
   Plan: `openspec/changes/1033-release-functional-coverage/`.
 - `complyctl scan --exclude-control` omits named controls from scoped
   provider execution. Excluded controls with requirements appear as Not Run
-  in EvaluationLogs; those without requirements are omitted. The flag
+  in EvaluationLogs and as findings without fabricated observations in OSCAL;
+  those without requirements are omitted. The flag
   cannot be combined with `--include-control`. Verified provider builds
   are required. Spec: `openspec/changes/scan-control-exclusion/`.
 - `complyctl scan --include-control` scopes evaluation to selected Gemara
@@ -57,7 +58,8 @@
   Scans in the same workspace serialize through provider shutdown.
   On Linux and macOS, unresolved provider activity blocks new scans
   and generation until recovery; complypack synchronization checks
-  workspace access before updating its cache.
+  workspace access before updating its cache. No-op generation does not
+  publish freshness state, and explicit generation requires a matching target.
   Spec: `openspec/changes/scan-control-id-filter/`.
 - `complyctl scan` accepts an optional `targets[].name` in the workspace
   configuration and writes it to `target.name` in the EvaluationLog

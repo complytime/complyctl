@@ -289,6 +289,23 @@ func TestInvalidateForEvaluator_NoGenerationDir(t *testing.T) {
 	assert.Empty(t, warnings)
 }
 
+func TestLoadGenerationState_RejectsFinalSymlink(t *testing.T) {
+	baseDir, outside := t.TempDir(), t.TempDir()
+	target := filepath.Join(outside, "state.json")
+	content := []byte(`{"policy_id":"external","evaluator_ids":["opa"]}`)
+	require.NoError(t, os.WriteFile(target, content, 0o600))
+	dir := filepath.Join(baseDir, complytime.WorkspaceDir, "generation")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	require.NoError(t, os.Symlink(target, filepath.Join(dir, "policy.json")))
+
+	state, err := LoadGenerationState(baseDir, "policy")
+	require.ErrorContains(t, err, "not a regular file")
+	assert.Nil(t, state)
+	after, err := os.ReadFile(target)
+	require.NoError(t, err)
+	assert.Equal(t, content, after)
+}
+
 func TestInvalidateForEvaluator_ReportsUnknownOwnership(t *testing.T) {
 	for _, contents := range []string{`{}`, `{"evaluator_ids":null}`, `{"evaluator_ids":[]}`} {
 		t.Run(contents, func(t *testing.T) {

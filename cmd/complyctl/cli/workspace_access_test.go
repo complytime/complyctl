@@ -569,9 +569,7 @@ func TestWorkspaceMutation_BusyBeforeWrites(t *testing.T) {
 	access, err := workspacecoord.Acquire(workspacecoord.Options{Workspace: workspace, Mode: workspacecoord.Shared})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, access.Close()) }()
-	err = withWorkspaceMutation(workspace, func() error {
-		return invalidateGenerationForComplypack(state, "pack", workspace)
-	})
+	err = invalidateGenerationForComplypack(state, "pack", workspace)
 	require.ErrorIs(t, err, workspacecoord.ErrBusy)
 	contents, err := os.ReadFile(artifact)
 	require.NoError(t, err)
@@ -594,6 +592,7 @@ func TestSyncComplypacks_BusyWorkspaceDoesNotCommitCache(t *testing.T) {
 	config := &complytime.WorkspaceConfig{Complypacks: []complytime.PolicyEntry{{
 		ID: "pack", URL: "registry.invalid/packs/pack@" + digest,
 	}}}
+	assertCacheUnchanged := seedCoordinationComplypack(t, opts)
 	access, err := workspacecoord.Acquire(workspacecoord.Options{
 		Workspace: workspace, Mode: workspacecoord.Shared,
 	})
@@ -602,10 +601,7 @@ func TestSyncComplypacks_BusyWorkspaceDoesNotCommitCache(t *testing.T) {
 
 	err = opts.syncComplypacks(context.Background(), config, workspace, nil, nil)
 	require.ErrorIs(t, err, workspacecoord.ErrBusy)
-	state, err := cache.LoadState(opts.dataDir)
-	require.NoError(t, err)
-	_, exists := state.GetComplypackState("packs/pack")
-	assert.False(t, exists, "busy workspace must fail before updating complypack state")
+	assertCacheUnchanged()
 }
 
 func TestSyncComplypacks_UnresolvedActivityDoesNotCommitCache(t *testing.T) {
@@ -615,6 +611,7 @@ func TestSyncComplypacks_UnresolvedActivityDoesNotCommitCache(t *testing.T) {
 	config := &complytime.WorkspaceConfig{Complypacks: []complytime.PolicyEntry{{
 		ID: "pack", URL: "registry.invalid/packs/pack@" + digest,
 	}}}
+	assertCacheUnchanged := seedCoordinationComplypack(t, opts)
 	access, err := workspacecoord.Acquire(workspacecoord.Options{
 		Workspace: workspace, Mode: workspacecoord.Shared,
 	})
@@ -627,10 +624,39 @@ func TestSyncComplypacks_UnresolvedActivityDoesNotCommitCache(t *testing.T) {
 
 	err = opts.syncComplypacks(context.Background(), config, workspace, nil, nil)
 	require.ErrorIs(t, err, workspacecoord.ErrUnresolvedActivity)
-	state, err := cache.LoadState(opts.dataDir)
+	assertCacheUnchanged()
+}
+
+func seedCoordinationComplypack(t *testing.T, opts *getOptions) func() {
+	t.Helper()
+	dir := filepath.Join(opts.cacheDir, complytime.ComplypacksSubdir, "io.complytime.test", "1.0.0")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	content := []byte("existing complypack content")
+	config := []byte("existing complypack configuration")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "content.tar.gz"), content, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.json"), config, 0o600))
+	require.NoError(t, cache.SaveState(&cache.State{Complypacks: map[string]cache.PolicyState{
+		"packs/pack": {Digest: cachetest.DigestA, Version: "1.0.0", EvaluatorID: "io.complytime.test"},
+	}}, opts.dataDir))
+	statePath := filepath.Join(opts.dataDir, complytime.StateFileName)
+	before, err := os.ReadFile(statePath)
 	require.NoError(t, err)
-	_, exists := state.GetComplypackState("packs/pack")
-	assert.False(t, exists, "unresolved activity must fail before updating complypack state")
+	return func() {
+		t.Helper()
+		actual, err := os.ReadFile(filepath.Join(dir, "content.tar.gz"))
+		require.NoError(t, err)
+		assert.Equal(t, content, actual)
+		actual, err = os.ReadFile(filepath.Join(dir, "config.json"))
+		require.NoError(t, err)
+		assert.Equal(t, config, actual)
+		actual, err = os.ReadFile(statePath)
+		require.NoError(t, err)
+		assert.Equal(t, before, actual)
+		versions, err := os.ReadDir(filepath.Dir(dir))
+		require.NoError(t, err)
+		require.Len(t, versions, 1)
+		assert.Equal(t, "1.0.0", versions[0].Name())
+	}
 }
 
 func TestSyncComplypacks_WaitsForGenerationLock(t *testing.T) {
@@ -1040,9 +1066,7 @@ func TestWorkspaceMutation_UnresolvedActivityPreventsRemoval(t *testing.T) {
 	artifact := filepath.Join(workspace, complytime.WorkspaceDir, "fixture", "keep")
 	require.NoError(t, os.MkdirAll(filepath.Dir(artifact), 0o700))
 	require.NoError(t, os.WriteFile(artifact, []byte("keep"), 0o600))
-	err = withWorkspaceMutation(workspace, func() error {
-		return invalidateGenerationForComplypack(state, "pack", workspace)
-	})
+	err = invalidateGenerationForComplypack(state, "pack", workspace)
 	require.ErrorIs(t, err, workspacecoord.ErrUnresolvedActivity)
 	contents, err := os.ReadFile(artifact)
 	require.NoError(t, err)

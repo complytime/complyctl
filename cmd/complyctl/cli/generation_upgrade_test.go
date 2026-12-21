@@ -108,6 +108,54 @@ func TestEnsureGenerated_InvalidTreePreservesState(t *testing.T) {
 	assert.Equal(t, state, unchanged)
 }
 
+func TestRunGeneration_EmptyGroupsDoNotPublishState(t *testing.T) {
+	baseDir := t.TempDir()
+	err := runGeneration(context.Background(), t.TempDir(), t.TempDir(), baseDir, nil,
+		nil, []complytime.TargetConfig{{ID: "target"}},
+		map[string]string{complytime.WorkspaceVarKey: baseDir},
+		"guidance", "", cachetest.DigestA, nil, nil, "")
+	require.NoError(t, err)
+	state, err := policy.LoadGenerationState(baseDir, "guidance")
+	require.NoError(t, err)
+	assert.Nil(t, state, "a no-op must not publish unknown ownership")
+	calls := 0
+	router := &failingGenerationRouter{generate: func(map[string]string) error {
+		calls++
+		return nil
+	}}
+	_, err = generateForAllTargets(context.Background(), t.TempDir(), t.TempDir(), router,
+		map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}},
+		[]complytime.TargetConfig{{ID: "target"}}, complytime.WithWorkspaceVar(nil, baseDir))
+	require.NoError(t, err)
+	assert.Equal(t, 1, calls, "a later policy must still reach its provider")
+}
+
+func TestSaveGenerationAndPrint_EmptyEvaluatorsDoNotPublishState(t *testing.T) {
+	baseDir := t.TempDir()
+	err := saveGenerationAndPrint(t.TempDir(), baseDir, "guidance", "guidance",
+		cachetest.DigestA, nil, nil, nil)
+	require.NoError(t, err)
+	state, err := policy.LoadGenerationState(baseDir, "guidance")
+	require.NoError(t, err)
+	assert.Nil(t, state, "a no-op must not publish unknown ownership")
+}
+
+func TestRunGeneration_NoTargetsPreservesState(t *testing.T) {
+	baseDir := t.TempDir()
+	previous := policy.NewGenerationState("policy", cachetest.DigestA, cachetest.DigestB,
+		[]string{"opa"}, nil)
+	previous.RequirementScope = "previous-scope"
+	require.NoError(t, policy.SaveGenerationState(baseDir, "policy", previous))
+	err := runGeneration(context.Background(), t.TempDir(), t.TempDir(), baseDir, nil,
+		map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}}, nil,
+		map[string]string{complytime.WorkspaceVarKey: baseDir},
+		"policy", cachetest.DigestA, cachetest.DigestC, []string{"opa"}, nil, "")
+	require.NoError(t, err)
+	state, err := policy.LoadGenerationState(baseDir, "policy")
+	require.NoError(t, err)
+	assert.Equal(t, previous, state)
+}
+
 func TestCheckGenerationFreshness_ControlScopeTransitions(t *testing.T) {
 	baseDir, dataDir := t.TempDir(), t.TempDir()
 	evaluatorIDs := []string{"opa"}
