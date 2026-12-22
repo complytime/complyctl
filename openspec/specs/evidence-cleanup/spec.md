@@ -705,8 +705,8 @@ and smoke tests MUST remain intact and select only their smoke plan.
 - **AND** existing RPM builds and smoke assertions MUST be preserved
 
 #### Scenario: Use and record distro Go
-- **GIVEN** `go.mod` currently requires Go 1.26.11
-- **AND** the user confirms Fedora 43/44 Go 1.26.11 and 45 Go 1.27.4
+- **GIVEN** `go.mod` currently requires Go 1.26.12
+- **AND** the user confirms Fedora 44 Go 1.26.12 and 45 Go 1.27.5
 - **WHEN** each native target runs with `GOTOOLCHAIN=local`
 - **THEN** it MUST record its actual distro Go version
 - **AND** rawhide's version MUST be detected, not assumed

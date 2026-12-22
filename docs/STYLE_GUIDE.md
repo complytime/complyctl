@@ -61,7 +61,7 @@ Prerequisites are Git, Make, Python **3.10 or newer** (both `python3` for pytest
 and `python` for the local SPDX hook), pytest installed for `python3`, and
 pre-commit **3.2.0 or newer** for the configured stage names. Pytest is a
 development/test prerequisite, not a complyctl runtime dependency. Use Go
-**1.26.11**, as declared in `go.mod`, and its bundled `gofmt`; recheck `go.mod`
+**1.26.12**, as declared in `go.mod`, and its bundled `gofmt`; recheck `go.mod`
 when updating the toolchain. Record the resolved versions from the repository
 root before verification:
 
