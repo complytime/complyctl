@@ -85,6 +85,14 @@ make test-homebrew-publish
 make test-release-notes-preview
 # → python3 -m unittest discover -s tests -p 'release_notes_preview_test.py' -v
 
+# Offline SPDX hook safety regressions (Python 3.10+, pytest, POSIX; no network or Go)
+make test-spdx
+# → python3 -m pytest tests/spdx_test.py
+
+# Real hook-scope regressions (requires pytest, pre-commit, Go from go.mod)
+make test-pre-commit-scope
+# → python3 -m pytest tests/pre_commit_scope_test.py
+
 # Verification acceptance tests (requires Sigstore infrastructure)
 make test-acceptance-verify
 # → compose up --profile verification (zot + Sigstore + sign-seed + verify-sut)
@@ -190,7 +198,7 @@ pkg/
 ├── log/             # structured logging
 └── provider/        # provider discovery and gRPC lifecycle
 plans/               # feature planning artifacts
-scripts/             # maintenance scripts (SPDX, workflow setup, release preview)
+scripts/             # maintenance scripts (SPDX, API checks, release preview)
 specs/               # Speckit strategic specifications (NNN-*/  format)
 tests/
 ├── acceptance/      # Container-based acceptance tests (compose + zot)
@@ -204,6 +212,7 @@ tests/
 ├── homebrew_publish_test.sh  # offline Homebrew publishing regression (no network)
 ├── integration_test.sh  # shell-based integration test
 ├── post_create_registration_test.sh # offline devcontainer bundle registration suite (no Docker/registry/network)
+├── spdx_test.py         # offline SPDX hook safety regressions
 └── release_notes_preview_test.py # offline release preview regression tests
 vendor/              # vendored dependencies
 ```

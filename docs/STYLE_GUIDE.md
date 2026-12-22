@@ -20,6 +20,37 @@ Refer to [Style Guide](https://github.com/complytime/community/blob/main/STYLE_G
 
 ### Verify Hook Scope
 
+The SPDX hook checks and repairs Go, Python, and shell files only inside the
+checkout containing `scripts/check-and-fix-spdx.py`. Relative arguments are
+interpreted from the invocation directory; canonical absolute in-checkout paths
+also work.
+It refuses parent traversal, `.git` metadata, symlinks (including parent
+directories), hard-linked files, directories, and special files. Safe access
+requires POSIX directory-relative opens and no-follow flags. Linux is locally
+verified; macOS requires the same primitives and fails closed if unavailable.
+Unsupported extensions are skipped
+without reading their content. The hook's vendor exclusion remains unchanged;
+direct script calls do not apply that exclusion.
+For hard-linked worktree files, use a fresh checkout with independent regular
+files before rerunning the hook. Repairs insert an LF-terminated header while
+preserving existing source-body line endings.
+
+A repair or any error returns exit code 1; compliant inputs and skipped
+extensions return 0. Read and UTF-8 decoding errors never trigger writes.
+Independent files are still processed after an error. Write errors are reported
+without a false success message, but a partial storage failure does not promise
+rollback; inspect the affected file before retrying.
+If the source changes before repair, retry after concurrent edits finish.
+
+Run the offline safety regressions with Python 3.10 or newer and pytest on a
+POSIX host. Pytest is also the runner for the paired real-hook scope suite.
+The safety tests use temporary copies, with no network, credentials, hook
+installation, or Go toolchain required:
+
+```bash
+make test-spdx
+```
+
 Run the scope regression suite to check that project hooks preserve upstream
 content while still detecting first-party defects. It invokes real pinned hooks
 in temporary normal Git repositories, not stubs, and isolates `PRE_COMMIT_HOME`
@@ -30,7 +61,7 @@ Prerequisites are Git, Make, Python **3.10 or newer** (both `python3` for pytest
 and `python` for the local SPDX hook), pytest installed for `python3`, and
 pre-commit **3.2.0 or newer** for the configured stage names. Pytest is a
 development/test prerequisite, not a complyctl runtime dependency. Use Go
-**1.26.10**, as declared in `go.mod`, and its bundled `gofmt`; recheck `go.mod`
+**1.26.11**, as declared in `go.mod`, and its bundled `gofmt`; recheck `go.mod`
 when updating the toolchain. Record the resolved versions from the repository
 root before verification:
 
