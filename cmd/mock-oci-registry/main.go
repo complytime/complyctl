@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -67,16 +68,23 @@ func main() {
 	mux := http.NewServeMux()
 	registerOCIRoutes(mux, store)
 
-	addr := ":" + port
-	log.Printf("mock-oci-registry listening on http://localhost%s", addr) //nolint:gosec // G706: addr is derived from env port with hardcoded fallback
+	listener, err := listenRegistry(port)
+	if err != nil {
+		log.Fatalf("server failed to listen: %v", err)
+	}
+	// Only the kernel-assigned numeric port is logged, never the input address.
+	log.Printf("mock-oci-registry listening on http://localhost:%d", listener.Addr().(*net.TCPAddr).Port) //nolint:gosec // G706: numeric port is not log-injectable
 	srv := &http.Server{
-		Addr:              addr,
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	if err := srv.ListenAndServe(); err != nil {
+	if err := srv.Serve(listener); err != nil {
 		log.Fatalf("server failed: %v", err)
 	}
+}
+
+func listenRegistry(port string) (net.Listener, error) {
+	return net.Listen("tcp", net.JoinHostPort("", port))
 }
 
 // registerOCIRoutes adds OCI Distribution Spec v2 endpoints.

@@ -34,8 +34,8 @@ prerequisites for the provider(s) you plan to use.
 **Ampel:**
 
 ```bash
-go install github.com/carabiner-dev/snappy@v0.2.4
-go install github.com/carabiner-dev/ampel/cmd/ampel@v1.3.1
+go install github.com/carabiner-dev/snappy@v0.2.6
+go install github.com/policylabs/ampel/cmd/ampel@v1.4.2
 ```
 
 **OPA:**
@@ -378,19 +378,33 @@ Output written to `./.complytime/scan/`.
 ### Scan selected controls
 
 With a provider build verified to support control filtering, pass exact
-Gemara catalog IDs as a comma-separated list or repeat the flag:
+Gemara catalog IDs as a comma-separated list or repeat the flag. These
+examples use the `my-repo` target from Step 3; replace the `AC-*` IDs
+with controls from your resolved policy:
 
 ```bash
-complyctl scan my-target --include-control AC-2,AC-3
-complyctl scan my-target --include-control AC-2 --include-control AC-3 --log-format json
+complyctl scan my-repo --include-control AC-2,AC-3
+complyctl scan my-repo --include-control AC-2 --include-control AC-3 --log-format json
+complyctl scan my-repo --exclude-control AC-4,AC-5
 ```
 
-The EvaluationLog contains only selected controls with assessment
-results. Targets with no matching results do not get a new report.
-If none of the selected controls have plans, the command exits nonzero.
-Omit the flag to run the full policy again; changing the effective scope
-causes generation to refresh. Unverified provider builds are rejected
-before evaluation. The verified development builds are Ampel
+Use either `--include-control` or `--exclude-control`, not both.
+IDs are case-sensitive; unknown and empty IDs are errors.
+
+For inclusion, the EvaluationLog contains only selected controls with
+assessment results. For exclusion, explicitly excluded controls with
+assessment requirements appear as `Not Run`, with a `Not executed` step
+and an exclusion message. Excluded controls without requirements are
+omitted. OSCAL reports keep the excluded control finding without inventing
+an observation or assessment-log entry for it. Missing required catalog
+applicability prevents report publication rather than inventing it.
+
+Targets with no matching results do not get a new report. If no
+assessment plans remain, the command exits nonzero. Omit both flags
+to run the full policy again; changing the effective scope
+causes generation to refresh. Invalid provider results refuse the affected
+target even when they fall outside the selected controls. Unverified provider
+builds are rejected before evaluation. The verified development builds are Ampel
 `0.3.0-dev.g7ff0a37` and OPA `0.3.0-89-g6d934f8`.
 
 On Linux, build those versions from their corresponding provider source
@@ -410,6 +424,11 @@ install -m 755 bin/complyctl-provider-{ampel,opa} "${XDG_DATA_HOME:-$HOME/.local
 Use `complyctl providers` to check the reported versions. The exact
 source revisions matter: the version string alone does not establish
 that a different build supports filtering.
+
+Future provider releases can replace the build-specific allowlist only
+after a provider capability contract and real-engine tests establish
+safe scoped generation. A version range alone does not prove that
+behavior; until then, other builds remain rejected.
 
 ### Understanding Scan Output
 

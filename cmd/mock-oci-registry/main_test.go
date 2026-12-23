@@ -8,13 +8,32 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestListenRegistry_EphemeralPortsAreDistinct(t *testing.T) {
+	first, err := listenRegistry("0")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, first.Close()) })
+	second, err := listenRegistry("0")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, second.Close()) })
+	firstPort := first.Addr().(*net.TCPAddr).Port
+	secondPort := second.Addr().(*net.TCPAddr).Port
+	assert.NotZero(t, firstPort)
+	assert.NotZero(t, secondPort)
+	assert.NotEqual(t, firstPort, secondPort)
+	conflict, err := listenRegistry(strconv.Itoa(firstPort))
+	require.Error(t, err)
+	assert.Nil(t, conflict)
+}
 
 func TestBuildTarGzFromFS_ValidFS(t *testing.T) {
 	data := buildTarGzFromFS(opaComplypackData, "testdata/opa-complypack")

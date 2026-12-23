@@ -7,11 +7,14 @@ via `--include-control`. The flag MUST support comma-separated and
 repeated values. The CLI MUST trim surrounding whitespace and treat
 duplicate IDs as one selection. It MUST validate against the resolved
 Policy's control catalogs, including imported catalogs, before calling
-Generate or Scan. Empty items and unknown IDs MUST be rejected with an
-actionable error that identifies the invalid input and selected Policy.
-Unknown IDs MUST list available controls. Omitting the flag MUST retain
-the existing scan scope and behavior. `--control-id` and `-c` MUST NOT
-be aliases.
+Generate or Scan. Empty items MUST be rejected before workspace access,
+naming the flag and explicit Policy ID if supplied, or the target if
+provided. Without either, the error MUST state that the Policy is
+unresolved.
+Unknown IDs MUST identify the resolved Policy and list available
+controls, escaping terminal control characters. Omitting both selection
+flags MUST retain the existing scan scope and behavior. `--control-id`
+and `-c` MUST NOT be aliases.
 
 #### Scenario: Select controls using both forms
 
@@ -30,15 +33,13 @@ be aliases.
 - **Then** the command MUST exit nonzero before generating artifacts or
   scanning any target
 
-#### Scenario: Conflicting or unsupported exclusion input
+#### Scenario: Conflicting control filters
 
-- **Given** exclusion behavior is not yet implemented
+- **Given** inclusion and exclusion filters are available
 - **When** the user supplies both `--include-control` and
   `--exclude-control`, even with an empty value
 - **Then** the command MUST reject the combination before workspace
   or provider access with an error naming both flags
-- **And** exclusion alone MUST fail as unsupported rather than scan
-- **And** the exclusion guard MUST remain hidden from normal help
 
 ### Requirement: FR-002 Execute only selected assessments
 
@@ -82,19 +83,22 @@ Generate or Scan and identify the unsupported evaluator.
 
 ### Requirement: FR-003 Report only requested controls
 
-Every filtered EvaluationLog, in YAML or JSON, MUST contain one entry
-for each requested control that has a returned in-scope assessment
-for that target. Returned assessment IDs MUST be resolved using the
-Policy's plan and requirement mappings before output scoping. Only
-requirements in the selected plans MAY contribute results. The log
-MUST omit controls without in-scope assessments. If a target has no
+Every inclusion-filtered EvaluationLog, in YAML or JSON, MUST contain
+one entry for each requested control with a returned in-scope
+assessment for that target. Returned assessment IDs MUST be resolved
+using the Policy's plan and requirement mappings before output scoping.
+Only requirements in the selected plans MAY contribute results. The
+log MUST omit controls without in-scope assessments. If a target has no
 in-scope assessments, the CLI MUST skip writing its EvaluationLog and
 derived reports and identify the target in a diagnostic. Existing
-aggregate result rules, including
-`NotApplicable` and errors, MUST apply to returned assessments.
-Unselected results MUST NOT affect the terminal summary, derived
-reports, or the zero-assessed exit check. Provider operational failures
-MUST retain their existing effect on exit status.
+aggregate result rules, including `NotApplicable` and errors, MUST
+apply to returned assessments. Unselected provider results MUST NOT
+affect the terminal summary, derived reports, or the zero-assessed exit
+check. Provider operational failures MUST retain their existing effect
+on exit status. Exclusion reporting follows the
+[exclusion requirements][exclusion-spec].
+
+[exclusion-spec]: ../../../scan-control-exclusion/specs/scan-control-exclusion/spec.md
 
 #### Scenario: Some selected controls do not produce results
 

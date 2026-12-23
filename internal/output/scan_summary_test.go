@@ -192,6 +192,7 @@ func TestFormatScanSummary_NotRunCountedAsSkipped(t *testing.T) {
 	assert.Contains(t, result, "1 skipped")
 	assert.Contains(t, result, "1 passed")
 	assert.Contains(t, result, "0 not applicable")
+	assert.NotContains(t, result, "REQ-1")
 }
 
 func TestFormatScanSummary_ZeroAssessments(t *testing.T) {
@@ -343,11 +344,12 @@ func TestFormatScanSummary_SortOrder(t *testing.T) {
 		}
 	}
 
-	require.Len(t, order, 4, "all four requirement rows should appear in output")
+	// NotRun (REQ-SKIP) rows are hidden; only counted in the conclusion.
+	require.Len(t, order, 3, "NotRun rows are suppressed from the summary table")
 	assert.Equal(t, "FAIL", order[0], "Failed row should appear first")
 	assert.Equal(t, "ERR", order[1], "Error row should appear second")
-	assert.Equal(t, "SKIP", order[2], "Skipped row should appear third")
-	assert.Equal(t, "PASS", order[3], "Passed row should appear last")
+	assert.Equal(t, "PASS", order[2], "Passed row should appear last")
+	assert.Contains(t, output, "1 skipped")
 }
 
 func TestFormatScanSummary_PassingWithEmptyMessage(t *testing.T) {

@@ -5,6 +5,7 @@ package policy
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,6 +86,47 @@ func TestLoadGenerationState_CorruptJSON(t *testing.T) {
 	_, err := LoadGenerationState(baseDir, "corrupt")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to parse generation state")
+}
+
+func TestGenerationState_RejectsOversizedFiles(t *testing.T) {
+	baseDir := t.TempDir()
+	dir := filepath.Join(baseDir, complytime.WorkspaceDir, "generation")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	path := filepath.Join(dir, "oversized.json")
+	file, err := os.Create(path)
+	require.NoError(t, err)
+	require.NoError(t, file.Truncate(8<<20+1))
+	require.NoError(t, file.Close())
+
+	_, err = LoadGenerationState(baseDir, "oversized")
+	require.ErrorContains(t, err, "exceeds")
+	warnings, err := InvalidateForEvaluator(baseDir, "opa")
+	require.NoError(t, err)
+	require.Len(t, warnings, 1)
+	assert.Contains(t, warnings[0], "exceeds")
+	assert.FileExists(t, path)
+}
+
+func TestLoadGenerationState_AcceptsSizeLimit(t *testing.T) {
+	baseDir := t.TempDir()
+	dir := filepath.Join(baseDir, complytime.WorkspaceDir, "generation")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	const prefix = `{"policy_id":"policy","evaluator_ids":["opa"]}`
+	data := prefix + strings.Repeat(" ", (8<<20)-len(prefix))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "policy.json"), []byte(data), 0o600))
+	state, err := LoadGenerationState(baseDir, "policy")
+	require.NoError(t, err)
+	assert.Equal(t, "policy", state.PolicyID)
+}
+
+func TestSaveGenerationState_RejectsOversizedStateWithoutOverwriting(t *testing.T) {
+	baseDir := t.TempDir()
+	require.NoError(t, SaveGenerationState(baseDir, "policy", &GenerationState{PolicyID: "original"}))
+	err := SaveGenerationState(baseDir, "policy", &GenerationState{PolicyID: strings.Repeat("x", 8<<20)})
+	require.ErrorContains(t, err, "exceeds")
+	state, err := LoadGenerationState(baseDir, "policy")
+	require.NoError(t, err)
+	assert.Equal(t, "original", state.PolicyID)
 }
 
 // --- T153: IsFresh tests ---
@@ -221,11 +263,64 @@ func TestInvalidateForEvaluator_PreservesUnrelatedState(t *testing.T) {
 	assert.NotNil(t, loaded, "policy-b should be preserved (only references ampel)")
 }
 
+func TestInvalidateForEvaluator_RemovesBroadcastState(t *testing.T) {
+	baseDir := t.TempDir()
+	require.NoError(t, SaveGenerationState(baseDir, "broadcast",
+		&GenerationState{PolicyID: "broadcast", EvaluatorIDs: []string{""}}))
+	require.NoError(t, SaveGenerationState(baseDir, "unrelated",
+		&GenerationState{PolicyID: "unrelated", EvaluatorIDs: []string{"ampel"}}))
+
+	warnings, err := InvalidateForEvaluator(baseDir, "opa")
+	require.NoError(t, err)
+	assert.Empty(t, warnings)
+	broadcast, err := LoadGenerationState(baseDir, "broadcast")
+	require.NoError(t, err)
+	assert.Nil(t, broadcast)
+	unrelated, err := LoadGenerationState(baseDir, "unrelated")
+	require.NoError(t, err)
+	require.NotNil(t, unrelated)
+	assert.Equal(t, []string{"ampel"}, unrelated.EvaluatorIDs)
+}
+
 func TestInvalidateForEvaluator_NoGenerationDir(t *testing.T) {
 	baseDir := t.TempDir()
 	warnings, err := InvalidateForEvaluator(baseDir, "opa")
 	assert.NoError(t, err, "should not error when generation/ does not exist")
 	assert.Empty(t, warnings)
+}
+
+func TestLoadGenerationState_RejectsFinalSymlink(t *testing.T) {
+	baseDir, outside := t.TempDir(), t.TempDir()
+	target := filepath.Join(outside, "state.json")
+	content := []byte(`{"policy_id":"external","evaluator_ids":["opa"]}`)
+	require.NoError(t, os.WriteFile(target, content, 0o600))
+	dir := filepath.Join(baseDir, complytime.WorkspaceDir, "generation")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	require.NoError(t, os.Symlink(target, filepath.Join(dir, "policy.json")))
+
+	state, err := LoadGenerationState(baseDir, "policy")
+	require.ErrorContains(t, err, "not a regular file")
+	assert.Nil(t, state)
+	after, err := os.ReadFile(target)
+	require.NoError(t, err)
+	assert.Equal(t, content, after)
+}
+
+func TestInvalidateForEvaluator_ReportsUnknownOwnership(t *testing.T) {
+	for _, contents := range []string{`{}`, `{"evaluator_ids":null}`, `{"evaluator_ids":[]}`} {
+		t.Run(contents, func(t *testing.T) {
+			baseDir := t.TempDir()
+			dir := filepath.Join(baseDir, complytime.WorkspaceDir, "generation")
+			require.NoError(t, os.MkdirAll(dir, 0o750))
+			path := filepath.Join(dir, "unknown.json")
+			require.NoError(t, os.WriteFile(path, []byte(contents), 0o600))
+			warnings, err := InvalidateForEvaluator(baseDir, "opa")
+			require.NoError(t, err)
+			require.Len(t, warnings, 1)
+			assert.Contains(t, warnings[0], "evaluator ownership")
+			assert.FileExists(t, path, "unknown state must be retained for recovery")
+		})
+	}
 }
 
 func TestInvalidateForEvaluator_MalformedJSON(t *testing.T) {

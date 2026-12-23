@@ -665,7 +665,8 @@ requiring the stronger interrupted-scan recovery checks below.
 
 The manifest commits atomically last after listed bytes close and
 normal provider shutdown, while the existing shared scan access is
-still held. Concurrent scans remain allowed. Reports and metadata
+still held. Scans in the same workspace serialize through provider
+shutdown; scans in different workspaces may run concurrently. Reports and metadata
 never overwrite an existing publication. Secondary formatter errors
 remain best-effort warnings; metadata may list the successful outputs
 without claiming every requested format succeeded. Partial failed
@@ -969,19 +970,23 @@ and `clean`, including cleanup preview.
 
 ### Coordinated Operations
 
-On Linux and macOS, scan and generation acquire shared access to the
-existing workspace directory. Relevant `get` artifact removal and
-`init` acquire exclusive access; cleanup also requires
-exclusive access. Conflicting access fails promptly rather than
-waiting or starting conflicting work. Workspace aliases contend on
-the same directory, while separate workspaces remain independent.
-Acquiring access does not create a lock file.
+On Linux and macOS, scan and generation use shared workspace access
+when creating a missing generation lock file, then release that access
+before waiting for the generation lock. Once held, they briefly acquire
+exclusive workspace access to check for unresolved provider activity.
+They hold shared workspace access while providers run and shut down.
+Unresolved activity prevents new scans or generation until the recovery
+steps below are complete. `init` and cleanup require exclusive workspace
+access. Conflicting workspace access fails promptly. Workspace aliases
+contend on the same directory, while separate workspaces remain independent.
 
-If `complyctl get` updates a complypack but workspace coordination
-blocks generation invalidation, it fails with a pending-invalidation
-message. For a busy workspace, let the active operation finish, then
-rerun `complyctl get` for the same workspace. While the complypack remains
-configured, its persisted `invalidation_generation` in `state.json` requests invalidation
+Complypack synchronization requires exclusive workspace access and no
+unresolved provider activity before it updates the cache. If the workspace
+is busy, let the active operation finish and rerun `complyctl get`.
+An earlier update may still leave an invalidation pending, including
+updates made by older hosts or updates used by another workspace.
+While the complypack remains configured, its persisted
+`invalidation_generation` in `state.json` requests invalidation
 even when the cached digest already matches. Completion is recorded for
 the canonical (absolute, symlink-resolved) workspace and repository;
 `invalidation_completed` records each workspace's acknowledged generation;
@@ -1037,6 +1042,16 @@ command timeout. Complypack synchronization also waits for this lock.
 The lock file is `.complytime/generation.lock`.
 On AIX, generation locks use process-scoped file locking; operations
 within one process serialize even across different workspaces.
+
+The command reports when it waits for that lock.
+
+Generation refuses provider writes if a generation-state path is a
+symlink or a state file is non-regular, unreadable, malformed, larger
+than 8 MiB, or lacks evaluator ownership. Pause workspace activity and
+inspect the named path. Back up any needed metadata, then repair the
+path or remove only the affected
+rebuildable generation-state file after confirming it is safe. Rerun
+generation; do not remove reports or evaluation evidence.
 
 Before starting providers, the host persists a uniquely owned activity
 record under `.complytime/coordination/operations/`. If locking or

@@ -99,7 +99,7 @@ func (o *generateOptions) run(ctx context.Context) error {
 }
 
 func (o *generateOptions) generatePolicy(ctx context.Context, cfg *complytime.WorkspaceConfig, entry complytime.PolicyEntry, baseDir string) error {
-	return withProviderOperation(baseDir, workspacecoord.OperationGenerate, func(op *providerOperation) error {
+	return withSerializedProviderOperation(ctx, baseDir, workspacecoord.OperationGenerate, func(op *providerOperation) error {
 		return o.generateProtected(ctx, cfg, entry, baseDir, op)
 	})
 }
@@ -110,6 +110,10 @@ func (o *generateOptions) generateProtected(ctx context.Context, cfg *complytime
 		return fmt.Errorf("invalid policy reference %q: %w", entry.URL, err)
 	}
 	eid := entry.EffectiveID()
+	policyTargets := filterTargetsForPolicy(cfg.Targets, eid)
+	if len(policyTargets) == 0 {
+		return fmt.Errorf("policy %q has no targets configured for generation", eid)
+	}
 
 	version, graph, err := resolveVersionAndGraph(o.cacheDir, ref)
 	if err != nil {
@@ -128,14 +132,6 @@ func (o *generateOptions) generateProtected(ctx context.Context, cfg *complytime
 
 	configs := policy.ExtractAssessmentConfigs(graph)
 	groups := policy.GroupByEvaluator(configs, graph)
-	policyTargets := filterTargetsForPolicy(cfg.Targets, eid)
-
-	unlock, err := lockWorkspaceGeneration(ctx, baseDir)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-
 	evaluatorIDs, availableEvaluators, planRows, err := invokeGenerate(ctx, o.cacheDir, o.dataDir, baseDir, mgr, groups, policyTargets, cfg.Variables)
 	if err != nil {
 		return err
@@ -190,6 +186,10 @@ func providerStatus(mgr *provider.Manager, evalID string) string {
 // these evaluators are recorded — evaluators without content get no digest
 // entry, which forces regeneration when the complypack becomes available.
 func saveGenerationAndPrint(dataDir, baseDir, repository, eid, treeDigest string, evaluatorIDs, availableEvaluators []string, planRows []output.ExecutionPlanRow) error {
+	if len(evaluatorIDs) == 0 {
+		fmt.Print(output.FormatExecutionPlan(eid, planRows))
+		return nil
+	}
 	cacheState, err := cache.LoadState(dataDir)
 	if err != nil {
 		return fmt.Errorf("failed to load cache state: %w", err)

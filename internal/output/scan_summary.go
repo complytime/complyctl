@@ -110,15 +110,10 @@ func FormatScanSummary(assessments []provider.AssessmentLog, assessmentTargets [
 				message:       matchingStepMessage(a.Steps, result),
 			})
 		case gemara.NotRun:
+			// Counted in the conclusion but not rendered as a row:
+			// excluded and otherwise not-run requirements would
+			// otherwise flood the terminal summary.
 			skipCount++
-			entries = append(entries, summaryEntry{
-				targetID:      targetID,
-				requirementID: a.RequirementID,
-				controlID:     ctrlID,
-				result:        result,
-				emoji:         complytime.StatusSkipped,
-				message:       matchingStepMessage(a.Steps, result),
-			})
 		default:
 			errCount++
 			entries = append(entries, summaryEntry{

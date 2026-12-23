@@ -31,7 +31,9 @@ type scanOptions struct {
 	target         string
 	policyID       string
 	controlIDs     []string
+	excludedIDs    []string
 	filterControls bool
+	controlMode    policy.ControlSelectionMode
 	formats        []string
 	logFormat      string
 	timeout        time.Duration
@@ -48,6 +50,9 @@ type resolvedMappings struct {
 	reqToControl       map[string]string
 	reqToPlan          map[string]string
 	reqToComplypackRef map[string]string
+	exclusionGraph     *policy.DependencyGraph
+	excludedControlIDs []string
+	excludedReqIDs     []string
 }
 
 func scanCmd(common *Common) *cobra.Command {
@@ -64,6 +69,9 @@ Specify a target to scope the scan to a single target from complytime.yaml.
 When the target references exactly one policy, --policy-id is inferred.
 When no target is given, --policy-id is required and all matching targets are scanned.
 
+Control filters require verified provider builds; see:
+https://github.com/complytime/complyctl/blob/main/docs/QUICK_START.md#scan-selected-controls
+
 EXIT CODES:
   0  Scan completed (findings are reported, not errors)
   1  Operational error (provider failure, bad config, zero assessed)`,
@@ -79,6 +87,9 @@ EXIT CODES:
   # Scan all targets for specific controls in a policy
   complyctl scan --policy-id nist-800-53-r5 --include-control AC-2,AC-3
 
+  # Scan all targets except specific controls in a policy
+  complyctl scan --policy-id nist-800-53-r5 --exclude-control AC-2,AC-3
+
   # Scan with a single output format
   complyctl scan --policy-id nist-800-53-r5 --format pretty
 
@@ -89,17 +100,33 @@ EXIT CODES:
   complyctl scan --policy-id nist-800-53-r5 --format all`,
 		SilenceUsage: true,
 		Args: func(cmd *cobra.Command, args []string) error {
-			if cmd.Flags().Changed(excludeControlFlag) {
-				if cmd.Flags().Changed(includeControlFlag) {
-					return fmt.Errorf("--%s cannot be combined with --%s", includeControlFlag, excludeControlFlag)
+			if cmd.Flags().Changed(excludeControlFlag) && cmd.Flags().Changed(includeControlFlag) {
+				return fmt.Errorf("--%s cannot be combined with --%s", includeControlFlag, excludeControlFlag)
+			}
+			target := ""
+			if len(args) > 0 {
+				target = args[0]
+			}
+			if cmd.Flags().Changed(includeControlFlag) {
+				if err := validateControlItems(o.controlIDs, includeControlFlag, o.policyID, target); err != nil {
+					return err
 				}
-				return fmt.Errorf("--%s is not supported", excludeControlFlag)
+			}
+			if cmd.Flags().Changed(excludeControlFlag) {
+				if err := validateControlItems(o.excludedIDs, excludeControlFlag, o.policyID, target); err != nil {
+					return err
+				}
 			}
 			return cobra.MaximumNArgs(1)(cmd, args)
 		},
 		ValidArgsFunction: completeTargetIDs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.filterControls = cmd.Flags().Changed(includeControlFlag)
+			o.filterControls = cmd.Flags().Changed(includeControlFlag) ||
+				cmd.Flags().Changed(excludeControlFlag)
+			if cmd.Flags().Changed(excludeControlFlag) {
+				o.controlMode = policy.ExcludeControls
+				o.controlIDs = o.excludedIDs
+			}
 			if len(args) > 0 {
 				o.target = args[0]
 			}
@@ -134,11 +161,11 @@ EXIT CODES:
 	}
 	cmd.Flags().StringVarP(&o.policyID, "policy-id", "p", "", "Policy ID to scan (see complyctl list)")
 	cmd.Flags().StringSliceVarP(&o.formats, "format", "f", nil, "Output format(s): oscal, pretty, sarif, all (comma-separated or repeated)")
-	cmd.Flags().StringArrayVar(&o.controlIDs, includeControlFlag, nil, "Control IDs to scan (comma-separated or repeated)")
-	cmd.Flags().StringArray(excludeControlFlag, nil, "Control exclusion is not supported")
-	if err := cmd.Flags().MarkHidden(excludeControlFlag); err != nil {
-		logger.Error("Failed to hide exclusion guard", "error", err)
-	}
+	cmd.Flags().StringArrayVar(&o.controlIDs, includeControlFlag, nil,
+		"Control IDs to scan (comma-separated or repeated; requires verified provider builds)")
+	cmd.Flags().StringArrayVar(&o.excludedIDs, excludeControlFlag, nil,
+		"Control IDs to exclude (comma-separated or repeated; requires verified provider builds; "+
+			"cannot combine with --include-control)")
 	cmd.Flags().DurationVarP(&o.timeout, "timeout", "t", complytime.DefaultCommandTimeout, "Maximum time for the scan operation (e.g. 5m, 10m, 1h)")
 	cmd.Flags().BoolVar(&o.showPassing, "show-passing", true,
 		fmt.Sprintf("Include passing controls in scan summary table (env: %s)", complytime.ShowPassingEnvVar))
@@ -390,7 +417,7 @@ func loadWorkspaceConfig(baseDir string) (*complytime.WorkspaceConfig, error) {
 }
 
 func (o *scanOptions) scanPolicy(ctx context.Context, cfg *complytime.WorkspaceConfig, entry complytime.PolicyEntry, targetID, baseDir string) error {
-	return withProviderOperation(baseDir, workspacecoord.OperationScan, func(op *providerOperation) error {
+	return withSerializedProviderOperation(ctx, baseDir, workspacecoord.OperationScan, func(op *providerOperation) error {
 		return o.scanProtected(ctx, cfg, entry, targetID, baseDir, op)
 	})
 }
@@ -411,10 +438,16 @@ func (o *scanOptions) scanProtected(ctx context.Context, cfg *complytime.Workspa
 	assessmentConfigs := policy.ExtractAssessmentConfigs(graph)
 	var selection *policy.ControlSelection
 	var requirementScope string
+	controlFlag := includeControlFlag
+	if o.controlMode == policy.ExcludeControls {
+		controlFlag = excludeControlFlag
+	}
 	if o.filterControls {
-		resolved, err := policy.ResolveControlSelection(graph, splitControlIDs(o.controlIDs))
+		resolved, err := policy.ResolveControlSelection(
+			graph, splitControlIDs(o.controlIDs), o.controlMode,
+		)
 		if err != nil {
-			return err
+			return fmt.Errorf("--%s: %w", controlFlag, err)
 		}
 		selection = &resolved
 		assessmentConfigs = resolved.Configs
@@ -432,17 +465,11 @@ func (o *scanOptions) scanProtected(ctx context.Context, cfg *complytime.Workspa
 	}
 
 	if selection != nil {
-		if err := verifyScopedProviders(ctx, mgr.GetProvider, groups); err != nil {
+		if err := verifyScopedProviders(ctx, mgr.GetProvider, groups, controlFlag); err != nil {
 			return err
 		}
 	}
 	evaluatorIDs := evaluatorIDList(groups)
-
-	unlock, err := lockWorkspaceGeneration(ctx, baseDir)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 
 	// Generation runs for ALL targets referencing the policy (per D7:
 	// generation freshness is policy-scoped, not target-scoped). Narrowing
@@ -525,6 +552,11 @@ func runScanAndReport(ctx context.Context, formats []string, logFormat string, m
 		reqToPlan:          reverseMap(planToReq),
 		reqToComplypackRef: reqToComplypackRef,
 	}
+	if selection != nil && len(selection.ExcludedControlIDs) > 0 {
+		mappings.exclusionGraph = graph
+		mappings.excludedControlIDs = selection.ExcludedControlIDs
+		mappings.excludedReqIDs = selection.ExcludedRequirementIDs
+	}
 	targetsWithWorkspace := injectWorkspaceIntoTargets(policyTargets, baseDir)
 	scanOut, err := executeScan(ctx, mgr, groups, targetsWithWorkspace)
 	if err != nil {
@@ -544,24 +576,10 @@ func runScanAndReport(ctx context.Context, formats []string, logFormat string, m
 // are present (triggering non-zero exit).
 func processScanOutput(formats []string, logFormat string, scanOut *scanOutput, repository string, mappings *resolvedMappings, policyRefs []gemara.MappingReference, policyTargets []complytime.TargetConfig, eid string, targetIDs []string, baseDir string, showPassing bool, publications ...*scanPublication) error {
 	reportOperationalWarnings(scanOut.errors)
-	if scanOut.filtered {
-		targetsWithResults := make(map[string]bool, len(policyTargets))
-		for _, id := range scanOut.assessmentTargets {
-			targetsWithResults[id] = true
-		}
-		policyTargets = slices.DeleteFunc(slices.Clone(policyTargets), func(target complytime.TargetConfig) bool {
-			if targetsWithResults[target.ID] {
-				return false
-			}
-			fmt.Fprintf(os.Stderr, "WARNING: target %q returned no selected assessments; no report was written\n", target.ID)
-			return true
-		})
-	}
-
 	evaluators, collisions, discardedTitles, bindingErr := buildEvaluators(
 		repository, mappings, policyRefs,
 		scanOut.mappingReferences, policyTargets,
-		scanOut.assessments, scanOut.assessmentTargets,
+		scanOut.assessments, scanOut.assessmentTargets, scanOut,
 	)
 	reportMappingCollisions(collisions)
 	reportDiscardedMappingRefs(discardedTitles)
@@ -572,6 +590,9 @@ func processScanOutput(formats []string, logFormat string, scanOut *scanOutput, 
 	}
 
 	fmt.Println(output.FormatScanSummary(scanOut.assessments, scanOut.assessmentTargets, mappings.reqToControl, eid, targetIDs, showPassing))
+	if len(mappings.excludedControlIDs) > 0 {
+		fmt.Printf("%d controls excluded from scope (Not Run)\n", len(mappings.excludedControlIDs))
+	}
 
 	if err := checkOperationalErrors(scanOut.errors); err != nil {
 		return errors.Join(bindingErr, err)
@@ -665,13 +686,13 @@ func buildEvaluators(
 	policyTargets []complytime.TargetConfig,
 	allAssessments []provider.AssessmentLog,
 	assessmentTargets []string,
+	scope *scanOutput,
 ) ([]*output.Evaluator, []output.MappingCollision, []string, error) {
 	evaluators := make([]*output.Evaluator, 0, len(policyTargets))
 	seenCollision := make(map[string]bool)
 	var allCollisions []output.MappingCollision
 	var allDiscarded []string
 	var bindingErrors []error
-
 	for _, target := range policyTargets {
 		targetProviderRefs := perTargetRefs[target.ID]
 		eval := output.NewEvaluator(
@@ -681,8 +702,24 @@ func buildEvaluators(
 		)
 
 		targetAssessments := assessmentsForTarget(target.ID, allAssessments, assessmentTargets)
+		filtered := scope != nil && scope.filtered
+		if filtered && scope.unfilteredAssessments != nil {
+			allTargetAssessments := assessmentsForTarget(target.ID, scope.unfilteredAssessments,
+				scope.unfilteredTargets)
+			validator := output.NewEvaluator(repository, target.ID, target.Name,
+				mappings.reqToControl, mappings.reqToPlan, mappings.reqToComplypackRef, nil)
+			if _, _, err := validator.BindDefinitions(mappings.definitions, allTargetAssessments,
+				policyRefs, targetProviderRefs); err != nil {
+				bindingErrors = append(bindingErrors, err)
+				continue
+			}
+		}
+		if filtered && len(targetAssessments) == 0 {
+			fmt.Fprintf(os.Stderr, "WARNING: target %q returned no selected assessments; no report was written\n", target.ID)
+			continue
+		}
 		collisions, discarded, err := eval.BindDefinitions(mappings.definitions, targetAssessments,
-			policyRefs, targetProviderRefs)
+			policyRefs, targetProviderRefs, mappings.excludedReqIDs...)
 		if err != nil {
 			bindingErrors = append(bindingErrors, err)
 			continue
@@ -696,6 +733,7 @@ func buildEvaluators(
 		}
 		allDiscarded = append(allDiscarded, discarded...)
 		eval.AddTarget(targetAssessments)
+		eval.AddExcludedControls(mappings.exclusionGraph, mappings.excludedControlIDs)
 		if err := eval.Err(); err != nil {
 			bindingErrors = append(bindingErrors, err)
 			continue
@@ -787,6 +825,10 @@ func needsRegeneration(baseDir string, genState *policy.GenerationState, treeDig
 		fmt.Fprintf(os.Stderr, "No prior generation found — generating artifacts for %s\n", eid)
 		return true
 	}
+	if len(genState.EvaluatorIDs) == 0 {
+		fmt.Fprintf(os.Stderr, "Generation state has unknown evaluator ownership for %s — regenerating\n", eid)
+		return true
+	}
 	if !genState.IsFresh(treeDigest, complypackDigests) {
 		fmt.Fprintf(os.Stderr, "Resolved policy tree or complypack updated for %s — regenerating\n", eid)
 		return true
@@ -815,6 +857,9 @@ func evaluatorArtifactsExist(baseDir string, evaluatorIDs []string) bool {
 }
 
 func runGeneration(ctx context.Context, cacheDir, dataDir, baseDir string, mgr *provider.Manager, groups map[string]policy.EvaluatorGroup, policyTargets []complytime.TargetConfig, globalVars map[string]string, repository, policyDigest, treeDigest string, evaluatorIDs []string, complypackDigests map[string]string, requirementScope string) error {
+	if len(groups) == 0 || len(policyTargets) == 0 {
+		return nil
+	}
 	genSpin := terminal.NewSpinner("Generating policy artifacts...")
 	genSpin.Start()
 	defer genSpin.Stop()
@@ -902,8 +947,11 @@ func invalidateGenerationBeforeWrite(workspace string, mgr generationRouter, gro
 		if err != nil {
 			return fmt.Errorf("invalidate generation for %q: %w", evaluatorID, err)
 		}
-		for _, warning := range warnings {
-			logger.Debug("Generation state invalidation", "warning", warning)
+		if len(warnings) > 0 {
+			return fmt.Errorf("cannot safely invalidate generation for %q: %s; "+
+				"pause workspace activity and inspect the reported state; see "+
+				"docs/EVIDENCE.md#coordinated-operations",
+				evaluatorID, strings.Join(warnings, "; "))
 		}
 	}
 	return nil
@@ -945,11 +993,13 @@ func scanAllTargets(ctx context.Context, mgr *provider.Manager, groups map[strin
 // Mapping references are stored per-target to prevent cross-target
 // contamination when building per-target EvaluationLogs.
 type scanOutput struct {
-	filtered          bool
-	assessments       []provider.AssessmentLog
-	assessmentTargets []string
-	errors            []string
-	mappingReferences map[string][]provider.MappingReference
+	filtered              bool
+	assessments           []provider.AssessmentLog
+	assessmentTargets     []string
+	unfilteredAssessments []provider.AssessmentLog
+	unfilteredTargets     []string
+	errors                []string
+	mappingReferences     map[string][]provider.MappingReference
 }
 
 func scanSingleTarget(
@@ -1059,7 +1109,7 @@ var writeSARIFReport = func(eval *output.Evaluator, outDir string) (string, erro
 }
 
 var writeOSCALReport = func(eval *output.Evaluator, outDir string) (string, error) {
-	oscalPath, err := output.ToOSCAL(eval.GemaraLog(), outDir)
+	oscalPath, err := eval.WriteOSCAL(outDir)
 	if err != nil {
 		return "", fmt.Errorf("failed to export OSCAL: %w", err)
 	}

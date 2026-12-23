@@ -133,6 +133,7 @@ complyctl scan --policy-id my-policy
 complyctl scan my-target
 complyctl scan my-target --policy-id my-policy --format pretty
 complyctl scan my-target --include-control AC-2,AC-3
+complyctl scan my-target --exclude-control AC-4,AC-5
 complyctl scan --policy-id my-policy --format oscal,sarif
 complyctl scan --policy-id my-policy --format all
 complyctl scan --policy-id my-policy --log-format json
@@ -154,6 +155,17 @@ complyctl scan --policy-id my-policy --log-format json
   new report. If another target has assessed results and no operational
   errors occur, the scan can still exit zero. If no plans match, the
   command exits nonzero.
+
+**\--exclude-control** *strings*
+: Omit exact, case-sensitive control IDs from the resolved policy.
+  Accepts comma-separated or repeated values. Unknown IDs list available
+  controls; empty IDs are errors. Cannot be combined with
+  **\--include-control**. The same provider verification applies.
+  Excluded controls with requirements appear as **Not Run** in the
+  EvaluationLog with an exclusion message and a **Not executed** step.
+  Excluded controls without requirements are omitted. Missing required
+  catalog applicability prevents report publication. If no plans remain,
+  the command exits nonzero without writing a report.
 
 **-f**, **--format** *strings*
 : Additional output format(s): **oscal**, **pretty** (Markdown), **sarif**,

@@ -24,6 +24,7 @@ import (
 	"github.com/hashicorp/go-hclog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -36,6 +37,29 @@ import (
 	"github.com/complytime/complyctl/internal/workspacecoord"
 	"github.com/complytime/complyctl/pkg/provider"
 )
+
+func TestCheckGenerationFreshness_RejectsFIFOWithoutBlocking(t *testing.T) {
+	workspace, dataDir := t.TempDir(), t.TempDir()
+	dir := filepath.Join(workspace, complytime.WorkspaceDir, "generation")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	path := filepath.Join(dir, "policy.json")
+	require.NoError(t, unix.Mkfifo(path, 0o600))
+	done := make(chan error, 1)
+	go func() {
+		_, _, _, err := checkGenerationFreshness(dataDir, workspace, "policy", "policy", "", "", nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		require.Error(t, err)
+	case <-time.After(time.Second):
+		writer, err := os.OpenFile(path, os.O_WRONLY|unix.O_NONBLOCK, 0)
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+		t.Logf("unblocked freshness check: %v", <-done)
+		t.Fatal("freshness check blocked on FIFO")
+	}
+}
 
 const (
 	coordHelperEnv         = "COMPLYCTL_COORD_TEST_HELPER"
@@ -95,6 +119,9 @@ func coordHostMain() error {
 	root := os.Getenv(coordRootEnv)
 	common := &Common{Workspace: filepath.Join(root, "workspace")}
 	logger = hclog.NewNullLogger()
+	if os.Getenv(coordModeEnv) == "lock-order" {
+		coordBarrier("command-ready")
+	}
 	switch os.Getenv(coordCommandEnv) {
 	case workspacecoord.OperationGenerate:
 		o := &generateOptions{Common: common, policyID: "coordination", timeout: coordTestTimeout,
@@ -407,6 +434,14 @@ func TestProviderCommands_CoordinationThroughShutdown(t *testing.T) {
 			}
 			conn := awaitCoordStage(t, listener, "shutdown")
 			assertCoordActive(t, workspace, command)
+			lockCtx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancel()
+			unlock, err := lockWorkspaceGeneration(lockCtx, workspace)
+			if err == nil {
+				unlock()
+			}
+			require.ErrorIs(t, err, context.DeadlineExceeded,
+				"generation lock must remain held until provider shutdown")
 			if command == workspacecoord.OperationScan {
 				reports, err := os.ReadDir(filepath.Join(workspace, complytime.WorkspaceDir, complytime.ScanOutputDir))
 				require.NoError(t, err)
@@ -417,6 +452,44 @@ func TestProviderCommands_CoordinationThroughShutdown(t *testing.T) {
 			assertCoordResolved(t, workspace, false)
 		})
 	}
+}
+
+func TestProviderCommands_GenerationLockPrecedesWorkspaceAccess(t *testing.T) {
+	root, workspace := setupCoordHost(t)
+	unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if unlock != nil {
+			unlock()
+		}
+	})
+	listener := coordListener(t)
+	cmd, logs := startCoordHost(t, root, workspacecoord.OperationScan, "lock-order", listener.Addr().String())
+	releaseCoordStage(t, awaitCoordStage(t, listener, "command-ready"))
+
+	require.NoError(t, listener.SetDeadline(time.Now().Add(time.Second)))
+	conn, err := listener.Accept()
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("provider started while generation lock was held")
+	}
+	var netErr net.Error
+	require.ErrorAs(t, err, &netErr)
+	require.True(t, netErr.Timeout())
+
+	access, err := workspacecoord.Acquire(workspacecoord.Options{
+		Workspace: workspace, Mode: workspacecoord.Exclusive,
+	})
+	require.NoError(t, err, "waiting scan must not block workspace mutation")
+	require.NoError(t, access.Close())
+	unlock()
+	unlock = nil
+
+	for _, stage := range []string{"startup", "generate", "scan", "shutdown"} {
+		releaseCoordStage(t, awaitCoordStage(t, listener, stage))
+	}
+	require.NoError(t, cmd.Wait(), logs.String())
+	assertCoordResolved(t, workspace, false)
 }
 
 func assertCoordResolved(t *testing.T, workspace string, unresolved bool) {
@@ -470,6 +543,19 @@ func TestProviderCommands_HandledVersusUncertain(t *testing.T) {
 	}
 }
 
+func TestProviderCommands_UncertainPriorOperationBlocksNewWriter(t *testing.T) {
+	root, workspace := setupCoordHost(t)
+	first, firstLogs := startCoordHost(t, root, workspacecoord.OperationScan, "scan-rpc", "")
+	require.Error(t, first.Wait(), firstLogs.String())
+	assertCoordResolved(t, workspace, true)
+
+	second, secondLogs := startCoordHost(t, root, workspacecoord.OperationGenerate, "", "")
+	require.Error(t, second.Wait())
+	assert.Contains(t, secondLogs.String(), "unresolved workspace activity")
+	assert.NotContains(t, secondLogs.String(), "cleanup blocked")
+	assertCoordResolved(t, workspace, true)
+}
+
 func TestWorkspaceMutation_BusyBeforeWrites(t *testing.T) {
 	root, workspace := setupCoordHost(t)
 	state := &cache.State{Complypacks: map[string]cache.PolicyState{
@@ -483,7 +569,8 @@ func TestWorkspaceMutation_BusyBeforeWrites(t *testing.T) {
 	access, err := workspacecoord.Acquire(workspacecoord.Options{Workspace: workspace, Mode: workspacecoord.Shared})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, access.Close()) }()
-	require.ErrorIs(t, invalidateGenerationForComplypack(state, "pack", workspace), workspacecoord.ErrBusy)
+	err = invalidateGenerationForComplypack(state, "pack", workspace)
+	require.ErrorIs(t, err, workspacecoord.ErrBusy)
 	contents, err := os.ReadFile(artifact)
 	require.NoError(t, err)
 	assert.Equal(t, "keep", string(contents))
@@ -496,6 +583,246 @@ func TestWorkspaceMutation_BusyBeforeWrites(t *testing.T) {
 	// Existing config bytes must survive even when init refuses before Exists.
 	assert.FileExists(t, filepath.Join(workspace, complytime.WorkspaceDir, complytime.WorkspaceConfigFile))
 	assert.DirExists(t, filepath.Join(root, "providers"))
+}
+
+func TestSyncComplypacks_BusyWorkspaceDoesNotCommitCache(t *testing.T) {
+	workspace := t.TempDir()
+	layout, digest := createLocalComplypackLayoutForCLI(t)
+	opts := &getOptions{cacheDir: t.TempDir(), dataDir: t.TempDir(), fromOCILayout: layout}
+	config := &complytime.WorkspaceConfig{Complypacks: []complytime.PolicyEntry{{
+		ID: "pack", URL: "registry.invalid/packs/pack@" + digest,
+	}}}
+	assertCacheUnchanged := seedCoordinationComplypack(t, opts)
+	access, err := workspacecoord.Acquire(workspacecoord.Options{
+		Workspace: workspace, Mode: workspacecoord.Shared,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, access.Close()) })
+
+	err = opts.syncComplypacks(context.Background(), config, workspace, nil, nil)
+	require.ErrorIs(t, err, workspacecoord.ErrBusy)
+	assertCacheUnchanged()
+}
+
+func TestSyncComplypacks_UnresolvedActivityDoesNotCommitCache(t *testing.T) {
+	workspace := t.TempDir()
+	layout, digest := createLocalComplypackLayoutForCLI(t)
+	opts := &getOptions{cacheDir: t.TempDir(), dataDir: t.TempDir(), fromOCILayout: layout}
+	config := &complytime.WorkspaceConfig{Complypacks: []complytime.PolicyEntry{{
+		ID: "pack", URL: "registry.invalid/packs/pack@" + digest,
+	}}}
+	assertCacheUnchanged := seedCoordinationComplypack(t, opts)
+	access, err := workspacecoord.Acquire(workspacecoord.Options{
+		Workspace: workspace, Mode: workspacecoord.Shared,
+	})
+	require.NoError(t, err)
+	_, err = access.BeginActivity(workspacecoord.ActivityOptions{
+		Operation: workspacecoord.OperationScan, StartedAt: time.Now(),
+	})
+	require.NoError(t, err)
+	require.NoError(t, access.Close())
+
+	err = opts.syncComplypacks(context.Background(), config, workspace, nil, nil)
+	require.ErrorIs(t, err, workspacecoord.ErrUnresolvedActivity)
+	assertCacheUnchanged()
+}
+
+func seedCoordinationComplypack(t *testing.T, opts *getOptions) func() {
+	t.Helper()
+	dir := filepath.Join(opts.cacheDir, complytime.ComplypacksSubdir, "io.complytime.test", "1.0.0")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	content := []byte("existing complypack content")
+	config := []byte("existing complypack configuration")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "content.tar.gz"), content, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.json"), config, 0o600))
+	require.NoError(t, cache.SaveState(&cache.State{Complypacks: map[string]cache.PolicyState{
+		"packs/pack": {Digest: cachetest.DigestA, Version: "1.0.0", EvaluatorID: "io.complytime.test"},
+	}}, opts.dataDir))
+	statePath := filepath.Join(opts.dataDir, complytime.StateFileName)
+	before, err := os.ReadFile(statePath)
+	require.NoError(t, err)
+	return func() {
+		t.Helper()
+		actual, err := os.ReadFile(filepath.Join(dir, "content.tar.gz"))
+		require.NoError(t, err)
+		assert.Equal(t, content, actual)
+		actual, err = os.ReadFile(filepath.Join(dir, "config.json"))
+		require.NoError(t, err)
+		assert.Equal(t, config, actual)
+		actual, err = os.ReadFile(statePath)
+		require.NoError(t, err)
+		assert.Equal(t, before, actual)
+		versions, err := os.ReadDir(filepath.Dir(dir))
+		require.NoError(t, err)
+		require.Len(t, versions, 1)
+		assert.Equal(t, "1.0.0", versions[0].Name())
+	}
+}
+
+func TestSyncComplypacks_WaitsForGenerationLock(t *testing.T) {
+	workspace := t.TempDir()
+	layout, digest := createLocalComplypackLayoutForCLI(t)
+	opts := &getOptions{cacheDir: t.TempDir(), dataDir: t.TempDir(), fromOCILayout: layout}
+	config := &complytime.WorkspaceConfig{Complypacks: []complytime.PolicyEntry{{
+		ID: "pack", URL: "registry.invalid/packs/pack@" + digest,
+	}}}
+	unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if unlock != nil {
+			unlock()
+		}
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	err = opts.syncComplypacks(ctx, config, workspace, nil, nil)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	state, err := cache.LoadState(opts.dataDir)
+	require.NoError(t, err)
+	_, exists := state.GetComplypackState("packs/pack")
+	assert.False(t, exists, "waiting for the generation lock must not update the cache state")
+
+	started := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		close(started)
+		done <- opts.syncComplypacks(context.Background(), config, workspace, nil, nil)
+	}()
+	<-started
+	select {
+	case err := <-done:
+		t.Fatalf("synchronization returned before the generation lock was released: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	unlock()
+	unlock = nil
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(coordTestTimeout):
+		t.Fatal("synchronization did not resume after the generation lock was released")
+	}
+	state, err = cache.LoadState(opts.dataDir)
+	require.NoError(t, err)
+	pack, exists := state.GetComplypackState("packs/pack")
+	require.True(t, exists)
+	assert.Equal(t, digest, pack.Digest)
+}
+
+func TestLockWorkspaceGeneration_BusyWorkspaceDoesNotCreateLockFile(t *testing.T) {
+	workspace := t.TempDir()
+	access, err := workspacecoord.Acquire(workspacecoord.Options{
+		Workspace: workspace, Mode: workspacecoord.Exclusive,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, access.Close()) })
+
+	unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+	if err == nil {
+		unlock()
+	}
+	require.ErrorIs(t, err, workspacecoord.ErrBusy)
+	assert.NoFileExists(t, filepath.Join(workspace, complytime.WorkspaceDir, "generation.lock"))
+}
+
+func TestLockWorkspaceGeneration_WaitsWhileExistingLockAndWorkspaceAreBusy(t *testing.T) {
+	workspace := t.TempDir()
+	unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+	require.NoError(t, err)
+	t.Cleanup(unlock)
+	access, err := workspacecoord.Acquire(workspacecoord.Options{
+		Workspace: workspace, Mode: workspacecoord.Exclusive,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, access.Close()) })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err = lockWorkspaceGeneration(ctx, workspace)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestLockWorkspaceGeneration_RejectsEscapingSymlinks(t *testing.T) {
+	t.Run("workspace directory", func(t *testing.T) {
+		workspace, outside := t.TempDir(), t.TempDir()
+		require.NoError(t, os.Symlink(outside, filepath.Join(workspace, complytime.WorkspaceDir)))
+		unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+		if err == nil {
+			unlock()
+		}
+		require.Error(t, err)
+		assert.NoFileExists(t, filepath.Join(outside, "generation.lock"))
+	})
+
+	t.Run("lock file", func(t *testing.T) {
+		workspace, outside := t.TempDir(), t.TempDir()
+		target := filepath.Join(outside, "other-file")
+		require.NoError(t, os.WriteFile(target, []byte("keep"), 0o600))
+		require.NoError(t, os.MkdirAll(filepath.Join(workspace, complytime.WorkspaceDir), 0o700))
+		require.NoError(t, os.Symlink(target,
+			filepath.Join(workspace, complytime.WorkspaceDir, "generation.lock")))
+		unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+		if err == nil {
+			unlock()
+		}
+		require.Error(t, err)
+		content, err := os.ReadFile(target)
+		require.NoError(t, err)
+		assert.Equal(t, "keep", string(content))
+	})
+
+	t.Run("directory symlink within workspace", func(t *testing.T) {
+		workspace := t.TempDir()
+		inner := filepath.Join(workspace, "inner")
+		require.NoError(t, os.Mkdir(inner, 0o700))
+		require.NoError(t, os.Symlink(inner, filepath.Join(workspace, complytime.WorkspaceDir)))
+		unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+		if err == nil {
+			unlock()
+		}
+		require.Error(t, err)
+		assert.NoFileExists(t, filepath.Join(inner, "generation.lock"))
+	})
+
+	t.Run("hard-linked lock file", func(t *testing.T) {
+		workspace, outside := t.TempDir(), t.TempDir()
+		target := filepath.Join(outside, "other-file")
+		require.NoError(t, os.WriteFile(target, []byte("keep"), 0o600))
+		require.NoError(t, os.MkdirAll(filepath.Join(workspace, complytime.WorkspaceDir), 0o700))
+		require.NoError(t, os.Link(target, filepath.Join(workspace, complytime.WorkspaceDir, "generation.lock")))
+		unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+		if err == nil {
+			unlock()
+		}
+		require.Error(t, err)
+		content, err := os.ReadFile(target)
+		require.NoError(t, err)
+		assert.Equal(t, "keep", string(content))
+	})
+}
+
+func TestGenerateForAllTargets_RejectsSymlinkedGenerationState(t *testing.T) {
+	workspace, outside := t.TempDir(), t.TempDir()
+	appDir := filepath.Join(workspace, complytime.WorkspaceDir)
+	require.NoError(t, os.MkdirAll(appDir, 0o750))
+	require.NoError(t, os.Symlink(outside, filepath.Join(appDir, "generation")))
+	for _, name := range []string{"first.json", "second.json"} {
+		require.NoError(t, os.WriteFile(filepath.Join(outside, name),
+			[]byte(`{"evaluator_ids":["opa"]}`), 0o600))
+	}
+	calls := 0
+	router := &failingGenerationRouter{generate: func(map[string]string) error {
+		calls++
+		return nil
+	}}
+	_, err := generateForAllTargets(context.Background(), t.TempDir(), t.TempDir(), router,
+		map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}},
+		[]complytime.TargetConfig{{ID: "target"}}, complytime.WithWorkspaceVar(nil, workspace))
+	require.Error(t, err)
+	assert.Zero(t, calls)
+	assert.FileExists(t, filepath.Join(outside, "first.json"))
+	assert.FileExists(t, filepath.Join(outside, "second.json"))
 }
 
 func TestProviderCommands_ExclusiveRefusesBeforeStartup(t *testing.T) {
@@ -739,8 +1066,8 @@ func TestWorkspaceMutation_UnresolvedActivityPreventsRemoval(t *testing.T) {
 	artifact := filepath.Join(workspace, complytime.WorkspaceDir, "fixture", "keep")
 	require.NoError(t, os.MkdirAll(filepath.Dir(artifact), 0o700))
 	require.NoError(t, os.WriteFile(artifact, []byte("keep"), 0o600))
-	require.ErrorIs(t, invalidateGenerationForComplypack(state, "pack", workspace),
-		workspacecoord.ErrUnresolvedActivity)
+	err = invalidateGenerationForComplypack(state, "pack", workspace)
+	require.ErrorIs(t, err, workspacecoord.ErrUnresolvedActivity)
 	contents, err := os.ReadFile(artifact)
 	require.NoError(t, err)
 	assert.Equal(t, "keep", string(contents))

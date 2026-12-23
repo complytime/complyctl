@@ -92,18 +92,21 @@ cross-repository harness.
   `docs/QUICK_START.md`, and `CHANGELOG.md` with examples, scope,
   supported providers, and exit behavior. Assess documentation
   impact on `README.md` and `AGENTS.md`.
-- [ ] 5.2 Run `make lint`, `make test-unit`, `make test-e2e`,
+- [x] 5.2 Run `make lint`, `make test-unit`, `make test-e2e`,
   `make test-integration`, and `make test-cross-repo-evidence`.
   Run live `make test-cross-repo` with the provider builds from
   task 3.3 and record engine evidence with provider version details.
   The offline scoped-engine harness does not require a token.
   The live Snappy collection run still needs `GITHUB_TOKEN`.
-  Deferral (2026-12-23): the verified Ampel/OPA builds are
-  Linux-only and no verified builds are available on the current
-  macOS host, so the live run is explicitly deferred to a Linux
-  host with those builds and a token. CI cross-repo checks and
-  the offline scoped-engine harness pass; this task stays
-  unchecked until the live run is recorded.
+  Linux tmpfs unit/E2E/integration passed; live cross-repo passed
+  19/19 with Ampel `0.3.0-dev.g7ff0a37`, OPA
+  `0.3.0-89-g6d934f8`, Ampel engine 1.4.2, Conftest 0.68.2,
+  and Snappy 0.2.6. All three exported logs passed CUE validation.
+  Deferral (2026-12-23): that live run predates the final
+  council-fix commits. Rerunning at the final head is explicitly
+  deferred to a Linux host with the verified provider builds and
+  a token (the verified builds are Linux-only and unavailable on
+  the current macOS host). CI cross-repo checks pass at head.
 
 ## 6. Inclusion input revision
 

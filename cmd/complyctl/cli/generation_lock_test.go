@@ -44,31 +44,6 @@ func TestLockWorkspaceGeneration_WaitsForReaderAndHonorsCancellation(t *testing.
 	nextUnlock()
 }
 
-func TestLockWorkspaceGeneration_NotifiesWhileWaiting(t *testing.T) {
-	workspace := t.TempDir()
-	unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
-	require.NoError(t, err)
-	t.Cleanup(unlock)
-
-	original := os.Stderr
-	reader, writer, err := os.Pipe()
-	require.NoError(t, err)
-	os.Stderr = writer
-	t.Cleanup(func() { os.Stderr = original })
-
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	_, err = lockWorkspaceGeneration(ctx, workspace)
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-
-	require.NoError(t, writer.Close())
-	os.Stderr = original
-	stderr, readErr := io.ReadAll(reader)
-	require.NoError(t, readErr)
-	require.NoError(t, reader.Close())
-	assert.Equal(t, 1, strings.Count(string(stderr), "Waiting for workspace generation lock..."))
-}
-
 func TestAcquireGenerationProcessGate_CancellationAndRelease(t *testing.T) {
 	gate := make(chan struct{}, 1)
 	release, err := acquireGenerationProcessGate(context.Background(), gate)
@@ -85,17 +60,28 @@ func TestAcquireGenerationProcessGate_CancellationAndRelease(t *testing.T) {
 	releaseAgain()
 }
 
-func TestLockWorkspaceGeneration_FailureReleasesLocalGate(t *testing.T) {
+func TestLockWorkspaceGeneration_ReportsWaiting(t *testing.T) {
 	workspace := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(workspace, complytime.WorkspaceDir), nil, 0600))
-	_, err := lockWorkspaceGeneration(context.Background(), workspace)
-	require.ErrorContains(t, err, "create workspace generation lock directory")
-
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	release, err := lockWorkspaceGeneration(ctx, t.TempDir())
+	unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
 	require.NoError(t, err)
-	release()
+	defer unlock()
+	original := os.Stderr
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	os.Stderr = writer
+	t.Cleanup(func() { os.Stderr = original })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err = lockWorkspaceGeneration(ctx, workspace)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.NoError(t, writer.Close())
+	output, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
+	assert.Contains(t, string(output), "Waiting for generation lock")
+	assert.Contains(t, string(output), workspace)
+	assert.Equal(t, 1, strings.Count(string(output), "Waiting for generation lock"))
 }
 
 func TestLockWorkspaceGeneration_ExcludesOtherProcess(t *testing.T) {
@@ -178,6 +164,66 @@ func TestGenerateForAllTargets_PartialWriteInvalidatesSharedState(t *testing.T) 
 	assert.Equal(t, []string{"ampel"}, state.EvaluatorIDs)
 	assert.FileExists(t, filepath.Join(filepath.Dir(evidence), "new-config"))
 	assert.FileExists(t, evidence)
+}
+
+func TestGenerateForAllTargets_RejectsUnidentifiableGenerationState(t *testing.T) {
+	workspace := t.TempDir()
+	generationDir := filepath.Join(workspace, complytime.WorkspaceDir, "generation")
+	require.NoError(t, os.MkdirAll(generationDir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(generationDir, "unknown.json"), []byte("{"), 0o600))
+	calls := 0
+	router := &failingGenerationRouter{generate: func(map[string]string) error {
+		calls++
+		return nil
+	}}
+
+	_, err := generateForAllTargets(context.Background(), t.TempDir(), t.TempDir(), router,
+		map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}},
+		[]complytime.TargetConfig{{ID: "target"}}, complytime.WithWorkspaceVar(nil, workspace))
+	require.ErrorContains(t, err, "unknown.json")
+	assert.Zero(t, calls, "uncertain generation state must block provider writes")
+}
+
+func TestGenerateForAllTargets_RejectsUnknownEvaluatorOwnership(t *testing.T) {
+	workspace := t.TempDir()
+	dir := filepath.Join(workspace, complytime.WorkspaceDir, "generation")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "other-policy.json"), []byte(`{}`), 0o600))
+	calls := 0
+	router := &failingGenerationRouter{generate: func(map[string]string) error {
+		calls++
+		return nil
+	}}
+	_, err := generateForAllTargets(context.Background(), t.TempDir(), t.TempDir(), router,
+		map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}},
+		[]complytime.TargetConfig{{ID: "target"}}, complytime.WithWorkspaceVar(nil, workspace))
+	require.ErrorContains(t, err, "evaluator ownership")
+	assert.ErrorContains(t, err, "pause workspace activity")
+	assert.ErrorContains(t, err, "docs/EVIDENCE.md#coordinated-operations")
+	assert.Zero(t, calls)
+	assert.FileExists(t, filepath.Join(dir, "other-policy.json"))
+}
+
+func TestGenerateForAllTargets_RejectsOversizedGenerationState(t *testing.T) {
+	workspace := t.TempDir()
+	dir := filepath.Join(workspace, complytime.WorkspaceDir, "generation")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	path := filepath.Join(dir, "other-policy.json")
+	file, err := os.Create(path)
+	require.NoError(t, err)
+	require.NoError(t, file.Truncate(8<<20+1))
+	require.NoError(t, file.Close())
+	calls := 0
+	router := &failingGenerationRouter{generate: func(map[string]string) error {
+		calls++
+		return nil
+	}}
+	_, err = generateForAllTargets(context.Background(), t.TempDir(), t.TempDir(), router,
+		map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}},
+		[]complytime.TargetConfig{{ID: "target"}}, complytime.WithWorkspaceVar(nil, workspace))
+	require.ErrorContains(t, err, "exceeds")
+	assert.Zero(t, calls)
+	assert.FileExists(t, path)
 }
 
 type failingGenerationRouter struct {

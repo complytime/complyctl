@@ -651,6 +651,26 @@ func syncAllComplypacks(
 	vfCache map[complytime.VerificationConfig]cache.VerifyFunc,
 	localLayoutPaths ...string,
 ) error {
+	if len(complypacks) == 0 {
+		return nil
+	}
+	return withWorkspaceMutation(baseDir, func() error {
+		return syncAllComplypacksLocked(ctx, state, credFunc, complypacks,
+			cacheDir, dataDir, baseDir, wsCfg, vfCache, localLayoutPaths...)
+	})
+}
+
+// syncAllComplypacksLocked requires exclusive workspace access where supported.
+func syncAllComplypacksLocked(
+	ctx context.Context,
+	state *cache.State,
+	credFunc auth.CredentialFunc,
+	complypacks []complytime.PolicyEntry,
+	cacheDir, dataDir, baseDir string,
+	wsCfg *complytime.VerificationConfig,
+	vfCache map[complytime.VerificationConfig]cache.VerifyFunc,
+	localLayoutPaths ...string,
+) error {
 	localLayoutPath := ""
 	if len(localLayoutPaths) > 0 {
 		localLayoutPath = localLayoutPaths[0]
@@ -770,8 +790,8 @@ func syncSingleComplypack(
 	// Invalidation must also run on retry: a previous coordination (busy)
 	// failure left the cache mutated with a persisted pending marker even
 	// though the cached digest already matches (FR-012/FR-013).
-	if err := completeComplypackInvalidation(
-		state, ref.Repository, baseDir, dataDir, fetched,
+	if err := completeComplypackInvalidationWith(
+		state, ref.Repository, baseDir, dataDir, fetched, invalidateGenerationForComplypackLocked,
 	); err != nil {
 		return err
 	}
@@ -783,14 +803,18 @@ func syncSingleComplypack(
 // evaluator artifacts after a complypack mutation or pending retry. Errors are logged
 // as warnings, except coordination failures which stop removal and fail get.
 func invalidateGenerationForComplypack(state *cache.State, repository, baseDir string) error {
+	return withWorkspaceMutation(baseDir, func() error {
+		return invalidateGenerationForComplypackLocked(state, repository, baseDir)
+	})
+}
+
+func invalidateGenerationForComplypackLocked(state *cache.State, repository, baseDir string) error {
 	ps, exists := state.GetComplypackState(repository)
 	if !exists || ps.EvaluatorID == "" {
 		return nil
 	}
-	return withWorkspaceMutation(baseDir, func() error {
-		invalidateEvaluatorArtifacts(ps.EvaluatorID, repository, baseDir)
-		return nil
-	})
+	invalidateEvaluatorArtifacts(ps.EvaluatorID, repository, baseDir)
+	return nil
 }
 
 // completeComplypackInvalidation decides whether a complypack sync needs
@@ -803,6 +827,14 @@ func invalidateGenerationForComplypack(state *cache.State, repository, baseDir s
 // scan-time digest self-heal.
 func completeComplypackInvalidation(
 	state *cache.State, repository, baseDir, dataDir string, fetched bool,
+) error {
+	return completeComplypackInvalidationWith(
+		state, repository, baseDir, dataDir, fetched, invalidateGenerationForComplypack)
+}
+
+func completeComplypackInvalidationWith(
+	state *cache.State, repository, baseDir, dataDir string, fetched bool,
+	invalidate func(*cache.State, string, string) error,
 ) error {
 	workspace, err := filepath.Abs(baseDir)
 	if err != nil {
@@ -835,7 +867,7 @@ func completeComplypackInvalidation(
 		return cache.CompleteComplypackInvalidation(
 			state, dataDir, repository, workspace, ps.InvalidationToken())
 	}
-	if err := invalidateGenerationForComplypack(state, repository, workspace); err != nil {
+	if err := invalidate(state, repository, workspace); err != nil {
 		// Coordination failure: keep the marker so the next get retries
 		// (FR-012/FR-013).
 		if errors.Is(err, workspacecoord.ErrBusy) {

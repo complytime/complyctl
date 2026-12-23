@@ -26,14 +26,33 @@ func splitControlIDs(values []string) []string {
 	return ids
 }
 
+func validateControlItems(values []string, flag, policyID, target string) error {
+	selectionContext := " (policy not resolved)"
+	if policyID != "" {
+		selectionContext = fmt.Sprintf(" for policy %q", policyID)
+	} else if target != "" {
+		selectionContext = fmt.Sprintf(" for target %q", target)
+	}
+	ids := splitControlIDs(values)
+	if len(ids) == 0 {
+		return fmt.Errorf("--%s: empty control selection%s", flag, selectionContext)
+	}
+	for _, id := range ids {
+		if strings.TrimSpace(id) == "" {
+			return fmt.Errorf("--%s: empty control item%s", flag, selectionContext)
+		}
+	}
+	return nil
+}
+
 func verifyScopedProviders(
 	ctx context.Context, lookup func(string) (*provider.LoadedProvider, error),
-	groups map[string]policy.EvaluatorGroup,
+	groups map[string]policy.EvaluatorGroup, flag string,
 ) error {
 	for _, evaluatorID := range slices.Sorted(maps.Keys(groups)) {
 		if evaluatorID == "" {
 			return fmt.Errorf("--%s requires an explicit evaluator binding for each selected assessment",
-				includeControlFlag)
+				flag)
 		}
 		loaded, err := lookup(evaluatorID)
 		if err != nil {
@@ -45,7 +64,7 @@ func verifyScopedProviders(
 		}
 		if !description.Healthy || !supportsScopedGeneration(evaluatorID, description.Version) {
 			return fmt.Errorf("evaluator %q version %q is not verified to support --%s",
-				evaluatorID, description.Version, includeControlFlag)
+				evaluatorID, description.Version, flag)
 		}
 	}
 	return nil
@@ -78,6 +97,8 @@ func supportsScopedGeneration(evaluatorID, version string) bool {
 
 func scopeScanOutput(out *scanOutput, selection *policy.ControlSelection) {
 	out.filtered = true
+	out.unfilteredAssessments = slices.Clone(out.assessments)
+	out.unfilteredTargets = slices.Clone(out.assessmentTargets)
 	requirements := make(map[string]bool, len(selection.Configs))
 	for _, config := range selection.Configs {
 		requirements[config.RequirementID] = true

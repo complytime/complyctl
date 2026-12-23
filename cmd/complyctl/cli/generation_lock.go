@@ -4,15 +4,18 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
-	"github.com/complytime/complyctl/internal/complytime"
+	"github.com/complytime/complyctl/internal/workspacecoord"
 )
 
-const generationLockRetry = 25 * time.Millisecond
+const (
+	generationLockFilename = "generation.lock"
+	generationLockRetry    = 25 * time.Millisecond
+)
 
 // Keep the lock file in place so competing commands always lock the same file.
 func lockWorkspaceGeneration(ctx context.Context, baseDir string) (func(), error) {
@@ -20,15 +23,10 @@ func lockWorkspaceGeneration(ctx context.Context, baseDir string) (func(), error
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(baseDir, complytime.WorkspaceDir)
-	if err := os.MkdirAll(dir, 0750); err != nil {
-		releaseLocal()
-		return nil, fmt.Errorf("create workspace generation lock directory: %w", err)
-	}
-	file, err := os.OpenFile(filepath.Join(dir, "generation.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	file, err := openWorkspaceGenerationLock(baseDir)
 	if err != nil {
 		releaseLocal()
-		return nil, fmt.Errorf("open workspace generation lock: %w", err)
+		return nil, err
 	}
 	release := func() {
 		if err := file.Close(); err != nil {
@@ -38,7 +36,7 @@ func lockWorkspaceGeneration(ctx context.Context, baseDir string) (func(), error
 	}
 	ticker := time.NewTicker(generationLockRetry)
 	defer ticker.Stop()
-	notified := false
+	reported := false
 	for ctx.Err() == nil {
 		locked, err := tryGenerationLock(file)
 		if err != nil {
@@ -48,9 +46,12 @@ func lockWorkspaceGeneration(ctx context.Context, baseDir string) (func(), error
 		if locked {
 			return release, nil
 		}
-		if !notified {
-			fmt.Fprintln(os.Stderr, "Waiting for workspace generation lock...")
-			notified = true
+		if !reported {
+			if _, writeErr := fmt.Fprintf(os.Stderr,
+				"Waiting for generation lock in workspace %q\n", baseDir); writeErr != nil {
+				logger.Warn("Failed to report generation lock wait", "error", writeErr)
+			}
+			reported = true
 		}
 		select {
 		case <-ctx.Done():
@@ -59,4 +60,33 @@ func lockWorkspaceGeneration(ctx context.Context, baseDir string) (func(), error
 	}
 	release()
 	return nil, fmt.Errorf("waiting for workspace generation lock: %w", ctx.Err())
+}
+
+// Open an existing lock without mutating the workspace. Guard creation against
+// concurrent exclusive operations, then release access before waiting.
+func openWorkspaceGenerationLock(baseDir string) (file *os.File, err error) {
+	file, err = openGenerationLockFile(baseDir, false)
+	if err == nil {
+		return file, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("open workspace generation lock: %w", err)
+	}
+
+	access, err := acquireCommandAccess(baseDir, workspacecoord.Shared)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		err = errors.Join(err, closeCommandAccess(access))
+		if err != nil && file != nil {
+			err = errors.Join(err, file.Close())
+			file = nil
+		}
+	}()
+	file, err = openGenerationLockFile(baseDir, true)
+	if err != nil {
+		return nil, fmt.Errorf("open workspace generation lock: %w", err)
+	}
+	return file, nil
 }
