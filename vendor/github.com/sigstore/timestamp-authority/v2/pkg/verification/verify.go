@@ -18,6 +18,7 @@ package verification
 import (
 	"bytes"
 	"crypto"
+	"crypto/mldsa"
 	"crypto/x509"
 	"encoding/asn1"
 	"fmt"
@@ -29,6 +30,8 @@ import (
 	"github.com/digitorus/pkcs7"
 	"github.com/digitorus/timestamp"
 	"github.com/pkg/errors"
+
+	tsx509 "github.com/sigstore/timestamp-authority/v2/pkg/x509"
 )
 
 var (
@@ -103,6 +106,19 @@ func verifyLeafCertCriticalEKU(cert *x509.Certificate) error {
 	return nil
 }
 
+// Verify the leaf's key usage, if present, permits signing. crypto/x509 chain
+// verification does not check key usage, so a key the CA certified only for
+// encipherment or key agreement would otherwise be accepted as a TSA signer.
+func verifyLeafKeyUsage(cert *x509.Certificate) error {
+	if cert.KeyUsage == 0 {
+		return nil
+	}
+	if cert.KeyUsage&(x509.KeyUsageDigitalSignature|x509.KeyUsageContentCommitment) == 0 {
+		return errors.New("certificate key usage must include digitalSignature or contentCommitment")
+	}
+	return nil
+}
+
 func verifyLeafCert(leafCert *x509.Certificate, verifiedChains [][]*x509.Certificate, opts VerifyOpts) error {
 	if leafCert == nil {
 		// should never happen
@@ -119,7 +135,12 @@ func verifyLeafCert(leafCert *x509.Certificate, verifiedChains [][]*x509.Certifi
 		return fmt.Errorf("%s: %w", errMsg, errors.New("TSA certificate must be an end-entity certificate, not a CA"))
 	}
 
-	err := verifyLeafCertCriticalEKU(leafCert)
+	err := verifyLeafKeyUsage(leafCert)
+	if err != nil {
+		return fmt.Errorf("%s: %w", errMsg, err)
+	}
+
+	err = verifyLeafCertCriticalEKU(leafCert)
 	if err != nil {
 		return fmt.Errorf("%s: %w", errMsg, err)
 	}
@@ -213,6 +234,47 @@ func verifyLeafAndIntermediatesTimestampingEKU(leafCert *x509.Certificate, verif
 	return nil
 }
 
+func verifyCertPolicyOIDKeyType(policyOID asn1.ObjectIdentifier, cert *x509.Certificate) error {
+	_, isMLDSACert := cert.PublicKey.(*mldsa.PublicKey)
+	switch {
+	case policyOID.Equal(tsx509.PolicyOID):
+		if isMLDSACert {
+			return fmt.Errorf("policy OID %s does not support ML-DSA certificates, expected %s", policyOID, tsx509.PolicyOIDPQC)
+		}
+	case policyOID.Equal(tsx509.PolicyOIDPQC):
+		if !isMLDSACert {
+			return fmt.Errorf("policy OID %s requires an ML-DSA certificate chain", policyOID)
+		}
+	}
+	return nil
+}
+
+func verifyPolicyOIDMatchesSignerKeyType(policyOID asn1.ObjectIdentifier, signerCert *x509.Certificate, verifiedChains [][]*x509.Certificate) error {
+	if err := verifyCertPolicyOIDKeyType(policyOID, signerCert); err != nil {
+		return fmt.Errorf("failed to verify policy OID on leaf certificate: %w", err)
+	}
+
+	var lastErr error
+	for _, chain := range verifiedChains {
+		chainOK := true
+		// Skip the leaf cert (index 0)
+		for i := 1; i < len(chain); i++ {
+			if err := verifyCertPolicyOIDKeyType(policyOID, chain[i]); err != nil {
+				chainOK = false
+				lastErr = err
+				break
+			}
+		}
+		if chainOK {
+			return nil // Found at least one fully valid chain matching the policy OID
+		}
+	}
+	if lastErr != nil {
+		return fmt.Errorf("no verified certificate chain matched policy OID %s: %w", policyOID, lastErr)
+	}
+	return nil
+}
+
 // Verify the OID of the TSR matches an expected OID
 func verifyOID(oid []int, opts VerifyOpts) error {
 	if opts.OID == nil {
@@ -292,6 +354,10 @@ func VerifyTimestampResponse(tsrBytes []byte, artifact io.Reader, opts VerifyOpt
 		return nil, err
 	}
 
+	if err = verifyPolicyOIDMatchesSignerKeyType(ts.Policy, signerCert, verifiedChains); err != nil {
+		return nil, err
+	}
+
 	if err = verifyLeafCert(signerCert, verifiedChains, opts); err != nil {
 		return nil, err
 	}
@@ -305,11 +371,42 @@ func VerifyTimestampResponse(tsrBytes []byte, artifact io.Reader, opts VerifyOpt
 	return ts, nil
 }
 
+// Verify the TSR's signers do not use SHA-1. The message imprint hash is
+// checked separately, but the CMS signature covers the signed attributes and
+// the TSTInfo digest with the SignerInfo digest algorithm, so a SHA-1 signer
+// would reduce the token to SHA-1 strength regardless of the imprint.
+func verifySignerDigestAlgorithms(p7Message *pkcs7.PKCS7) error {
+	for _, signer := range p7Message.Signers {
+		digestAlg := signer.DigestAlgorithm.Algorithm
+		switch {
+		case digestAlg.Equal(pkcs7.OIDDigestAlgorithmSHA256),
+			digestAlg.Equal(pkcs7.OIDDigestAlgorithmSHA384),
+			digestAlg.Equal(pkcs7.OIDDigestAlgorithmSHA512):
+		case digestAlg.Equal(pkcs7.OIDDigestAlgorithmSHA1):
+			return fmt.Errorf("TSR signer digest algorithm: %w", ErrWeakHashAlg)
+		default:
+			return fmt.Errorf("TSR signer digest algorithm %s: %w", digestAlg, ErrUnsupportedHashAlg)
+		}
+
+		// pkcs7 verifies ecdsa-with-SHA1 as SHA-1 whatever the digest
+		// algorithm says, so reject the SHA-1 signature OIDs as well.
+		sigAlg := signer.DigestEncryptionAlgorithm.Algorithm
+		if sigAlg.Equal(pkcs7.OIDDigestAlgorithmECDSASHA1) || sigAlg.Equal(pkcs7.OIDEncryptionAlgorithmRSASHA1) {
+			return fmt.Errorf("TSR signature algorithm %s: %w", sigAlg, ErrWeakHashAlg)
+		}
+	}
+	return nil
+}
+
 // Returns the TSA signer certificate after verifying the certificate chain validity.
 func verifyTSRWithChain(ts *timestamp.Timestamp, opts VerifyOpts) (*x509.Certificate, [][]*x509.Certificate, error) {
 	p7Message, err := pkcs7.Parse(ts.RawToken)
 	if err != nil {
 		return nil, nil, fmt.Errorf("error parsing hashed message: %w", err)
+	}
+
+	if err := verifySignerDigestAlgorithms(p7Message); err != nil {
+		return nil, nil, err
 	}
 
 	if len(opts.Roots) == 0 {
