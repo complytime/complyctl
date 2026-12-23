@@ -90,26 +90,6 @@ var scopedGenerationVersions = map[string]string{
 	"test":  testScopedGenerationVersion,
 }
 
-func exclusionRequirementIDs(graph *policy.DependencyGraph, controlIDs []string) []string {
-	if graph == nil || len(controlIDs) == 0 {
-		return nil
-	}
-	var requirements []string
-	for _, catalog := range graph.Controls {
-		if catalog.Parsed == nil {
-			continue
-		}
-		for _, control := range catalog.Parsed.Controls {
-			if slices.Contains(controlIDs, control.Id) {
-				for _, requirement := range control.AssessmentRequirements {
-					requirements = append(requirements, requirement.Id)
-				}
-			}
-		}
-	}
-	return requirements
-}
-
 func supportsScopedGeneration(evaluatorID, version string) bool {
 	verified, ok := scopedGenerationVersions[evaluatorID]
 	return ok && verified == version

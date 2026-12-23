@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build unix && !aix
+//go:build unix
 
 package cli
 
@@ -82,12 +82,4 @@ func generationLockFD(file *os.File) (int, error) {
 		return 0, fmt.Errorf("invalid generation lock descriptor")
 	}
 	return int(fd), nil
-}
-
-func tryGenerationLock(file *os.File) (bool, error) {
-	err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
-	if errors.Is(err, unix.EWOULDBLOCK) || errors.Is(err, unix.EINTR) {
-		return false, nil
-	}
-	return err == nil, err
 }

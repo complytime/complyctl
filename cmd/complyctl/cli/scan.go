@@ -590,6 +590,9 @@ func processScanOutput(formats []string, logFormat string, scanOut *scanOutput, 
 	}
 
 	fmt.Println(output.FormatScanSummary(scanOut.assessments, scanOut.assessmentTargets, mappings.reqToControl, eid, targetIDs, showPassing))
+	if len(mappings.excludedControlIDs) > 0 {
+		fmt.Printf("%d controls excluded from scope (Not Run)\n", len(mappings.excludedControlIDs))
+	}
 
 	if err := checkOperationalErrors(scanOut.errors); err != nil {
 		return errors.Join(bindingErr, err)
@@ -683,7 +686,7 @@ func buildEvaluators(
 	policyTargets []complytime.TargetConfig,
 	allAssessments []provider.AssessmentLog,
 	assessmentTargets []string,
-	scope ...*scanOutput,
+	scope *scanOutput,
 ) ([]*output.Evaluator, []output.MappingCollision, []string, error) {
 	evaluators := make([]*output.Evaluator, 0, len(policyTargets))
 	seenCollision := make(map[string]bool)
@@ -699,10 +702,10 @@ func buildEvaluators(
 		)
 
 		targetAssessments := assessmentsForTarget(target.ID, allAssessments, assessmentTargets)
-		filtered := len(scope) > 0 && scope[0] != nil && scope[0].filtered
-		if filtered && scope[0].unfilteredAssessments != nil {
-			allTargetAssessments := assessmentsForTarget(target.ID, scope[0].unfilteredAssessments,
-				scope[0].unfilteredTargets)
+		filtered := scope != nil && scope.filtered
+		if filtered && scope.unfilteredAssessments != nil {
+			allTargetAssessments := assessmentsForTarget(target.ID, scope.unfilteredAssessments,
+				scope.unfilteredTargets)
 			validator := output.NewEvaluator(repository, target.ID, target.Name,
 				mappings.reqToControl, mappings.reqToPlan, mappings.reqToComplypackRef, nil)
 			if _, _, err := validator.BindDefinitions(mappings.definitions, allTargetAssessments,

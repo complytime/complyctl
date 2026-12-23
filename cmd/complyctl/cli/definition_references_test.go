@@ -126,7 +126,7 @@ func TestBuildEvaluators_ImportedPlansSharingRequirement(t *testing.T) {
 		definitions: policy.NewDefinitionContext(graph), reqToControl: extractReqToControlMap(graph),
 		reqToPlan: reverseMap(planToReq),
 	}, nil, nil, []complytime.TargetConfig{{ID: "target"}}, assessments,
-		[]string{"target", "target", "target"})
+		[]string{"target", "target", "target"}, nil)
 	require.NoError(t, err)
 	require.Len(t, evaluators, 1)
 	evaluations := evaluators[0].GemaraLog().Evaluations
@@ -378,7 +378,7 @@ func TestScanReporting_PreservesHealthyTargetsWhenAnotherBindingFails(t *testing
 				"healthy": {{ID: "existing", Title: "Provider source"}, {Title: "Missing ID"}},
 			}
 			evaluators, collisions, discarded, err := buildEvaluators("selector", mappings, refs,
-				providerRefs, targets, assessments, []string{"healthy", "refused"})
+				providerRefs, targets, assessments, []string{"healthy", "refused"}, nil)
 			require.ErrorContains(t, err, `target "refused"`)
 			assert.NotContains(t, err.Error(), `target "healthy"`)
 			require.Len(t, evaluators, 1)
@@ -488,7 +488,7 @@ func TestScanReporting_MultipleCatalogOwnershipIgnoresInventoryOrder(t *testing.
 				definitions:  policy.NewDefinitionContext(graph),
 				reqToControl: extractReqToControlMap(graph), reqToPlan: reverseMap(extractPlanToReqMap(graph)),
 			}, nil, nil, []complytime.TargetConfig{{ID: "target"}}, assessments,
-				[]string{"target", "target"})
+				[]string{"target", "target"}, nil)
 			require.NoError(t, err)
 			require.Len(t, evaluators, 1)
 			log := evaluators[0].GemaraLog()
@@ -526,7 +526,7 @@ func TestScanReporting_RefusesUnreportedCrossTypeIdentityConflict(t *testing.T) 
 		Id: "declaring-policy", Title: "Unreported catalog", Url: "unreported-catalog.yaml",
 	}}, nil, []complytime.TargetConfig{{ID: "target"}}, []provider.AssessmentLog{{
 		RequirementID: "authored-requirement", PlanID: "explicit-check",
-	}}, []string{"target"})
+	}}, []string{"target"}, nil)
 	require.ErrorContains(t, err, `definition ID "declaring-policy" has ambiguous document owners`)
 	assert.Contains(t, err.Error(), "policy.yaml")
 	assert.Contains(t, err.Error(), "declaring-policy")

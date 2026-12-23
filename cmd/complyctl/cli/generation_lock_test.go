@@ -44,6 +44,22 @@ func TestLockWorkspaceGeneration_WaitsForReaderAndHonorsCancellation(t *testing.
 	nextUnlock()
 }
 
+func TestAcquireGenerationProcessGate_CancellationAndRelease(t *testing.T) {
+	gate := make(chan struct{}, 1)
+	release, err := acquireGenerationProcessGate(context.Background(), gate)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = acquireGenerationProcessGate(ctx, gate)
+	require.ErrorIs(t, err, context.Canceled)
+
+	release()
+	releaseAgain, err := acquireGenerationProcessGate(context.Background(), gate)
+	require.NoError(t, err)
+	releaseAgain()
+}
+
 func TestLockWorkspaceGeneration_ReportsWaiting(t *testing.T) {
 	workspace := t.TempDir()
 	unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
@@ -66,22 +82,6 @@ func TestLockWorkspaceGeneration_ReportsWaiting(t *testing.T) {
 	assert.Contains(t, string(output), "Waiting for generation lock")
 	assert.Contains(t, string(output), workspace)
 	assert.Equal(t, 1, strings.Count(string(output), "Waiting for generation lock"))
-}
-
-func TestAcquireGenerationProcessGate_CancellationAndRelease(t *testing.T) {
-	gate := make(chan struct{}, 1)
-	release, err := acquireGenerationProcessGate(context.Background(), gate)
-	require.NoError(t, err)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, err = acquireGenerationProcessGate(ctx, gate)
-	require.ErrorIs(t, err, context.Canceled)
-
-	release()
-	releaseAgain, err := acquireGenerationProcessGate(context.Background(), gate)
-	require.NoError(t, err)
-	releaseAgain()
 }
 
 func TestLockWorkspaceGeneration_ExcludesOtherProcess(t *testing.T) {

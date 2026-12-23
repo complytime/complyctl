@@ -130,7 +130,7 @@ func TestBuildEvaluators_ComplypackStepReferences(t *testing.T) {
 				{ID: "target-id", Name: " Display name "}, {ID: "other-target"},
 			}
 			evaluators, collisions, discarded, err := buildEvaluators(
-				"policy", mappings, nil, nil, targets, assessments, targetIDs,
+				"policy", mappings, nil, nil, targets, assessments, targetIDs, nil,
 			)
 			require.NoError(t, err)
 			require.Empty(t, collisions)

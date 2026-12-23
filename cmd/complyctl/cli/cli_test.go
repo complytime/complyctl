@@ -1554,7 +1554,7 @@ func TestBuildEvaluators_PerTargetIsolation(t *testing.T) {
 
 	evaluators, collisions, discarded, err := buildEvaluators(
 		"test-repo", mappings, policyRefs,
-		perTargetRefs, policyTargets, nil, nil,
+		perTargetRefs, policyTargets, nil, nil, nil,
 	)
 
 	require.NoError(t, err)
@@ -1587,7 +1587,7 @@ func TestBuildEvaluators_PropagatesTargetName(t *testing.T) {
 	}
 
 	evaluators, collisions, discarded, err := buildEvaluators(
-		"test-repo", mappings, nil, nil, policyTargets, nil, nil,
+		"test-repo", mappings, nil, nil, policyTargets, nil, nil, nil,
 	)
 
 	require.NoError(t, err)
@@ -1622,7 +1622,7 @@ func TestBuildEvaluators_PreservesPaddedIDFallbackVerbatim(t *testing.T) {
 	}
 
 	evaluators, collisions, discarded, err := buildEvaluators(
-		"test-repo", mappings, nil, nil, policyTargets, nil, nil,
+		"test-repo", mappings, nil, nil, policyTargets, nil, nil, nil,
 	)
 
 	require.NoError(t, err)
@@ -1652,7 +1652,7 @@ func TestBuildEvaluators_TrimsExplicitTargetName(t *testing.T) {
 	}
 
 	evaluators, _, _, err := buildEvaluators(
-		"test-repo", mappings, nil, nil, policyTargets, nil, nil,
+		"test-repo", mappings, nil, nil, policyTargets, nil, nil, nil,
 	)
 
 	require.NoError(t, err)
@@ -1686,7 +1686,7 @@ func TestBuildEvaluators_DuplicateNamesRemainDistinct(t *testing.T) {
 		{ID: "soar-1", Name: "APP-001", Policies: []string{"nist"}},
 		{ID: "soar-2", Name: "APP-001", Policies: []string{"nist"}},
 	}
-	evaluators, _, _, err := buildEvaluators("test-repo", mappings, nil, nil, policyTargets, nil, nil)
+	evaluators, _, _, err := buildEvaluators("test-repo", mappings, nil, nil, policyTargets, nil, nil, nil)
 	require.NoError(t, err)
 	require.Len(t, evaluators, 2)
 	assert.Equal(t, "soar-1", evaluators[0].TargetID())
@@ -1720,7 +1720,7 @@ func TestBuildEvaluators_CollisionDedup(t *testing.T) {
 
 	_, collisions, _, err := buildEvaluators(
 		"test-repo", mappings, policyRefs,
-		perTargetRefs, policyTargets, nil, nil,
+		perTargetRefs, policyTargets, nil, nil, nil,
 	)
 
 	// Same collision on both targets should be reported once
@@ -1754,7 +1754,7 @@ func TestBuildEvaluators_IdenticalProviderRefsAcrossTargets(
 
 	evaluators, collisions, _, err := buildEvaluators(
 		"test-repo", mappings, nil,
-		perTargetRefs, policyTargets, nil, nil,
+		perTargetRefs, policyTargets, nil, nil, nil,
 	)
 
 	// No collisions — each target merges independently
@@ -1788,7 +1788,7 @@ func TestBuildEvaluators_EmptyPerTargetRefs(t *testing.T) {
 	evaluators, collisions, discarded, err := buildEvaluators(
 		"test-repo", mappings, policyRefs,
 		map[string][]provider.MappingReference{},
-		policyTargets, nil, nil,
+		policyTargets, nil, nil, nil,
 	)
 
 	require.NoError(t, err)
@@ -1830,7 +1830,7 @@ func TestBuildEvaluators_PerTargetAssessmentFiltering(
 	evaluators, _, _, err := buildEvaluators(
 		"test-repo", mappings, nil,
 		map[string][]provider.MappingReference{},
-		policyTargets, allAssessments, assessmentTargets,
+		policyTargets, allAssessments, assessmentTargets, nil,
 	)
 
 	require.NoError(t, err)
