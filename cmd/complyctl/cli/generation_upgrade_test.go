@@ -46,7 +46,9 @@ func TestEnsureGenerated_UpgradesLegacyTreeOnce(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(genDir, "multi.json"), []byte(legacyJSON), 0600))
 	assert.True(t, evaluatorArtifactsExist(baseDir, []string{"opa"}))
 
-	needs, digest, gotCP, err := checkGenerationFreshness(dataDir, baseDir, "multi", "multi", treeDigest)
+	needs, digest, gotCP, err := checkGenerationFreshness(
+		dataDir, baseDir, "multi", "multi", treeDigest, "", []string{"opa"},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, cachetest.DigestA, digest)
 	assert.Equal(t, cpDigests, gotCP)
@@ -63,7 +65,7 @@ func TestEnsureGenerated_UpgradesLegacyTreeOnce(t *testing.T) {
 		}}}
 	targets := []complytime.TargetConfig{{ID: "target"}}
 	err = ensureGenerated(context.Background(), cacheDir, dataDir, baseDir, mgr,
-		groups, targets, nil, "multi", "multi", []string{"opa"}, graph)
+		groups, targets, nil, "multi", "multi", []string{"opa"}, graph, "")
 	require.ErrorContains(t, err, `no provider registered for evaluator "opa"`)
 	legacy, err := policy.LoadGenerationState(baseDir, "multi")
 	require.NoError(t, err)
@@ -76,16 +78,18 @@ func TestEnsureGenerated_UpgradesLegacyTreeOnce(t *testing.T) {
 	current, err := policy.LoadGenerationState(baseDir, "multi")
 	require.NoError(t, err)
 	assert.True(t, current.IsFresh(treeDigest, cpDigests))
-	needs, _, _, err = checkGenerationFreshness(dataDir, baseDir, "multi", "multi", treeDigest)
+	needs, _, _, err = checkGenerationFreshness(
+		dataDir, baseDir, "multi", "multi", treeDigest, "", []string{"opa"},
+	)
 	require.NoError(t, err)
 	assert.False(t, needs, "persisted current tree must remain fresh")
 	require.NoError(t, ensureGenerated(context.Background(), cacheDir, dataDir, baseDir, mgr,
-		groups, targets, nil, "multi", "multi", []string{"opa"}, graph))
+		groups, targets, nil, "multi", "multi", []string{"opa"}, graph, ""))
 
 	// An imported plan change invalidates generation even with unchanged OCI digests.
 	graph.Assessments[1].Parameters = map[string]string{"mode": "strict"}
 	err = ensureGenerated(context.Background(), cacheDir, dataDir, baseDir, mgr,
-		groups, targets, nil, "multi", "multi", []string{"opa"}, graph)
+		groups, targets, nil, "multi", "multi", []string{"opa"}, graph, "")
 	require.ErrorContains(t, err, `no provider registered for evaluator "opa"`)
 	unchanged, err := policy.LoadGenerationState(baseDir, "multi")
 	require.NoError(t, err)
@@ -97,9 +101,51 @@ func TestEnsureGenerated_InvalidTreePreservesState(t *testing.T) {
 	state := policy.NewGenerationState("multi", cachetest.DigestA, cachetest.DigestB, nil, nil)
 	require.NoError(t, policy.SaveGenerationState(baseDir, "multi", state))
 	err := ensureGenerated(context.Background(), t.TempDir(), t.TempDir(), baseDir, nil,
-		nil, nil, nil, "multi", "multi", nil, nil)
+		nil, nil, nil, "multi", "multi", nil, nil, "")
 	require.ErrorContains(t, err, "resolved policy tree")
 	unchanged, err := policy.LoadGenerationState(baseDir, "multi")
 	require.NoError(t, err)
 	assert.Equal(t, state, unchanged)
+}
+
+func TestCheckGenerationFreshness_ControlScopeTransitions(t *testing.T) {
+	baseDir, dataDir := t.TempDir(), t.TempDir()
+	evaluatorIDs := []string{"opa"}
+	evalDir := filepath.Join(baseDir, complytime.WorkspaceDir, "opa")
+	require.NoError(t, os.MkdirAll(evalDir, 0750))
+	require.NoError(t, os.WriteFile(filepath.Join(evalDir, "generated"), nil, 0600))
+	require.NoError(t, cache.SaveState(&cache.State{
+		Complypacks: map[string]cache.PolicyState{
+			"packs/opa":   {EvaluatorID: "opa", Digest: cachetest.DigestA},
+			"packs/ampel": {EvaluatorID: "ampel", Digest: cachetest.DigestB},
+		},
+	}, dataDir))
+	treeDigest := cachetest.DigestC
+	selection := policy.ControlSelection{Configs: []provider.AssessmentConfiguration{
+		{RequirementID: "req-1"}, {RequirementID: "req-2"},
+	}}
+	equivalent := policy.ControlSelection{Configs: []provider.AssessmentConfiguration{
+		{RequirementID: "req-2"}, {RequirementID: "req-1"}, {RequirementID: "req-1"},
+	}}
+	state := policy.NewGenerationState("multi", "", treeDigest, evaluatorIDs,
+		map[string]string{"opa": cachetest.DigestA})
+
+	check := func(scope string, wantRegeneration bool) {
+		t.Helper()
+		needs, _, digests, err := checkGenerationFreshness(
+			dataDir, baseDir, "multi", "multi", treeDigest, scope, evaluatorIDs,
+		)
+		require.NoError(t, err)
+		assert.Equal(t, wantRegeneration, needs)
+		assert.Equal(t, map[string]string{"opa": cachetest.DigestA}, digests)
+	}
+	require.NoError(t, policy.SaveGenerationState(baseDir, "multi", state))
+	check("", false)
+	check(selection.ScopeDigest(), true)
+
+	state.RequirementScope = selection.ScopeDigest()
+	require.NoError(t, policy.SaveGenerationState(baseDir, "multi", state))
+	check(equivalent.ScopeDigest(), false)
+	check(cachetest.DigestB, true)
+	check("", true)
 }

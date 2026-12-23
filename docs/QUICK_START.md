@@ -375,6 +375,42 @@ state without a resolved-tree identifier is regenerated once on upgrade.
 
 Output written to `./.complytime/scan/`.
 
+### Scan selected controls
+
+With a provider build verified to support control filtering, pass exact
+Gemara catalog IDs as a comma-separated list or repeat the flag:
+
+```bash
+complyctl scan my-target --include-control AC-2,AC-3
+complyctl scan my-target --include-control AC-2 --include-control AC-3 --log-format json
+```
+
+The EvaluationLog contains only selected controls with assessment
+results. Targets with no matching results do not get a new report.
+If none of the selected controls have plans, the command exits nonzero.
+Omit the flag to run the full policy again; changing the effective scope
+causes generation to refresh. Unverified provider builds are rejected
+before evaluation. The verified development builds are Ampel
+`0.3.0-dev.g7ff0a37` and OPA `0.3.0-89-g6d934f8`.
+
+On Linux, build those versions from their corresponding provider source
+revisions:
+
+```bash
+git clone https://github.com/complytime/complytime-providers.git
+cd complytime-providers
+git switch --detach 7ff0a379fd8d91536dd11744a7e8505d0dcd396f
+make build-ampel-provider VERSION=0.3.0-dev.g7ff0a37
+git switch --detach 6d934f8c18adf80600b10a631d61ad30156b23cd
+make build-opa-provider VERSION=0.3.0-89-g6d934f8
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/complytime/providers"
+install -m 755 bin/complyctl-provider-{ampel,opa} "${XDG_DATA_HOME:-$HOME/.local/share}/complytime/providers/"
+```
+
+Use `complyctl providers` to check the reported versions. The exact
+source revisions matter: the version string alone does not establish
+that a different build supports filtering.
+
 ### Understanding Scan Output
 
 Each scan report includes **evidence** collected by the provider to

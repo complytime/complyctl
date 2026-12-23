@@ -17,10 +17,14 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/go-hclog"
 
+	"github.com/complytime/complyctl/internal/complytime"
 	"github.com/complytime/complyctl/pkg/provider"
 )
 
@@ -31,7 +35,8 @@ var (
 
 // testEvaluator returns predefined responses for all RPCs.
 type testEvaluator struct {
-	matchIDs []string
+	matchIDs      []string
+	describeCalls atomic.Int64
 }
 
 // Opt-in fixture names are confined to the standalone test provider.
@@ -41,6 +46,14 @@ const (
 )
 
 func (t *testEvaluator) Describe(_ context.Context, _ *provider.DescribeRequest) (*provider.DescribeResponse, error) {
+	if t.describeCalls.Add(1) > 1 {
+		switch os.Getenv("COMPLYCTL_TEST_DESCRIBE_MODE") {
+		case "error":
+			return nil, fmt.Errorf("test Describe failure")
+		case "unhealthy":
+			return &provider.DescribeResponse{Version: "test-v0.1.0"}, nil
+		}
+	}
 	return &provider.DescribeResponse{
 		Healthy:                 true,
 		Version:                 "test-v0.1.0",
@@ -49,6 +62,16 @@ func (t *testEvaluator) Describe(_ context.Context, _ *provider.DescribeRequest)
 }
 
 func (t *testEvaluator) Generate(_ context.Context, req *provider.GenerateRequest) (*provider.GenerateResponse, error) {
+	if os.Getenv("COMPLYCTL_TEST_GENERATE_MARKER") == "1" {
+		root, err := os.OpenRoot(req.GlobalVariables[complytime.WorkspaceVarKey])
+		if err != nil {
+			return nil, fmt.Errorf("open test workspace: %w", err)
+		}
+		defer root.Close()
+		if err := root.WriteFile("generated-by-test-provider", []byte("generated"), 0o600); err != nil {
+			return nil, fmt.Errorf("write generation marker: %w", err)
+		}
+	}
 	t.matchIDs = make([]string, 0, len(req.Configuration))
 	for _, cfg := range req.Configuration {
 		t.matchIDs = append(t.matchIDs, cfg.MatchID())
