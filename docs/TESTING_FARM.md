@@ -24,8 +24,8 @@ The first command requires Linux, make, Python 3.10+, Git, Go compatible with
 `go.mod`, GCC, glibc development headers, coreutils, util-linux, and SELinux
 diagnostic utilities. The TMT plan installs these prerequisites. The runner
 forces `GOTOOLCHAIN=local`: it uses the Go binary on `PATH`, without downloading
-a replacement toolchain. `go.mod` requires Go 1.26.11. The user-provided distro
-versions are Fedora 44 Go 1.26.11 and Fedora 45 Go 1.27.4. Every run records
+a replacement toolchain. `go.mod` requires Go 1.26.12. The user-provided distro
+versions are Fedora 44 Go 1.26.12 and Fedora 45 Go 1.27.5. Every run records
 the actual version, including rawhide; an incompatible version fails the check.
 
 The check needs private user and mount namespaces, bind mounts, tmpfs,

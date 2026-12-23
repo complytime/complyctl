@@ -17,7 +17,7 @@ implementation.
 
 ## Technical Context
 
-**Language/Version**: Go 1.26.11
+**Language/Version**: Go 1.26.12
 
 **Primary Dependencies**: Cobra (CLI), HashiCorp go-plugin + gRPC (provider
 lifecycle), `oras-go` (OCI cache), `testify` (tests), Gemara types
