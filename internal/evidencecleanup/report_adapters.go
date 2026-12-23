@@ -344,10 +344,11 @@ func validateReportSyntax(data []byte) error {
 		return fmt.Errorf("report byte limit exceeded")
 	}
 	depth := 0
+	// Columns of the open block collections. The lexer's IndentLevel falls by
+	// at most one per dedent, so it grows with every entry of a list.
+	var blockColumns []int
+	var prev *token.Token
 	for _, item := range lexer.Tokenize(string(data)) {
-		if item.Position.IndentLevel > maxReportNesting {
-			return fmt.Errorf("report indentation nesting limit exceeded")
-		}
 		switch item.Type {
 		case token.AnchorType, token.AliasType:
 			return fmt.Errorf("report aliases/anchors are unsupported")
@@ -356,9 +357,18 @@ func validateReportSyntax(data []byte) error {
 		case token.MappingEndType, token.SequenceEndType:
 			depth--
 		}
-		if depth > maxReportNesting {
+		if depth == 0 {
+			if column, ok := blockColumn(item, prev); ok {
+				blockColumns = openBlockAt(blockColumns, column)
+				if len(blockColumns) > maxReportNesting {
+					return fmt.Errorf("report indentation nesting limit exceeded")
+				}
+			}
+		}
+		if depth+len(blockColumns) > maxReportNesting {
 			return fmt.Errorf("report nesting limit exceeded")
 		}
+		prev = item
 	}
 	file, err := parser.ParseBytes(data, 0)
 	if err != nil {
@@ -368,6 +378,32 @@ func validateReportSyntax(data []byte) error {
 		return fmt.Errorf("expected exactly one report document")
 	}
 	return nil
+}
+
+// blockColumn returns the column at which a block collection entry starts:
+// a sequence entry's dash, or the key in front of a mapping value.
+func blockColumn(item, prev *token.Token) (int, bool) {
+	switch item.Type {
+	case token.SequenceEntryType:
+		return item.Position.Column, true
+	case token.MappingValueType:
+		if prev != nil {
+			return prev.Position.Column, true
+		}
+	}
+	return 0, false
+}
+
+// openBlockAt closes the block collections indented deeper than column and
+// opens a new one if column is deeper than the innermost one left.
+func openBlockAt(columns []int, column int) []int {
+	for len(columns) > 0 && columns[len(columns)-1] > column {
+		columns = columns[:len(columns)-1]
+	}
+	if len(columns) == 0 || columns[len(columns)-1] < column {
+		columns = append(columns, column)
+	}
+	return columns
 }
 
 func parseInventorySARIF(data []byte) (*parsedReport, error) {

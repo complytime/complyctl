@@ -438,6 +438,40 @@ func TestDecodeReport_RejectsAmbiguousSyntax(t *testing.T) {
 	}
 }
 
+func nestedBlockMapping(levels int) string {
+	var b strings.Builder
+	for i := range levels {
+		b.WriteString(strings.Repeat("  ", i) + "k:\n")
+	}
+	b.WriteString(strings.Repeat("  ", levels) + "v: 1\n")
+	return b.String()
+}
+
+func TestValidateReportSyntax_LongFlatListPasses(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("assessments:\n")
+	for i := range 300 {
+		fmt.Fprintf(&b, "  - id: req-%d\n    result:\n      status: passed\n", i)
+	}
+	assert.NoError(t, validateReportSyntax([]byte(b.String())))
+}
+
+func TestValidateReportSyntax_BlockNestingAtLimitPasses(t *testing.T) {
+	assert.NoError(t, validateReportSyntax([]byte(nestedBlockMapping(maxReportNesting-1))))
+}
+
+func TestValidateReportSyntax_RejectsDeepBlockNesting(t *testing.T) {
+	for name, input := range map[string]string{
+		"mapping":            nestedBlockMapping(maxReportNesting + 1),
+		"compact sequence":   strings.Repeat("- ", maxReportNesting+1) + "0\n",
+		"block around flows": nestedBlockMapping(maxReportNesting/2) + strings.Repeat("  ", maxReportNesting/2+1) + "x: " + strings.Repeat("[", maxReportNesting/2) + "0" + strings.Repeat("]", maxReportNesting/2) + "\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.ErrorContains(t, validateReportSyntax([]byte(input)), "nesting limit exceeded")
+		})
+	}
+}
+
 func TestInventoryReports_UnsafeReportRefusesWorkspace(t *testing.T) {
 	for _, variant := range []string{"symlink", "directory"} {
 		t.Run(variant, func(t *testing.T) {
