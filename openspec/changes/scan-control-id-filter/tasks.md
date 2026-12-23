@@ -98,6 +98,12 @@ cross-repository harness.
   task 3.3 and record engine evidence with provider version details.
   The offline scoped-engine harness does not require a token.
   The live Snappy collection run still needs `GITHUB_TOKEN`.
+  Deferral (2026-12-23): the verified Ampel/OPA builds are
+  Linux-only and no verified builds are available on the current
+  macOS host, so the live run is explicitly deferred to a Linux
+  host with those builds and a token. CI cross-repo checks and
+  the offline scoped-engine harness pass; this task stays
+  unchecked until the live run is recorded.
 
 ## 6. Inclusion input revision
 

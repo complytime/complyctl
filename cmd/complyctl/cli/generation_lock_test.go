@@ -5,9 +5,11 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,6 +42,31 @@ func TestLockWorkspaceGeneration_WaitsForReaderAndHonorsCancellation(t *testing.
 	nextUnlock, err := lockWorkspaceGeneration(context.Background(), workspace)
 	require.NoError(t, err)
 	nextUnlock()
+}
+
+func TestLockWorkspaceGeneration_NotifiesWhileWaiting(t *testing.T) {
+	workspace := t.TempDir()
+	unlock, err := lockWorkspaceGeneration(context.Background(), workspace)
+	require.NoError(t, err)
+	t.Cleanup(unlock)
+
+	original := os.Stderr
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	os.Stderr = writer
+	t.Cleanup(func() { os.Stderr = original })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err = lockWorkspaceGeneration(ctx, workspace)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	require.NoError(t, writer.Close())
+	os.Stderr = original
+	stderr, readErr := io.ReadAll(reader)
+	require.NoError(t, readErr)
+	require.NoError(t, reader.Close())
+	assert.Equal(t, 1, strings.Count(string(stderr), "Waiting for workspace generation lock..."))
 }
 
 func TestAcquireGenerationProcessGate_CancellationAndRelease(t *testing.T) {

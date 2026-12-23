@@ -38,6 +38,7 @@ func lockWorkspaceGeneration(ctx context.Context, baseDir string) (func(), error
 	}
 	ticker := time.NewTicker(generationLockRetry)
 	defer ticker.Stop()
+	notified := false
 	for ctx.Err() == nil {
 		locked, err := tryGenerationLock(file)
 		if err != nil {
@@ -46,6 +47,10 @@ func lockWorkspaceGeneration(ctx context.Context, baseDir string) (func(), error
 		}
 		if locked {
 			return release, nil
+		}
+		if !notified {
+			fmt.Fprintln(os.Stderr, "Waiting for workspace generation lock...")
+			notified = true
 		}
 		select {
 		case <-ctx.Done():

@@ -136,11 +136,11 @@ func TestVerifyScopedProviders_RejectsLookupDescribeAndHealthFailures(t *testing
 			lookup: func(string) (*provider.LoadedProvider, error) {
 				return &provider.LoadedProvider{
 					Client: &scopeDescribeProvider{
-						response: &provider.DescribeResponse{Version: "0.3.0-89-g6d934f8"},
+						response: &provider.DescribeResponse{Version: opaScopedGenerationVersion},
 					},
 				}, nil
 			},
-			wantMessage: `evaluator "opa" version "0.3.0-89-g6d934f8" is not verified`,
+			wantMessage: `evaluator "opa" version "` + opaScopedGenerationVersion + `" is not verified`,
 		},
 	}
 	for _, tc := range tests {
@@ -170,7 +170,7 @@ func TestVerifyScopedProviders_AcceptsWorkspaceAwareOPABuild(t *testing.T) {
 	groups := map[string]policy.EvaluatorGroup{"opa": {EvaluatorID: "opa"}}
 	lookup := func(string) (*provider.LoadedProvider, error) {
 		return &provider.LoadedProvider{
-			Client: &scopeTestProvider{version: "0.3.0-89-g6d934f8"},
+			Client: &scopeTestProvider{version: opaScopedGenerationVersion},
 		}, nil
 	}
 	require.NoError(t, verifyScopedProviders(context.Background(), lookup, groups))
@@ -184,7 +184,7 @@ func TestVerifyScopedProviders_RequiresAmpelZeroMatchFix(t *testing.T) {
 	}
 	require.ErrorContains(t, verifyScopedProviders(context.Background(), lookup, groups),
 		`evaluator "ampel" version "0.3.0" is not verified`)
-	plugin.version = "0.3.0-dev.g7ff0a37"
+	plugin.version = ampelScopedGenerationVersion
 	require.NoError(t, verifyScopedProviders(context.Background(), lookup, groups))
 }
 

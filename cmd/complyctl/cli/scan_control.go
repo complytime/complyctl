@@ -51,20 +51,29 @@ func verifyScopedProviders(
 	return nil
 }
 
+// Verified provider builds for scoped generation, keyed by evaluator ID.
+// Versions are self-reported via Describe, so the string alone does not
+// establish build support; keep these in sync with docs/QUICK_START.md
+// and docs/man/complyctl.md. Follow-up: replace with RPC-level
+// capability negotiation (see openspec design.md).
+const (
+	// Rejects zero matches before Scan can reuse a prior bundle.
+	ampelScopedGenerationVersion = "0.3.0-dev.g7ff0a37"
+	// Verified with Conftest 0.68.2 and an explicit workspace outside
+	// the working directory. The v0.3.0 release uses the working directory.
+	opaScopedGenerationVersion  = "0.3.0-89-g6d934f8"
+	testScopedGenerationVersion = "test-v0.1.0"
+)
+
+var scopedGenerationVersions = map[string]string{
+	"ampel": ampelScopedGenerationVersion,
+	"opa":   opaScopedGenerationVersion,
+	"test":  testScopedGenerationVersion,
+}
+
 func supportsScopedGeneration(evaluatorID, version string) bool {
-	switch evaluatorID {
-	case "ampel":
-		// This build rejects zero matches before Scan can reuse a prior bundle.
-		return version == "0.3.0-dev.g7ff0a37"
-	case "opa":
-		// Verified with Conftest 0.68.2 and an explicit workspace outside
-		// the working directory. The v0.3.0 release uses the working directory.
-		return version == "0.3.0-89-g6d934f8"
-	case "test":
-		return version == "test-v0.1.0"
-	default:
-		return false
-	}
+	verified, ok := scopedGenerationVersions[evaluatorID]
+	return ok && verified == version
 }
 
 func scopeScanOutput(out *scanOutput, selection *policy.ControlSelection) {
