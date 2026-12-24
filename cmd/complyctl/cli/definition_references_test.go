@@ -89,7 +89,7 @@ func (l definitionLoader) LoadLayerByMediaType(_, _, mediaType string) ([]byte, 
 	case complytime.MediaTypeCatalog:
 		return []byte(definitionCatalogYAML), nil
 	default:
-		return nil, fmt.Errorf("no layer %q", mediaType)
+		return nil, fmt.Errorf("no layer %q: %w", mediaType, policy.ErrLayerNotFound)
 	}
 }
 
