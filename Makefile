@@ -288,7 +288,7 @@ api-compatibility: test-api-compatibility api-compatibility-analysis ## run stri
 .PHONY: api-compatibility
 
 test-unit:
-	go test -race -v -coverprofile=coverage.out ./...
+	TZ=UTC go test -race -v -coverprofile=coverage.out ./...
 .PHONY: test-unit
 
 test-filesystem: ## run real Linux mount tests in both CGO modes; retain execution evidence
