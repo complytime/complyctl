@@ -60,7 +60,8 @@ complyctl init
 
 Fetch policies and complypacks from OCI registries or a local OCI image
 layout into the local cache. Registry sync performs incremental downloads and
-uses Docker credential helpers for authentication.
+uses Docker credential helpers, falling back to Podman auth files, for
+authentication.
 
 ```
 complyctl get
