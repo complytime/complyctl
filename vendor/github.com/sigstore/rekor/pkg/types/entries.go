@@ -22,13 +22,14 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
+	"sync"
 	"sync/atomic"
 
-	"github.com/cyberphone/json-canonicalization/go/src/webpki.org/jsoncanonicalizer"
 	"github.com/go-openapi/strfmt"
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/sigstore/rekor/pkg/generated/models"
 	pkitypes "github.com/sigstore/rekor/pkg/pki/pkitypes"
+	"github.com/sigstore/rekor/pkg/util/jcs"
 )
 
 // EntryImpl specifies the behavior of a versioned type
@@ -126,6 +127,50 @@ func CreateVersionedEntry(pe models.ProposedEntry) (EntryImpl, error) {
 	return ei, nil
 }
 
+type attestationSupportKey struct {
+	kind       string
+	apiVersion string
+}
+
+var attestationSupportCache sync.Map // map[attestationSupportKey]bool
+
+// SupportsAttestation reports whether the registered entry type for (kind, apiVersion)
+// implements EntryWithAttestationImpl without unmarshaling an entry payload.
+// If the kind or version cannot be inspected directly, it returns true so callers
+// fall back to full unmarshaling.
+func SupportsAttestation(kind, apiVersion string) bool {
+	key := attestationSupportKey{kind: kind, apiVersion: apiVersion}
+	if v, ok := attestationSupportCache.Load(key); ok {
+		return v.(bool)
+	}
+
+	tf, found := TypeMap.Load(kind)
+	if !found {
+		return true
+	}
+	t := tf.(func() TypeImpl)()
+	if t == nil {
+		return true
+	}
+
+	type versionedUnmarshaler interface {
+		VersionedUnmarshal(models.ProposedEntry, string) (EntryImpl, error)
+	}
+	vu, ok := t.(versionedUnmarshaler)
+	if !ok {
+		return true
+	}
+
+	entry, err := vu.VersionedUnmarshal(nil, apiVersion)
+	if err != nil {
+		return true
+	}
+
+	_, supports := entry.(EntryWithAttestationImpl)
+	attestationSupportCache.Store(key, supports)
+	return supports
+}
+
 // UnmarshalEntry returns the specific instance for the type and version specified in the doc
 // This method does not check for whether the version of the entry could be currently inserted into the log,
 // and is useful when dealing with entries that have been persisted to the log.
@@ -149,10 +194,10 @@ func UnmarshalEntry(pe models.ProposedEntry) (EntryImpl, error) {
 // while doing so, it detects the case where we need to convert from string to []byte and does
 // the base64 decoding required to make that happen.
 // This also detects converting from string to strfmt.DateTime
-func DecodeEntry(input, output interface{}) error {
+func DecodeEntry(input, output any) error {
 	cfg := mapstructure.DecoderConfig{
-		DecodeHook: func(f reflect.Type, t reflect.Type, data interface{}) (interface{}, error) {
-			if f.Kind() != reflect.String || t.Kind() != reflect.Slice && t != reflect.TypeOf(strfmt.DateTime{}) {
+		DecodeHook: func(f reflect.Type, t reflect.Type, data any) (any, error) {
+			if f.Kind() != reflect.String || t.Kind() != reflect.Slice && t != reflect.TypeFor[strfmt.DateTime]() {
 				return data, nil
 			}
 
@@ -160,7 +205,7 @@ func DecodeEntry(input, output interface{}) error {
 				return nil, errors.New("attempted to decode nil data")
 			}
 
-			if t == reflect.TypeOf(strfmt.DateTime{}) {
+			if t == reflect.TypeFor[strfmt.DateTime]() {
 				return strfmt.ParseDateTime(data.(string))
 			}
 
@@ -189,7 +234,7 @@ func CanonicalizeEntry(ctx context.Context, entry EntryImpl) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return jsoncanonicalizer.Transform(canonicalEntry)
+	return jcs.Canonicalize(canonicalEntry)
 }
 
 // ArtifactProperties provide a consistent struct for passing values from

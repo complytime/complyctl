@@ -17,8 +17,6 @@ package tlog
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -31,7 +29,6 @@ import (
 	"github.com/cyberphone/json-canonicalization/go/src/webpki.org/jsoncanonicalizer"
 	"github.com/go-openapi/runtime"
 	"github.com/go-openapi/strfmt"
-	"github.com/go-openapi/swag/conv"
 	protocommon "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
 	v1 "github.com/sigstore/protobuf-specs/gen/pb-go/rekor/v1"
 	rekortilespb "github.com/sigstore/rekor-tiles/v2/pkg/generated/protobuf"
@@ -225,11 +222,11 @@ func ParseEntry(protoEntry *v1.TransparencyLogEntry) (entry *Entry, err error) {
 		}
 
 		inclusionProof = &models.InclusionProof{
-			LogIndex:   conv.Pointer(protoEntry.InclusionProof.LogIndex),
+			LogIndex:   new(protoEntry.InclusionProof.LogIndex),
 			RootHash:   &rootHash,
-			TreeSize:   conv.Pointer(protoEntry.InclusionProof.TreeSize),
+			TreeSize:   new(protoEntry.InclusionProof.TreeSize),
 			Hashes:     hashes,
-			Checkpoint: conv.Pointer(protoEntry.InclusionProof.Checkpoint.Envelope),
+			Checkpoint: new(protoEntry.InclusionProof.Checkpoint.Envelope),
 		}
 	}
 
@@ -473,16 +470,16 @@ func VerifyInclusion(entry *Entry, verifier signature.Verifier) error {
 	rootHash := hex.EncodeToString(entry.tle.GetInclusionProof().GetRootHash())
 	logEntry := models.LogEntryAnon{
 		IntegratedTime: &entry.tle.IntegratedTime,
-		LogID:          conv.Pointer(string(entry.tle.GetLogId().KeyId)),
-		LogIndex:       conv.Pointer(entry.tle.GetInclusionProof().GetLogIndex()),
+		LogID:          new(string(entry.tle.GetLogId().KeyId)),
+		LogIndex:       new(entry.tle.GetInclusionProof().GetLogIndex()),
 		Body:           base64.StdEncoding.EncodeToString(entry.tle.GetCanonicalizedBody()),
 		Verification: &models.LogEntryAnonVerification{
 			InclusionProof: &models.InclusionProof{
-				Checkpoint: conv.Pointer(entry.tle.GetInclusionProof().GetCheckpoint().GetEnvelope()),
+				Checkpoint: new(entry.tle.GetInclusionProof().GetCheckpoint().GetEnvelope()),
 				Hashes:     hashes,
-				LogIndex:   conv.Pointer(entry.tle.GetInclusionProof().GetLogIndex()),
+				LogIndex:   new(entry.tle.GetInclusionProof().GetLogIndex()),
 				RootHash:   &rootHash,
-				TreeSize:   conv.Pointer(entry.tle.GetInclusionProof().GetTreeSize()),
+				TreeSize:   new(entry.tle.GetInclusionProof().GetTreeSize()),
 			},
 			SignedEntryTimestamp: strfmt.Base64(entry.signedEntryTimestamp),
 		},
@@ -550,10 +547,11 @@ func VerifySET(entry *Entry, verifiers map[string]*root.TransparencyLog) error {
 		return fmt.Errorf("canonicalizing: %w", err)
 	}
 
-	hash := sha256.Sum256(canonicalized)
-	if ecdsaPublicKey, ok := verifier.PublicKey.(*ecdsa.PublicKey); !ok {
-		return fmt.Errorf("unsupported public key type: %T", verifier.PublicKey)
-	} else if !ecdsa.VerifyASN1(ecdsaPublicKey, hash[:], entry.signedEntryTimestamp) {
+	sigVerifier, err := signature.LoadVerifier(verifier.PublicKey, verifier.SignatureHashFunc)
+	if err != nil {
+		return fmt.Errorf("loading verifier: %w", err)
+	}
+	if err := sigVerifier.VerifySignature(bytes.NewReader(entry.signedEntryTimestamp), bytes.NewReader(canonicalized)); err != nil {
 		return errors.New("unable to verify SET")
 	}
 	return nil
