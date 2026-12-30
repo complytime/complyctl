@@ -18,7 +18,7 @@ func TestBuildReportFilename_StandardMultiSegment(t *testing.T) {
 	assert.True(t, strings.HasSuffix(result, ".md"),
 		"expected suffix .md, got %s", result)
 
-	tsPattern := regexp.MustCompile(`\d{8}-\d{6}`)
+	tsPattern := regexp.MustCompile(`\d{8}-\d{6}\.\d{9}`)
 	assert.True(t, tsPattern.MatchString(result),
 		"expected timestamp pattern YYYYMMDD-HHMMSS in %s", result)
 }
@@ -58,7 +58,7 @@ func TestBuildReportFilename_EmptyTargetID(t *testing.T) {
 	assert.True(t, strings.HasSuffix(result, ".md"),
 		"expected suffix .md, got %s", result)
 
-	tsPattern := regexp.MustCompile(`\d{8}-\d{6}`)
+	tsPattern := regexp.MustCompile(`\d{8}-\d{6}\.\d{9}`)
 	assert.True(t, tsPattern.MatchString(result),
 		"expected timestamp pattern in %s", result)
 }
@@ -70,4 +70,13 @@ func TestBuildReportFilename_EvaluationLogPrefix(t *testing.T) {
 		"expected prefix evaluation-log-test-policy-web-server-, got %s", result)
 	assert.True(t, strings.HasSuffix(result, ".yaml"),
 		"expected suffix .yaml, got %s", result)
+}
+
+func TestBuildReportFilename_UniqueWithinSameSecond(t *testing.T) {
+	seen := map[string]bool{}
+	for i := 0; i < 50; i++ {
+		name := BuildReportFilename("evaluation-log", "policy", "target", "yaml")
+		assert.False(t, seen[name], "report filename %s was generated twice", name)
+		seen[name] = true
+	}
 }

@@ -17,13 +17,15 @@ import (
 // Examples:
 //
 //	BuildReportFilename("evaluation-log", "pol/v1", "web", "yaml")
-//	  → "evaluation-log-pol-v1-web-20260729-143012.yaml"
+//	  → "evaluation-log-pol-v1-web-20260729-143012.123456789.yaml"
 //
 //	BuildReportFilename("report", "pol", "", "md")
-//	  → "report-pol-20260729-143012.md"
+//	  → "report-pol-20260729-143012.123456789.md"
 func BuildReportFilename(prefix, policyID, targetID, ext string) string {
 	safePolicyID := complytime.FilenameSafe(policyID)
-	ts := time.Now().Format("20060102-150405")
+	// Nanosecond precision keeps back-to-back reports written within the
+	// same second from colliding on the same filename.
+	ts := time.Now().Format("20060102-150405.000000000")
 
 	if targetID != "" {
 		safeTargetID := complytime.FilenameSafe(targetID)

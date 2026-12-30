@@ -145,7 +145,7 @@ func TestBuildEvaluators_ComplypackStepReferences(t *testing.T) {
 					require.NoError(t, os.WriteFile(historicalPath, historical, 0600))
 					path, err := evaluators[0].Write(outDir, format)
 					require.NoError(t, err)
-					assert.Regexp(t, `^evaluation-log-policy-target-id-\d{8}-\d{6}\.`+format+`$`,
+					assert.Regexp(t, `^evaluation-log-policy-target-id-\d{8}-\d{6}\.\d{9}\.`+format+`$`,
 						filepath.Base(path))
 					data, err := os.ReadFile(path)
 					require.NoError(t, err)
